@@ -1,0 +1,618 @@
+"""Mission state machine (pure Python, no ROS).
+
+The node calls :meth:`MissionStateMachine.step` at a fixed rate (20 Hz) with the
+latest :class:`VehicleSnapshot` plus any RL requests/commands received since the
+previous tick. ``step`` returns a list of actions (PX4 commands, setpoint
+forwarding, offboard streaming on/off) that the node executes.
+
+State diagram (see docs/architecture.md for the rendered version)::
+
+    IDLE -> PREFLIGHT_CHECKS -> ARM -> TAKEOFF -> LOITER_WAIT_RL
+    LOITER_WAIT_RL --(handshake + warm-up + offboard)--> RL_GUIDED_APPROACH
+    RL_GUIDED_APPROACH --(inside approach gate)--> LANDING --> LANDED --> DISARMED
+    RL_GUIDED_APPROACH --(RL silent/stale/invalid/abort, geofence)--> FAILSAFE_LOITER
+    FAILSAFE_LOITER --(RL re-handshake, attempts left)--> RL_GUIDED_APPROACH
+    FAILSAFE_LOITER / LOITER_WAIT_RL --(timeout)--> FAILSAFE_RTL | FAILSAFE_HOLD
+    FAILSAFE_RTL --> LANDED --> DISARMED
+    PREFLIGHT_CHECKS / ARM failures on the ground --> ABORTED
+
+Every transition is logged as one ``state_transition`` line with the reason.
+"""
+
+from __future__ import annotations
+
+import math
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from . import geo
+from .config import MissionConfig
+from .logging_setup import event, get_logger
+from .model import (
+    AIRBORNE_STATES,
+    CMD_COMPONENT_ARM_DISARM,
+    CMD_DO_LAND_START,
+    CMD_DO_REPOSITION,
+    CMD_DO_SET_MODE,
+    CMD_NAV_RETURN_TO_LAUNCH,
+    CMD_NAV_TAKEOFF,
+    MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+    NAN,
+    NAV_STATE_AUTO_LOITER,
+    NAV_STATE_AUTO_MISSION,
+    NAV_STATE_AUTO_RTL,
+    NAV_STATE_AUTO_TAKEOFF,
+    NAV_STATE_OFFBOARD,
+    PX4_CUSTOM_MAIN_MODE_OFFBOARD,
+    REPOSITION_FLAG_CHANGE_MODE,
+    TERMINAL_STATES,
+    Action,
+    ForwardSetpoint,
+    MissionState,
+    Px4Command,
+    RequestGroundSetup,
+    RlCommandIn,
+    RlRequestIn,
+    RlRequestType,
+    SetOffboardStream,
+    StatusInfo,
+    VehicleSnapshot,
+)
+from .rl_gate import GateState, check_command
+
+S = MissionState
+log = get_logger("state_machine")
+rl_log = get_logger("rl_gate")
+
+
+@dataclass
+class _Takeover:
+    """Book-keeping while the RL warms up before PX4 is switched to Offboard."""
+
+    active: bool = False
+    valid_cmds: int = 0
+    last_valid_s: float = NAN
+    mode_cmd_sent_s: float = NAN
+    mode_cmd_attempts: int = 0
+
+
+class MissionStateMachine:
+    """See module docstring."""
+
+    def __init__(self, cfg: MissionConfig, session_factory: Callable[[], str] | None = None) -> None:
+        self.cfg = cfg
+        self.state = S.IDLE
+        self.state_entered_s = 0.0
+        self.detail = ""
+        self.gate = GateState()
+        self.takeover = _Takeover()
+        self.rl_attempt = 0
+        self.ready_for_rl = False
+        self.rl_in_control = False
+        self.last_valid_cmd_s = NAN
+        self.last_reject_reason = ""
+        self.px4_restarts = 0
+        self.link_lost_since: float | None = None
+        self._was_airborne = False
+        self._cmd_attempts = 0
+        self._cmd_last_s = NAN
+        self._ground_setup_requested = False
+        self._session_factory = session_factory or (lambda: uuid.uuid4().hex[:12])
+        self.transitions: list[tuple[float, str, str, str]] = []  # (t, from, to, reason)
+        self._loiter_lat = NAN
+        self._loiter_lon = NAN
+        self._touchdown_alt = NAN
+
+    # ------------------------------------------------------------------ helpers
+    def _go(self, new: MissionState, now: float, reason: str) -> None:
+        old = self.state
+        self.transitions.append((now, old.name, new.name, reason))
+        event(
+            log,
+            "state_transition",
+            from_state=old.name,
+            to_state=new.name,
+            reason=reason,
+            t_s=round(now, 3),
+            rl_attempt=self.rl_attempt,
+            session_id=self.gate.session_id,
+        )
+        self.state = new
+        self.state_entered_s = now
+        self.detail = reason
+        self._cmd_attempts = 0
+        self._cmd_last_s = NAN
+
+    def _elapsed(self, now: float) -> float:
+        return now - self.state_entered_s
+
+    def touchdown_alt(self, snap: VehicleSnapshot) -> float:
+        """Touchdown altitude AMSL: configured value or the home altitude."""
+        cfg_alt = self.cfg.landing_target.alt_amsl_m
+        if cfg_alt is not None:
+            return cfg_alt
+        return snap.home_alt_amsl_m
+
+    def loiter_center(self, snap: VehicleSnapshot) -> tuple[float, float]:
+        lo = self.cfg.loiter
+        if lo.center_lat_deg is not None and lo.center_lon_deg is not None:
+            return lo.center_lat_deg, lo.center_lon_deg
+        return geo.local_ned_to_global(lo.center_north_m, lo.center_east_m, snap.home_lat_deg, snap.home_lon_deg)
+
+    def runway_coords(self, snap: VehicleSnapshot) -> geo.RunwayCoordinates:
+        lt = self.cfg.landing_target
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, lt.lat_deg, lt.lon_deg)
+        d = -(snap.alt_amsl_m - self.touchdown_alt(snap))
+        return geo.ned_to_runway(n, e, d, lt.runway_heading_rad)
+
+    def in_handover_gate(self, snap: VehicleSnapshot) -> tuple[bool, str]:
+        """True when the vehicle is inside the approach gate box (see config)."""
+        lt, hg = self.cfg.landing_target, self.cfg.handover_gate
+        rc = self.runway_coords(snap)
+        course_err = abs(math.degrees(geo.angle_diff(snap.course_rad, lt.runway_heading_rad)))
+        aspd = snap.airspeed_eas_mps if math.isfinite(snap.airspeed_eas_mps) else snap.groundspeed_mps
+        checks = {
+            "along": abs(rc.along_m - lt.approach_gate_distance_m) <= hg.along_tolerance_m,
+            "cross": abs(rc.cross_m) <= hg.cross_tolerance_m,
+            "height": abs(rc.height_m - lt.gate_height_m) <= hg.height_tolerance_m,
+            "course": course_err <= hg.course_tolerance_deg,
+            "airspeed": hg.min_airspeed_mps <= aspd <= hg.max_airspeed_mps,
+        }
+        failed = [k for k, ok in checks.items() if not ok]
+        return not failed, ",".join(failed)
+
+    def _loiter_captured(self, snap: VehicleSnapshot) -> bool:
+        lo = self.cfg.loiter
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, self._loiter_lat, self._loiter_lon)
+        r_err = abs(math.hypot(n, e) - lo.radius_m)
+        h_err = abs((snap.alt_amsl_m - snap.home_alt_amsl_m) - lo.alt_agl_m)
+        return (
+            snap.nav_state == NAV_STATE_AUTO_LOITER and r_err <= lo.radius_tolerance_m and h_err <= lo.alt_tolerance_m
+        )
+
+    def _retry_due(self, now: float) -> bool:
+        """True when a (re)send of the current state's PX4 command is due."""
+        r = self.cfg.retries
+        if self._cmd_attempts >= r.command_attempts:
+            return False
+        if math.isnan(self._cmd_last_s) or now - self._cmd_last_s >= r.command_retry_s:
+            self._cmd_attempts += 1
+            self._cmd_last_s = now
+            return True
+        return False
+
+    def _retries_exhausted(self, now: float) -> bool:
+        r = self.cfg.retries
+        return self._cmd_attempts >= r.command_attempts and now - self._cmd_last_s >= r.command_retry_s
+
+    def _new_session(self) -> None:
+        self.rl_attempt += 1
+        self.gate.reset(self._session_factory())
+        self.takeover = _Takeover()
+        self.rl_in_control = False
+        event(rl_log, "rl_session_open", session_id=self.gate.session_id, rl_attempt=self.rl_attempt)
+
+    # ------------------------------------------------------------- PX4 actions
+    def _hold_here(self, snap: VehicleSnapshot) -> Px4Command:
+        """Loiter at the current position/altitude (PX4 Hold via DO_REPOSITION)."""
+        return Px4Command(
+            CMD_DO_REPOSITION,
+            (
+                -1.0,
+                float(REPOSITION_FLAG_CHANGE_MODE),
+                self.cfg.loiter.radius_m,
+                NAN,
+                snap.lat_deg,
+                snap.lon_deg,
+                snap.alt_amsl_m,
+            ),
+            "hold_here",
+        )
+
+    def _final_action(self, snap: VehicleSnapshot, now: float, reason: str, out: list[Action]) -> None:
+        out.append(SetOffboardStream(False))
+        self.rl_in_control = False
+        self.ready_for_rl = False
+        if self.cfg.failsafe.final_action == "rtl":
+            self._go(S.FAILSAFE_RTL, now, reason)
+        else:
+            out.append(self._hold_here(snap))
+            self._go(S.FAILSAFE_HOLD, now, reason)
+
+    def _enter_failsafe_loiter(self, snap: VehicleSnapshot, now: float, reason: str, out: list[Action]) -> None:
+        out.append(SetOffboardStream(False))
+        self.rl_in_control = False
+        self.ready_for_rl = False
+        self.takeover = _Takeover()
+        # Do not fight PX4 if it already engaged its own failsafe.
+        if not snap.failsafe:
+            out.append(self._hold_here(snap))
+        self._go(S.FAILSAFE_LOITER, now, reason)
+
+    # ---------------------------------------------------------------- RL input
+    def _handle_requests(
+        self, reqs: Sequence[RlRequestIn], snap: VehicleSnapshot, now: float, out: list[Action]
+    ) -> None:
+        for req in reqs:
+            matches = req.session_id == self.gate.session_id
+            event(
+                rl_log,
+                "rl_request",
+                request=RlRequestType(req.request).name
+                if req.request in RlRequestType._value2member_map_
+                else req.request,
+                session_id=req.session_id,
+                current_session=self.gate.session_id,
+                state=self.state.name,
+                matches=matches,
+                rl_name=req.rl_name,
+            )
+            if not matches:
+                continue
+            if req.request == RlRequestType.TAKEOVER and self.ready_for_rl and not self.takeover.active:
+                self.takeover = _Takeover(active=True, last_valid_s=now)
+                out.append(SetOffboardStream(True))
+                event(rl_log, "rl_takeover_started", session_id=self.gate.session_id)
+            elif req.request in (RlRequestType.RELEASE, RlRequestType.ABORT):
+                if self.state == S.RL_GUIDED_APPROACH:
+                    self._enter_failsafe_loiter(snap, now, f"RL_{RlRequestType(req.request).name}", out)
+                elif self.takeover.active:
+                    self.takeover = _Takeover()
+                    out.append(SetOffboardStream(False))
+
+    def _handle_commands(
+        self, cmds: Sequence[RlCommandIn], snap: VehicleSnapshot, now: float, out: list[Action]
+    ) -> None:
+        in_control = self.state == S.RL_GUIDED_APPROACH or self.takeover.active
+        allow_below = False
+        if self.cfg.landing_target.final_mode == "rl_full" and self.state == S.RL_GUIDED_APPROACH:
+            rc = self.runway_coords(snap)
+            allow_below = rc.along_m <= self.cfg.landing_target.approach_gate_distance_m
+        for cmd in cmds:
+            res = check_command(
+                cmd,
+                now_s=now,
+                in_control=in_control,
+                gate=self.gate,
+                cfg=self.cfg.rl_interface,
+                touchdown_alt_amsl_m=self._touchdown_alt,
+                allow_below_floor=allow_below,
+            )
+            event(
+                rl_log,
+                "rl_command",
+                accepted=res.accepted,
+                reason=res.reason,
+                clamped=list(res.clamped),
+                seq=cmd.seq,
+                obs_seq=cmd.obs_seq,
+                session_id=cmd.session_id,
+                stamp_s=cmd.stamp_s,
+                receive_s=round(cmd.receive_s, 4),
+                age_ms=None if math.isnan(res.age_s) else round(res.age_s * 1000, 1),
+                state=self.state.name,
+            )
+            if res.accepted and res.setpoint is not None:
+                self.last_valid_cmd_s = now
+                if self.takeover.active:
+                    self.takeover.valid_cmds += 1
+                    self.takeover.last_valid_s = now
+                out.append(ForwardSetpoint(res.setpoint))
+            else:
+                self.last_reject_reason = res.reason
+
+    # -------------------------------------------------------------- main step
+    def step(
+        self, snap: VehicleSnapshot, requests: Sequence[RlRequestIn] = (), commands: Sequence[RlCommandIn] = ()
+    ) -> list[Action]:
+        """Advance the state machine by one tick and return the actions to run."""
+        now = snap.now_s
+        out: list[Action] = []
+        if self.state in AIRBORNE_STATES:
+            self._was_airborne = True
+
+        # --- PX4 link supervision (crash detection) -------------------------
+        if not snap.link_ok:
+            if self.link_lost_since is None:
+                self.link_lost_since = now
+                event(log, "px4_link_lost", state=self.state.name, level_hint="warning")
+            # Never act without fresh PX4 state; drop (and log) RL input meanwhile.
+            for cmd in commands:
+                self.gate.rejected += 1
+                self.last_reject_reason = "PX4_LINK_LOST"
+                event(
+                    rl_log,
+                    "rl_command",
+                    accepted=False,
+                    reason="PX4_LINK_LOST",
+                    seq=cmd.seq,
+                    session_id=cmd.session_id,
+                    stamp_s=cmd.stamp_s,
+                    state=self.state.name,
+                )
+            return out
+        if self.link_lost_since is not None:
+            down_s = now - self.link_lost_since
+            self.link_lost_since = None
+            event(log, "px4_link_restored", down_s=round(down_s, 2), state=self.state.name)
+            # PX4 restarted under us (back on the ground, disarmed): reset, bounded.
+            if self._was_airborne and not snap.armed and snap.landed and self.state not in TERMINAL_STATES:
+                self.px4_restarts += 1
+                if self.px4_restarts > self.cfg.retries.command_attempts:
+                    self._go(S.ABORTED, now, "PX4_RESTART_LIMIT")
+                    return [SetOffboardStream(False)]
+                self._was_airborne = False
+                self._ground_setup_requested = False
+                out.append(SetOffboardStream(False))
+                self.rl_in_control = False
+                self.ready_for_rl = False
+                self._go(S.IDLE, now, f"PX4_RESTARTED_{self.px4_restarts}")
+
+        self._touchdown_alt = self.touchdown_alt(snap)
+        self._handle_requests(requests, snap, now, out)
+        self._handle_commands(commands, snap, now, out)
+
+        handler = getattr(self, f"_state_{self.state.name.lower()}")
+        handler(snap, now, out)
+        return out
+
+    # ------------------------------------------------------------ state logic
+    def _state_idle(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        self._go(S.PREFLIGHT_CHECKS, now, "PX4_LINK_UP")
+
+    def _state_preflight_checks(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        cfg = self.cfg
+        if not self._ground_setup_requested and (
+            cfg.preflight.require_param_readback or cfg.preflight.require_mission_upload
+        ):
+            out.append(RequestGroundSetup())
+            self._ground_setup_requested = True
+        need_setup = cfg.preflight.require_param_readback or cfg.preflight.require_mission_upload
+        checks = {
+            "position_valid": snap.position_ok,
+            "eph": math.isfinite(snap.eph_m) and snap.eph_m <= cfg.preflight.max_eph_m,
+            "epv": math.isfinite(snap.epv_m) and snap.epv_m <= cfg.preflight.max_epv_m,
+            "home_valid": snap.home_valid,
+            "px4_preflight": snap.preflight_checks_pass,
+            "ground_setup": (snap.ground_setup_ok is True) if need_setup else True,
+        }
+        if snap.ground_setup_ok is False:
+            self._go(S.ABORTED, now, f"GROUND_SETUP_FAILED:{snap.ground_setup_detail}")
+            return
+        failed = [k for k, ok in checks.items() if not ok]
+        self.detail = "waiting:" + ",".join(failed) if failed else "ok"
+        if not failed:
+            self._loiter_lat, self._loiter_lon = self.loiter_center(snap)
+            self._go(S.ARM, now, "PREFLIGHT_OK")
+            return
+        if self._elapsed(now) > cfg.timeouts.preflight_s:
+            self._go(S.ABORTED, now, f"PREFLIGHT_TIMEOUT:{','.join(failed)}")
+
+    def _state_arm(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if snap.armed and snap.nav_state == NAV_STATE_AUTO_TAKEOFF:
+            self._go(S.TAKEOFF, now, "ARMED_IN_TAKEOFF")
+            return
+        if self._retry_due(now):
+            alt = snap.home_alt_amsl_m + self.cfg.takeoff.alt_agl_m
+            # Takeoff mode first (FW runway takeoff), then arm. The FW takeoff flies
+            # towards (lat, lon) and establishes a loiter there (PX4 navigator).
+            out.append(
+                Px4Command(
+                    CMD_NAV_TAKEOFF, (NAN, NAN, NAN, NAN, self._loiter_lat, self._loiter_lon, alt), "takeoff_mode"
+                )
+            )
+            out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (1.0, 0, 0, 0, 0, 0, 0), "arm"))
+        elif self._retries_exhausted(now) or self._elapsed(now) > self.cfg.timeouts.arm_s:
+            if snap.armed:
+                out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (0.0, 0, 0, 0, 0, 0, 0), "disarm"))
+            self._go(S.ABORTED, now, "ARM_FAILED")
+
+    def _state_takeoff(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        height = snap.alt_amsl_m - snap.home_alt_amsl_m
+        if not snap.landed and height >= self.cfg.takeoff.alt_agl_m - self.cfg.takeoff.alt_tolerance_m:
+            self._new_session()
+            self._send_loiter(snap, out)
+            self._go(S.LOITER_WAIT_RL, now, "TAKEOFF_ALT_REACHED")
+            return
+        if self._elapsed(now) > self.cfg.timeouts.takeoff_s:
+            if snap.landed:
+                out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (0.0, 0, 0, 0, 0, 0, 0), "disarm"))
+                self._go(S.ABORTED, now, "TAKEOFF_TIMEOUT_ON_GROUND")
+            else:
+                self._final_action(snap, now, "TAKEOFF_TIMEOUT_AIRBORNE", out)
+
+    def _send_loiter(self, snap: VehicleSnapshot, out: list[Action]) -> None:
+        lo = self.cfg.loiter
+        out.append(
+            Px4Command(
+                CMD_DO_REPOSITION,
+                (
+                    -1.0,
+                    float(REPOSITION_FLAG_CHANGE_MODE),
+                    lo.radius_m,
+                    NAN,
+                    self._loiter_lat,
+                    self._loiter_lon,
+                    snap.home_alt_amsl_m + lo.alt_agl_m,
+                ),
+                "loiter",
+            )
+        )
+
+    def _run_takeover(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> bool:
+        """Drive the warm-up -> offboard switch. Returns True once in Offboard."""
+        tk, rl = self.takeover, self.cfg.rl_interface
+        if not tk.active:
+            return False
+        if now - tk.last_valid_s > rl.command_timeout_s:
+            event(
+                rl_log,
+                "rl_takeover_cancelled",
+                reason="NO_VALID_COMMANDS",
+                valid_cmds=tk.valid_cmds,
+                session_id=self.gate.session_id,
+            )
+            self.takeover = _Takeover()
+            out.append(SetOffboardStream(False))
+            return False
+        if snap.nav_state == NAV_STATE_OFFBOARD and tk.valid_cmds >= rl.warmup_commands:
+            return True
+        if tk.valid_cmds >= rl.warmup_commands:
+            r = self.cfg.retries
+            if (
+                math.isnan(tk.mode_cmd_sent_s) or now - tk.mode_cmd_sent_s >= r.command_retry_s
+            ) and tk.mode_cmd_attempts < r.command_attempts:
+                out.append(
+                    Px4Command(
+                        CMD_DO_SET_MODE,
+                        (float(MAV_MODE_FLAG_CUSTOM_MODE_ENABLED), float(PX4_CUSTOM_MAIN_MODE_OFFBOARD), 0, 0, 0, 0, 0),
+                        "offboard_mode",
+                    )
+                )
+                tk.mode_cmd_sent_s = now
+                tk.mode_cmd_attempts += 1
+            elif (
+                tk.mode_cmd_attempts >= r.command_attempts
+                and now - tk.mode_cmd_sent_s > self.cfg.timeouts.offboard_switch_s
+            ):
+                event(rl_log, "rl_takeover_cancelled", reason="OFFBOARD_SWITCH_FAILED", session_id=self.gate.session_id)
+                self.takeover = _Takeover()
+                out.append(SetOffboardStream(False))
+                out.append(self._hold_here(snap))
+        return False
+
+    def _state_loiter_wait_rl(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        captured = self._loiter_captured(snap)
+        self.ready_for_rl = captured or self.takeover.active
+        if self._run_takeover(snap, now, out):
+            self.rl_in_control = True
+            self.ready_for_rl = False
+            self.last_valid_cmd_s = now
+            self._go(S.RL_GUIDED_APPROACH, now, "RL_TOOK_OVER")
+            return
+        if not captured and not self.takeover.active:
+            if self._elapsed(now) > self.cfg.timeouts.loiter_capture_s and self.detail != "LOITER_CAPTURED":
+                self._final_action(snap, now, "LOITER_CAPTURE_TIMEOUT", out)
+                return
+            if self._retry_due(now) and self._cmd_attempts > 1:
+                self._send_loiter(snap, out)  # resend if PX4 did not switch to loiter
+            return
+        if captured and self.detail != "LOITER_CAPTURED":
+            self.detail = "LOITER_CAPTURED"
+            self.state_entered_s = now  # takeover timeout counts from capture
+            event(log, "loiter_captured", session_id=self.gate.session_id)
+        if not self.takeover.active and self._elapsed(now) > self.cfg.rl_interface.takeover_timeout_s:
+            self._final_action(snap, now, "RL_TAKEOVER_TIMEOUT", out)
+
+    def _state_rl_guided_approach(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        cfg = self.cfg
+        if snap.nav_state != NAV_STATE_OFFBOARD:
+            self._enter_failsafe_loiter(snap, now, "PX4_LEFT_OFFBOARD", out)
+            return
+        if now - self.last_valid_cmd_s > cfg.rl_interface.command_timeout_s:
+            reason = f"RL_LOST:{self.last_reject_reason or 'SILENT'}"
+            self._enter_failsafe_loiter(snap, now, reason, out)
+            return
+        n, e = geo.global_to_local_ned(
+            snap.lat_deg, snap.lon_deg, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg
+        )
+        if math.hypot(n, e) > cfg.rl_interface.limits.geofence_radius_m:
+            self._enter_failsafe_loiter(snap, now, "GEOFENCE", out)
+            return
+        if cfg.landing_target.final_mode == "px4_mission_landing":
+            inside, _ = self.in_handover_gate(snap)
+            if inside:
+                out.append(
+                    Px4Command(
+                        CMD_DO_LAND_START,
+                        (0, 0, 0, 0, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg, 0),
+                        "land_start",
+                    )
+                )
+                out.append(SetOffboardStream(False))
+                self.rl_in_control = False
+                self._go(S.LANDING, now, "HANDOVER_GATE_REACHED")
+        elif snap.landed:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self._go(S.LANDED, now, "RL_FULL_TOUCHDOWN")
+
+    def _state_failsafe_loiter(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        fs = self.cfg.failsafe
+        if self._elapsed(now) > fs.rl_lost_loiter_s:
+            self._final_action(snap, now, "RL_NOT_RECOVERED", out)
+            return
+        if not self.ready_for_rl and not self.takeover.active:
+            if self.rl_attempt >= fs.max_rl_attempts:
+                self._final_action(snap, now, "RL_ATTEMPTS_EXHAUSTED", out)
+                return
+            if snap.nav_state == NAV_STATE_AUTO_LOITER:
+                self._new_session()  # a fresh session: the RL must handshake again
+                self.ready_for_rl = True
+        if self._run_takeover(snap, now, out):
+            self.rl_in_control = True
+            self.ready_for_rl = False
+            self.last_valid_cmd_s = now
+            self._go(S.RL_GUIDED_APPROACH, now, "RL_RETOOK_OVER")
+
+    def _state_failsafe_rtl(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if snap.landed:
+            self._go(S.LANDED, now, "RTL_TOUCHDOWN")
+            return
+        if snap.nav_state not in (NAV_STATE_AUTO_RTL, NAV_STATE_AUTO_MISSION) and self._retry_due(now):
+            out.append(Px4Command(CMD_NAV_RETURN_TO_LAUNCH, (0, 0, 0, 0, 0, 0, 0), "rtl"))
+        if self._elapsed(now) > self.cfg.timeouts.landing_s * 2:
+            self.detail = "RTL_TAKING_LONG"
+
+    def _state_failsafe_hold(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        self.detail = "HOLDING_OPERATOR_ACTION_REQUIRED"
+
+    def _state_landing(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if snap.landed:
+            self._go(S.LANDED, now, "PX4_TOUCHDOWN")
+            return
+        if (
+            snap.nav_state != NAV_STATE_AUTO_MISSION
+            and self._elapsed(now) > self.cfg.timeouts.offboard_switch_s
+            and self._retry_due(now)
+        ):
+            out.append(
+                Px4Command(
+                    CMD_DO_LAND_START,
+                    (0, 0, 0, 0, self.cfg.landing_target.lat_deg, self.cfg.landing_target.lon_deg, 0),
+                    "land_start_retry",
+                )
+            )
+        if self._elapsed(now) > self.cfg.timeouts.landing_s:
+            self._final_action(snap, now, "LANDING_TIMEOUT", out)
+
+    def _state_landed(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if not snap.armed:
+            self._go(S.DISARMED, now, "DISARMED")
+            return
+        # PX4 auto-disarms after landing (COM_DISARM_LAND); nudge it if it does not.
+        if self._elapsed(now) > self.cfg.timeouts.disarm_s / 2 and self._retry_due(now):
+            out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (0.0, 0, 0, 0, 0, 0, 0), "disarm"))
+
+    def _state_disarmed(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        self.detail = "MISSION_COMPLETE"
+
+    def _state_aborted(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if snap.armed and snap.landed and self._retry_due(now):
+            out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (0.0, 0, 0, 0, 0, 0, 0), "disarm"))
+
+    # ---------------------------------------------------------------- status
+    def status(self) -> StatusInfo:
+        return StatusInfo(
+            state=self.state,
+            session_id=self.gate.session_id,
+            ready_for_rl=self.ready_for_rl,
+            rl_in_control=self.rl_in_control,
+            rl_attempt=self.rl_attempt,
+            accepted_cmds=self.gate.accepted,
+            rejected_cmds=self.gate.rejected,
+            last_reject_reason=self.last_reject_reason,
+            detail=self.detail,
+            counters=dict(self.gate.reasons),
+        )

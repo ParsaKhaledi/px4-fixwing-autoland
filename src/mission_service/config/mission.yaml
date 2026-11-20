@@ -1,0 +1,113 @@
+# Mission configuration for the fixed-wing RL landing simulation.
+# Every value can be overridden with an env var:
+#   MISSION_CFG__<SECTION>__<KEY>=value   e.g. MISSION_CFG__LOITER__RADIUS_M=150
+# The service validates this file at startup and exits with code 2 on bad values
+# (fail fast). Full reference: docs/config_reference.md
+schema_version: 1
+
+takeoff:
+  # Height above the takeoff point at which the takeoff is considered done [m].
+  alt_agl_m: 40.0
+  # Altitude tolerance used to decide that the takeoff altitude was reached [m].
+  alt_tolerance_m: 5.0
+
+loiter:
+  # Loiter centre as an offset from the home position (NED metres).
+  # Set center_lat_deg/center_lon_deg instead to use an absolute position.
+  center_north_m: 500.0
+  center_east_m: 0.0
+  center_lat_deg: null
+  center_lon_deg: null
+  # Loiter radius [m]. Must equal PX4 NAV_LOITER_RAD (checked by param read-back).
+  radius_m: 120.0
+  # Loiter altitude above home [m].
+  alt_agl_m: 80.0
+  # Tolerances used to declare the loiter "captured" before waiting for the RL.
+  radius_tolerance_m: 30.0
+  alt_tolerance_m: 10.0
+
+landing_target:
+  # Touchdown point (WGS-84). Default: 100 m east of the PX4 SITL default home.
+  lat_deg: 47.397742
+  lon_deg: 8.546923
+  # Touchdown altitude AMSL [m]; null = use the home altitude (flat sim world).
+  alt_amsl_m: null
+  # Landing direction (course flown on final), degrees clockwise from true North.
+  runway_heading_deg: 90.0
+  runway_length_m: 300.0
+  runway_width_m: 30.0
+  # Glide slope used to place the approach gate and the PX4 landing waypoint [deg].
+  glide_slope_deg: 5.0
+  # Distance before touchdown where the RL hands over to PX4's landing [m].
+  approach_gate_distance_m: 400.0
+  # px4_mission_landing (default): RL flies to the approach gate, PX4 flies the
+  #   final approach, flare and touchdown (mission landing pattern).
+  # rl_full (experimental): RL keeps control down to touchdown, no PX4 flare.
+  final_mode: px4_mission_landing
+
+handover_gate:
+  # The RL is handed over to PX4 landing only when ALL of these hold.
+  along_tolerance_m: 80.0
+  cross_tolerance_m: 25.0
+  height_tolerance_m: 12.0
+  course_tolerance_deg: 20.0
+  min_airspeed_mps: 12.0
+  max_airspeed_mps: 20.0
+
+rl_interface:
+  observation_rate_hz: 20.0
+  status_rate_hz: 2.0
+  # The RL must send commands at least this fast while in control.
+  min_command_rate_hz: 10.0
+  # No valid command for this long while the RL is in control => RL lost.
+  command_timeout_s: 0.5
+  # Commands whose header stamp is older than this are rejected as stale.
+  max_command_age_s: 0.3
+  # Commands stamped this far in the future are rejected (clock skew guard).
+  max_future_skew_s: 0.05
+  # Valid commands needed during takeover before switching PX4 to Offboard.
+  warmup_commands: 10
+  # How long to keep loitering while waiting for the RL to take over [s].
+  takeover_timeout_s: 120.0
+  limits:
+    eas_min_mps: 12.0
+    eas_max_mps: 20.0
+    height_rate_min_mps: -4.0
+    height_rate_max_mps: 3.0
+    lateral_accel_max_mps2: 6.0
+    # Altitude setpoint floor/ceiling above the touchdown point [m]. The floor is
+    # ignored below the gate only in rl_full mode.
+    alt_min_m: 15.0
+    alt_max_m: 200.0
+    # Horizontal distance from the touchdown point beyond which the RL loses control.
+    geofence_radius_m: 2000.0
+
+failsafe:
+  # After an RL loss, loiter this long to let the RL reconnect [s].
+  rl_lost_loiter_s: 30.0
+  # What to do when the RL cannot (re)take control: rtl (mission landing
+  # pattern on the same runway, GPS only) or hold (keep loitering forever).
+  final_action: rtl
+  # Number of RL sessions allowed before final_action is executed.
+  max_rl_attempts: 2
+
+timeouts:
+  px4_link_s: 2.0
+  preflight_s: 180.0
+  arm_s: 20.0
+  takeoff_s: 150.0
+  loiter_capture_s: 150.0
+  offboard_switch_s: 5.0
+  landing_s: 240.0
+  disarm_s: 30.0
+
+preflight:
+  max_eph_m: 3.0
+  max_epv_m: 5.0
+  require_param_readback: true
+  require_mission_upload: true
+
+retries:
+  # Bounded retries for PX4 commands that were not acknowledged/applied.
+  command_attempts: 3
+  command_retry_s: 2.0

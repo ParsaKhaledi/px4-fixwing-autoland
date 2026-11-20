@@ -1,0 +1,187 @@
+# RL service interface (inputs and outputs)
+
+The RL service is **not part of this repository**. This page is the full contract
+it has to satisfy. The `fake_rl` package (test profile) implements it, including
+the deliberate failure cases, and it is the reference client.
+
+- Transport: ROS 2 (Jazzy) DDS on the same `ROS_DOMAIN_ID` as the stack (default 0).
+- Message package: `rl_landing_interfaces` (`src/rl_landing_interfaces/msg`).
+- The RL never talks to PX4 directly. Every command goes through the mission
+  service, which validates it, clamps it and forwards it to PX4.
+
+## Topics
+
+| Topic | Type | Direction | Rate | QoS |
+|---|---|---|---|---|
+| `/rl_landing/landing_target` | `LandingTarget` | mission → RL | once (latched), on change | reliable, transient local, depth 1 |
+| `/rl_landing/status` | `RlStatus` | mission → RL | 2 Hz and on each state change | reliable, volatile, depth 10 |
+| `/rl_landing/observation` | `RlObservation` | mission → RL | 20 Hz (`observation_rate_hz`) | reliable, volatile, depth 10 |
+| `/rl_landing/request` | `RlRequest` | RL → mission | on event | reliable, volatile, depth 10 |
+| `/rl_landing/command` | `RlCommand` | RL → mission | **10–20 Hz** while in control (`min_command_rate_hz` = 10) | reliable, volatile, depth 10 |
+
+## Frames and units
+
+- SI units throughout: metres, m/s, radians, seconds.
+- **NED frame**: North-East-Down, with its origin at the touchdown point
+  (`landing_target`). It is the PX4 azimuthal-equidistant projection, the same
+  one PX4 uses for `vehicle_local_position`.
+- **Runway frame**:
+  - `along` = metres *before* touchdown, measured along the landing direction (positive on approach).
+  - `cross` = metres right of the extended centreline.
+  - `height` = metres above the touchdown point.
+- Headings and courses are measured clockwise from true North, in [-π, π).
+- **Height source**: GPS-only aiding, so height comes from the EKF2 (GNSS height
+  reference plus the stock barometer). There is no rangefinder, so expect a few
+  metres of vertical error (`epv_m`). For that reason PX4 flies the final flare
+  in the default mode.
+- `NaN` means "not available". In commands, set every unused field to `NaN`.
+- Timestamps: `header.stamp` is ROS time.
+  - The observation stamp is when the PX4 sample was converted.
+  - A command's stamp must be the time the command was computed for. Use
+    `node.get_clock().now()` or the observation stamp plus your compute time.
+  - `px4_timestamp_us` is PX4 boot time. Use it for latency checks, not as a clock.
+
+## Observation (`RlObservation`, 20 Hz)
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `seq` | - | +1 per observation; echo it in `RlCommand.obs_seq` |
+| `px4_timestamp_us` | µs | PX4 `timestamp_sample` of the position estimate |
+| `mission_state` | enum | `RlStatus.STATE_*` |
+| `rl_in_control` | bool | PX4 is in Offboard and following your commands |
+| `session_id` | str | current session |
+| `position_ned_m[3]` | m | position relative to touchdown |
+| `velocity_ned_mps[3]` | m/s | |
+| `runway_along_m`, `runway_cross_m` | m | runway frame (see above) |
+| `height_above_touchdown_m` | m | |
+| `distance_to_touchdown_m` | m | horizontal |
+| `q_wxyz[4]`, `roll_rad`, `pitch_rad`, `yaw_rad` | rad | FRD → NED attitude |
+| `angular_velocity_frd_rps[3]` | rad/s | body rates |
+| `course_rad`, `groundspeed_mps` | rad, m/s | from velocity |
+| `airspeed_eas_mps`, `airspeed_tas_mps` | m/s | PX4 `airspeed_validated` (NaN if invalid) |
+| `wind_ne_mps[2]` | m/s | EKF2 wind estimate |
+| `runway_heading_rad`, `gate_along_m`, `gate_height_m` | | copy of the landing geometry |
+| `eph_m`, `epv_m` | m | 1-σ position error |
+| `position_valid` | bool | EKF2 xy, z and global position all valid |
+
+## Command (`RlCommand`, 10–20 Hz)
+
+| Field | Unit | Rule |
+|---|---|---|
+| `header.stamp` | s | must be no older than `max_command_age_s` (0.3 s) and no more than 0.05 s in the future |
+| `seq` | - | strictly increasing within a session |
+| `obs_seq` | - | the observation this command was computed from (logged for latency) |
+| `session_id` | str | must equal `RlStatus.session_id` |
+| `course_rad` | rad | desired course over ground |
+| `airspeed_direction_rad` | rad | desired air-relative direction; takes precedence over `course_rad` |
+| `lateral_accel_mps2` | m/s² | feed-forward with a direction, or on its own; clamped to ±6 |
+| `altitude_m` | m | height **above touchdown**; converted to AMSL; clamped to [15, 200] |
+| `height_rate_mps` | m/s | climb rate (up is positive); wins over altitude; clamped to [-4, 3] |
+| `equivalent_airspeed_mps` | m/s | clamped to [12, 20]; NaN = PX4 trim airspeed |
+
+You need at least one lateral field and one longitudinal field (altitude or
+height rate). The mission forwards each accepted command as a
+`px4_msgs/FixedWingLateralSetpoint` plus a `FixedWingLongitudinalSetpoint`, and
+streams `OffboardControlMode{velocity=true}` (see [design_decisions.md](design_decisions.md)).
+
+### Reject reasons
+
+Every rejected command is logged as `rl_command accepted=false reason=...` and
+counted in `RlStatus.rejected_cmds` and `last_reject_reason`.
+
+| Reason | Cause |
+|---|---|
+| `NOT_IN_CONTROL` | no takeover in progress and the RL is not in control |
+| `WRONG_SESSION` | `session_id` does not match |
+| `NON_FINITE_TIME` | stamp is zero, negative or NaN |
+| `FUTURE_STAMP` | stamp more than `max_future_skew_s` ahead |
+| `STALE` | stamp older than `max_command_age_s` |
+| `OUT_OF_ORDER` | `seq` not greater than the last accepted one |
+| `BAD_RANGE` | implausible value (\|angle\| > π, EAS ≤ 0, inf, …) |
+| `NO_LATERAL` / `NO_LONGITUDINAL` | a required axis is missing |
+| `PX4_LINK_LOST` | the PX4 link is down, so commands are dropped |
+
+Clamped commands are accepted with reason `OK_CLAMPED` and the clamped field names are logged.
+
+## Handshake
+
+![RL handshake](assets/rl_sequence.png)
+
+1. Wait for `RlStatus.ready_for_rl == true` (state `LOITER_WAIT_RL`, loiter captured).
+2. Send `RlRequest{request=TAKEOVER, session_id=<status.session_id>}`.
+3. Immediately stream valid commands. After `warmup_commands` (10) valid
+   commands, the mission switches PX4 to **Offboard** (bounded retries).
+4. `rl_in_control` becomes true and the state is `RL_GUIDED_APPROACH`.
+5. Steer to the approach gate: `gate_along_m` (400 m) before touchdown, on the
+   centreline, at `gate_height_m` (≈35 m, from the 5° glide slope), with course
+   within 20° of the runway heading and EAS between 12 and 20 m/s.
+6. Once inside the gate, the mission sends `DO_LAND_START`. PX4 then flies the
+   uploaded straight landing pattern with flare. `rl_in_control` becomes false
+   and later commands are rejected with `NOT_IN_CONTROL`. Stop sending.
+7. In `final_mode: rl_full` (experimental) there is no handover: the RL keeps
+   control to touchdown, and the altitude floor is not applied.
+
+`HELLO` is only logged. `RELEASE` and `ABORT` return control to the mission,
+which then loiters (each counts as one attempt).
+
+## Failure behaviour
+
+| Event | Mission reaction |
+|---|---|
+| No TAKEOVER within `takeover_timeout_s` (120 s) of loiter capture | keep loitering until then, then the final action (default **RTL**) |
+| TAKEOVER, but no valid commands within 0.5 s | takeover cancelled; still waiting in loiter |
+| Offboard switch refused (retries exhausted) | takeover cancelled, hold here |
+| No valid command for `command_timeout_s` (0.5 s) while in control | `FAILSAFE_LOITER` (`RL_LOST:<last reason>`): PX4 loiters at the current point |
+| `ABORT` / `RELEASE` | `FAILSAFE_LOITER` |
+| PX4 leaves Offboard by itself (its own failsafe, e.g. `COM_OF_LOSS_T`) | the mission does not fight it: `FAILSAFE_LOITER` |
+| More than `geofence_radius_m` (2 km) from touchdown | `FAILSAFE_LOITER` (`GEOFENCE`) |
+| In `FAILSAFE_LOITER` | a new `session_id` is published with `ready_for_rl=true`; the RL may hand-shake again (up to `max_rl_attempts` = 2 in total) |
+| Not recovered within `rl_lost_loiter_s` (30 s), or attempts used up | final action: `FAILSAFE_RTL` (RTL_TYPE 1 → the same mission landing pattern) or `FAILSAFE_HOLD` |
+| Mission service dies while in Offboard | PX4 loses the offboard stream: after `COM_OF_LOSS_T` (1 s) it applies `COM_OBL_RC_ACT` = 5 (Hold) |
+
+## Minimal client (Python, rclpy)
+
+```python
+import math, rclpy
+from rclpy.node import Node
+from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus
+
+
+class Rl(Node):
+    def __init__(self):
+        super().__init__("my_rl")
+        self.status, self.obs, self.seq, self.asked = None, None, 0, ""
+        self.create_subscription(RlStatus, "/rl_landing/status", lambda m: setattr(self, "status", m), 10)
+        self.create_subscription(RlObservation, "/rl_landing/observation", lambda m: setattr(self, "obs", m), 10)
+        self.req = self.create_publisher(RlRequest, "/rl_landing/request", 10)
+        self.cmd = self.create_publisher(RlCommand, "/rl_landing/command", 10)
+        self.create_timer(0.05, self.tick)  # 20 Hz
+
+    def tick(self):
+        s, o = self.status, self.obs
+        if s is None or o is None:
+            return
+        if s.ready_for_rl and self.asked != s.session_id:
+            self.req.publish(RlRequest(request=RlRequest.TAKEOVER, session_id=s.session_id, rl_name="my_rl"))
+            self.asked = s.session_id
+        if self.asked == s.session_id or s.rl_in_control:
+            course, height, eas = my_policy(o)  # your network here
+            self.seq += 1
+            c = RlCommand(
+                seq=self.seq,
+                obs_seq=o.seq,
+                session_id=s.session_id,
+                course_rad=course,
+                airspeed_direction_rad=math.nan,
+                lateral_accel_mps2=math.nan,
+                altitude_m=height,
+                height_rate_mps=math.nan,
+                equivalent_airspeed_mps=eas,
+            )
+            c.header.stamp = self.get_clock().now().to_msg()
+            self.cmd.publish(c)
+```
+
+To build your RL container, use `docker/ros_apps/Dockerfile` (it builds `px4_msgs`
+and `rl_landing_interfaces`) and join the `fwrl_simnet` network, or run it on the
+host with the same `ROS_DOMAIN_ID`.

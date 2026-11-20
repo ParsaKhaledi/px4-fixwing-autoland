@@ -1,0 +1,46 @@
+# Tooling configuration (the ROS packages keep their own setup.py for colcon).
+[project]
+name = "px4_fw_rl_landing_sim"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "PX4 fixed-wing GPS-only SITL with a mission service that hands landing guidance to an external RL service"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src/mission_service", "src/fake_rl", "."]
+markers = [
+  "unit: fast tests, no Docker or ROS",
+  "contract: RL interface contract tests (offline, kinematic PX4 mock)",
+  "integration: PX4 SITL + mission service in Docker (no GUI)",
+  "e2e: full compose runs with the fake RL and the grader",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["docs/guide/build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "SIM108"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["mission_service", "fake_rl", "tests", "scripts"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_unused_ignores = false
+ignore_missing_imports = true
+check_untyped_defs = true
+mypy_path = ["src/mission_service", "src/fake_rl"]
+explicit_package_bases = true
+exclude = ["docs/guide/build"]
+
+[tool.coverage.run]
+source = ["src/mission_service/mission_service", "src/fake_rl/fake_rl"]
+omit = ["*/node.py", "*/px4_bridge.py", "*/grader_node.py", "*/mavlink_link.py"]

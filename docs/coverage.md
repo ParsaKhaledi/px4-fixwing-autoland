@@ -1,0 +1,33 @@
+# Test coverage map
+
+Every component and rule has at least one test. `scripts/check_coverage_table.py`
+(pre-commit and CI lint) fails if a row has no test or names a file that doesn't exist.
+
+Levels:
+- **U** = unit (offline)
+- **C** = contract (offline closed loop with the kinematic mock)
+- **I** = SITL integration
+- **E** = SITL e2e
+
+I and E need Docker and `RUN_SITL=1`.
+
+| Component / rule | What is checked | Tests |
+|---|---|---|
+| Geodesy and runway frame | PX4 projection round trip, angle wrap, NED/ENU, runway along/cross | `tests/unit/test_geo.py` (U) |
+| Mission config validation | schema, cross-field checks, all errors listed, env overrides, fail fast | `tests/unit/test_config.py` (U) |
+| PX4 params file (GPS-only EKF2) | parsing, GPS_CTRL 7, EV/OF/RNG/AGP/DRAG 0, read-back compare, consistency with mission.yaml | `tests/unit/test_px4_params.py` (U), `tests/integration/test_sitl_integration.py` (I) |
+| Landing pattern | DO_LAND_START → gate waypoint → NAV_LAND geometry | `tests/unit/test_landing_pattern.py` (U) |
+| RL command gate | every reject reason, clamping, height-rate precedence, AMSL conversion | `tests/unit/test_rl_gate.py` (U) |
+| Mission state machine | every transition, timeouts, bounded retries, link loss, PX4 restart, rl_full | `tests/unit/test_state_machine.py` (U) |
+| Observation builder | frames, units, NaN handling | `tests/unit/test_observation.py` (U) |
+| RL handshake and failure contract | nominal + 8 fault scenarios, attempts, link blip, no RL | `tests/unit/test_rl_contract.py` (C), `tests/e2e/test_e2e_sitl.py` (E) |
+| Fake RL scenarios | each scenario's scripted behaviour, takeover delay, guidance law | `tests/unit/test_fake_rl_brain.py` (U) |
+| Grader | circle fit, tolerance modes, timestamp checks, failure mode grades only the fallback | `tests/unit/test_health_and_grading.py` (U) |
+| Health beacon | file freshness for the Docker healthcheck | `tests/unit/test_health_and_grading.py` (U) |
+| Structured logging | JSON/kv, run id, module toggles, per-module level, artifacts file | `tests/unit/test_logging.py` (U) |
+| Topic names and MAVLink decoding | versioned `_v1` topics, bytewise int params | `tests/unit/test_topics_and_mavlink.py` (U) |
+| E2E runner | world reset, crash detection, timeout, bounded retries | `tests/e2e/test_e2e_runner_unit.py` (U) |
+| Cleanup scripts | artifact pruning, dry run, project-scoped docker commands | `tests/unit/test_cleanup.py` (U) |
+| Repo rules | README in every folder, compose profiles, healthchecks, depends_on healthy, single network, no `latest`, multi-stage non-root Dockerfiles, `.env.example` complete, CI headless (cpu only), module docstrings | `tests/unit/test_repo_hygiene.py` (U) |
+| Takeoff → loiter in SITL | param read-back, arming gates, loiter radius and altitude | `tests/integration/test_sitl_integration.py` (I) |
+| Full mission in SITL | nominal landing tolerances; RL dropout → safe fallback | `tests/e2e/test_e2e_sitl.py` (E) |

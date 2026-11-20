@@ -1,0 +1,4 @@
+# hadolint config. DL3008 (pin apt versions) is ignored inline per RUN with a
+# comment: base images and upstream tags are pinned instead; apt pins would
+# break on every Ubuntu security update.
+failure-threshold: warning

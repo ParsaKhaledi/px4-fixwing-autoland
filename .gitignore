@@ -1,0 +1,14 @@
+.env
+artifacts/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+build/
+install/
+log/
+docs/guide/build/
+docs/guide/*.pdf
