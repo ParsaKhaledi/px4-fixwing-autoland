@@ -1,7 +1,10 @@
 # docs/media
 
+![flight plot](demo.gif)
+
 Flight-track demo rendered from the `px4_land` ulog
 `artifacts/20261121T185816Z-px4_land-px4_land` (`scripts/render_ulog_demo.py`).
+The same GIF is at the top of the repository README.
 
 | File | What it is |
 |---|---|
