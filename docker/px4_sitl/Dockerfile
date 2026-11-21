@@ -77,14 +77,21 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # lift-drag and the stock sensors. Dart is the engine gz-sim actually loads.
 # Ogre is the GUI / sensor render engine (software GL via Mesa). No OpenCV
 # and no GStreamer: the camera plugins are not installed.
+# gz-gui's Main.qml imports Qt Quick, Controls 1 and 2, Material and Dialogs.
+# Those QML modules are not dependencies of libgz-gui8, so --no-install-recommends
+# leaves them out and `gz sim -g` dies in MainWindow::SetRenderEngine.
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release \
     && curl -fsSL https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
         > /etc/apt/sources.list.d/gazebo-stable.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-        gz-tools2 gz-sim8-cli libgz-sim8-plugins libgz-physics7-dartsim \
+        gz-tools2 gz-sim8-cli gz-transport13-cli libgz-sim8-plugins libgz-physics7-dartsim \
         libgz-rendering8-ogre2 libgz-rendering8-ogre1 libgl1-mesa-dri \
+        qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtquick-layouts \
+        qml-module-qtquick-controls qml-module-qtquick-controls2 \
+        qml-module-qtquick-templates2 qml-module-qtquick-dialogs \
+        qml-module-qtgraphicaleffects qml-module-qtquick-privatewidgets \
         bc procps iproute2 python3 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -96,6 +103,9 @@ COPY docker/px4_sitl/server.config /px4/src/modules/simulation/gz_bridge/server.
 COPY docker/px4_sitl/entrypoint.sh /usr/local/bin/px4_entrypoint.sh
 COPY docker/px4_sitl/healthcheck.sh /usr/local/bin/px4_healthcheck.sh
 COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
+# Re-apply PX4_PARAM_* after the airframe's param set-default. See the file.
+COPY docker/px4_sitl/4003_gz_rc_cessna.post \
+     /px4/build/px4_sitl_default/etc/init.d-posix/airframes/4003_gz_rc_cessna.post
 
 # Non-root user (uid/gid 1000 by default, overridable at build time).
 ARG APP_UID=1000

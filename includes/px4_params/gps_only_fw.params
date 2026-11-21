@@ -3,8 +3,9 @@
 # Format: NAME VALUE   (one per line, '#' starts a comment)
 #   * VALUE "?" means "read back and log only" (no override, used for consistency checks).
 # How they are applied: docker/px4_sitl/entrypoint.sh exports each line as
-#   PX4_PARAM_<NAME>=<VALUE>; PX4's rcS applies PX4_PARAM_* env vars with `param set`
-#   before the airframe defaults (ROMFS/px4fmu_common/init.d-posix/rcS, PX4 v1.17).
+#   PX4_PARAM_<NAME>=<VALUE>. PX4 rcS applies those with `param set`, then the
+#   airframe's `param set-default` can replace a value that still equals the
+#   firmware default. docker/px4_sitl/4003_gz_rc_cessna.post sets them again.
 # How they are verified: the mission service reads every value back over MAVLink at
 #   startup (PARAM_REQUEST_READ) and refuses to take off if any value differs.
 #   The result is written to $ARTIFACTS_DIR/$RUN_ID/param_readback.json.
@@ -39,6 +40,12 @@ RTL_TYPE 1
 MIS_TKO_LAND_REQ 2
 # Landing approach angle used by the mission landing (matches glide_slope_deg).
 FW_LND_ANG 5
+# No rangefinder (EKF2_RNG_CTRL is 0). Firmware defaults FW_LND_USETER=1 and
+# FW_LND_ABORT=3 abort the mission landing when dist_bottom never goes valid
+# ("Holding at N m above landing waypoint") and the aircraft loiters indefinitely.
+# This world is flat: glide to the waypoint altitude, and do not abort on terrain.
+FW_LND_USETER 0
+FW_LND_ABORT 0
 # Offboard: stream must be < 1 s old; on loss PX4 holds (5 = Hold mode).
 COM_OF_LOSS_T 1.0
 COM_OBL_RC_ACT 5

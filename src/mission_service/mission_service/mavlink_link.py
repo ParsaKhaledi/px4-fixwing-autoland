@@ -1,9 +1,10 @@
 """MAVLink side channel (pymavlink): param read-back and landing-pattern upload.
 
 uXRCE-DDS in PX4 v1.17 exposes neither the parameter protocol nor the mission
-protocol, so these two one-shot ground tasks use MAVLink on PX4's SITL
-"onboard" link (UDP 14580 in the PX4 container). Everything in flight uses
-ROS 2 / uXRCE-DDS.
+protocol, so these ground tasks use MAVLink on PX4's SITL "onboard" link
+(UDP 14580 in the PX4 container). Home altitude is requested here too: PX4
+publishes ``home_position`` once, often before the DDS writer exists, so a
+late subscriber never sees it. Everything in flight uses ROS 2 / uXRCE-DDS.
 
 PX4 replies to the address of the first packet it receives on that link, so we
 connect with ``udpout:<px4 host>:14580`` and send heartbeats first.
@@ -17,7 +18,7 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from .landing_pattern import MAV_FRAME_GLOBAL_INT, MissionItem
+from .landing_pattern import MissionItem
 from .logging_setup import event, get_logger
 
 log = get_logger("mavlink")
@@ -97,6 +98,24 @@ class MavlinkLink:
             event(log, "param_readback", name=name, value=value)
         return out
 
+    def read_home(self, timeout_s: float = 5.0) -> tuple[float, float, float]:
+        """Ask PX4 for HOME_POSITION. Returns lat deg, lon deg, alt AMSL m."""
+        assert self.conn is not None, "connect() first"
+        # MAV_CMD_REQUEST_MESSAGE = 512, MAVLINK_MSG_ID_HOME_POSITION = 242.
+        self.conn.mav.command_long_send(self.target_system, self.target_component, 512, 0, 242, 0, 0, 0, 0, 0, 0)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            msg = self.conn.recv_match(type="HOME_POSITION", blocking=True, timeout=0.5)
+            if msg is None:
+                continue
+            lat = float(msg.latitude) * 1e-7
+            lon = float(msg.longitude) * 1e-7
+            alt = float(msg.altitude) * 1e-3
+            if all(math.isfinite(v) for v in (lat, lon, alt)):
+                event(log, "home_from_mavlink", lat=lat, lon=lon, alt_amsl_m=alt)
+                return lat, lon, alt
+        raise MavlinkError(f"no HOME_POSITION on {self.url} within {timeout_s:.0f} s")
+
     def upload_mission(self, items: list[MissionItem], timeout_s: float = 10.0) -> None:
         """Upload ``items`` with the MAVLink mission protocol; raise unless ACCEPTED."""
         assert self.conn is not None, "connect() first"
@@ -119,7 +138,7 @@ class MavlinkLink:
                 self.target_system,
                 self.target_component,
                 it.seq,
-                MAV_FRAME_GLOBAL_INT,
+                it.frame,
                 it.command,
                 0,
                 1,

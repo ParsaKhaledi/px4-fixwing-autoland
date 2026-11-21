@@ -69,6 +69,23 @@ class LandingTargetCfg:
 
 
 @dataclass(frozen=True)
+class Px4LandCfg:
+    """Baseline landing: loiter, two centreline waypoints, then PX4 NAV_LAND.
+
+    Distances are metres before the touchdown, on the runway centreline.
+    ``wp2`` sits on ``glide_slope_deg``. ``wp1`` is further out so the aircraft
+    can align before the landing slope. See mission.yaml.
+    """
+
+    enabled: bool
+    loiter_hold_s: float
+    wp1_alt_agl_m: float
+    wp1_distance_m: float
+    wp2_alt_agl_m: float
+    wp2_distance_m: float
+
+
+@dataclass(frozen=True)
 class HandoverGateCfg:
     along_tolerance_m: float
     cross_tolerance_m: float
@@ -143,6 +160,7 @@ class MissionConfig:
     takeoff: TakeoffCfg
     loiter: LoiterCfg
     landing_target: LandingTargetCfg
+    px4_land: Px4LandCfg
     handover_gate: HandoverGateCfg
     rl_interface: RlInterfaceCfg
     failsafe: FailsafeCfg
@@ -284,6 +302,20 @@ def validate(cfg: MissionConfig) -> list[str]:
         e,
     )
     _check(lt.final_mode in FINAL_MODES, f"landing_target.final_mode must be one of {FINAL_MODES}", e)
+    pl = cfg.px4_land
+    _check(pl.loiter_hold_s >= 5.0, "px4_land.loiter_hold_s must be >= 5 s", e)
+    _check(
+        pl.wp1_alt_agl_m > pl.wp2_alt_agl_m >= 10.0,
+        "px4_land waypoint altitudes must be wp1 > wp2 >= 10 m",
+        e,
+    )
+    _check(pl.wp1_alt_agl_m < lo.alt_agl_m, "px4_land.wp1_alt_agl_m must be below the loiter altitude", e)
+    _check(pl.wp2_distance_m >= 100.0, "px4_land.wp2_distance_m must be >= 100 m", e)
+    _check(
+        pl.wp1_distance_m >= pl.wp2_distance_m + 150.0,
+        "px4_land.wp1_distance_m must be at least 150 m further out than wp2",
+        e,
+    )
     _check(lt.runway_length_m > 0 and lt.runway_width_m > 0, "runway length/width must be > 0", e)
     _check(hg.min_airspeed_mps < hg.max_airspeed_mps, "handover_gate airspeed min must be < max", e)
     _check(
@@ -349,6 +381,7 @@ def config_from_dict(data: Mapping[str, Any]) -> MissionConfig:
         "takeoff": _build(TakeoffCfg, _section(data, "takeoff", errors), "takeoff", errors),
         "loiter": _build(LoiterCfg, _section(data, "loiter", errors), "loiter", errors),
         "landing_target": _build(LandingTargetCfg, _section(data, "landing_target", errors), "landing_target", errors),
+        "px4_land": _build(Px4LandCfg, _section(data, "px4_land", errors), "px4_land", errors),
         "handover_gate": _build(HandoverGateCfg, _section(data, "handover_gate", errors), "handover_gate", errors),
         "rl_interface": _build(RlInterfaceCfg, rl_values, "rl_interface", errors, limits=limits)
         if limits is not None

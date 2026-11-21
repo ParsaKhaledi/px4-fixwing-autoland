@@ -9,6 +9,11 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
 ``nominal``      full mission with the fake RL ``nominal`` scenario: handshake,
                  RL_GUIDED_APPROACH, LANDING, LANDED, DISARMED, plus numeric
                  tolerances on the loiter and the touchdown point.
+``px4_land``     baseline: takeoff, 10 s loiter, two centreline waypoints, then
+                 RTL (RTL_TYPE 1 lands on the uploaded pattern). Touchdown
+                 along, cross and total distance, plus each waypoint's
+                 position and altitude error. Acceptance is 30 m. RL commands
+                 on the leg are logged and not flown.
 ``failure``      a fake RL failure scenario: graded ONLY on the safe fallback
                  (FAILSAFE_LOITER entered, then RTL/hold or recovery, never
                  ABORTED, no crash). Never graded on mission tolerances.
@@ -29,8 +34,15 @@ from dataclasses import dataclass, field
 class Tolerances:
     loiter_radius_m: float = 30.0
     loiter_alt_m: float = 10.0
-    touchdown_along_m: float = 80.0
-    touchdown_cross_m: float = 10.0
+    # Parsa's acceptance limit: a touchdown within 30 m along-track and 30 m
+    # cross-track of the target is a pass. Do not tighten this to chase accuracy.
+    touchdown_along_m: float = 30.0
+    touchdown_cross_m: float = 30.0
+    # Same 30 m acceptance on the straight-line distance to the target, and on
+    # each baseline waypoint's horizontal miss and altitude miss.
+    touchdown_total_m: float = 30.0
+    waypoint_pos_m: float = 30.0
+    waypoint_alt_m: float = 30.0
     max_obs_delay_s: float = 0.5
     min_loiter_samples: int = 100
 
@@ -44,6 +56,9 @@ class Tolerances:
             "E2E_LOITER_ALT_TOL_M": "loiter_alt_m",
             "E2E_TOUCHDOWN_ALONG_M": "touchdown_along_m",
             "E2E_TOUCHDOWN_CROSS_M": "touchdown_cross_m",
+            "E2E_TOUCHDOWN_TOTAL_M": "touchdown_total_m",
+            "E2E_WAYPOINT_POS_M": "waypoint_pos_m",
+            "E2E_WAYPOINT_ALT_M": "waypoint_alt_m",
             "E2E_MAX_OBS_DELAY_S": "max_obs_delay_s",
         }
         for key, attr in mapping.items():
@@ -118,6 +133,26 @@ def _visited(statuses: list[StatusSample]) -> list[str]:
     return seen
 
 
+def _closest_waypoint(obs: list[ObsSample], along_m: float, alt_m: float) -> tuple[float, float]:
+    """Return (horizontal error, signed altitude error) at the closest pass.
+
+    Altitude error is height minus the commanded altitude at that sample.
+    Positive means the aircraft was high.
+    """
+    best_h = math.inf
+    best_alt = math.inf
+    for o in obs:
+        if o.state not in ("APPROACH", "FAILSAFE_RTL", "LANDING"):
+            continue
+        if not (math.isfinite(o.along) and math.isfinite(o.cross) and math.isfinite(o.height)):
+            continue
+        horiz = math.hypot(o.along - along_m, o.cross)
+        if horiz < best_h:
+            best_h = horiz
+            best_alt = o.height - alt_m
+    return best_h, best_alt
+
+
 def grade(
     mode: str,
     statuses: list[StatusSample],
@@ -126,6 +161,8 @@ def grade(
     loiter_alt_cfg: float,
     ground_setup_ok: bool | None,
     tol: Tolerances,
+    waypoints: list[tuple[float, float]] | None = None,
+    loiter_hold_s: float = 10.0,
 ) -> GradeResult:
     """Grade one run. See module docstring for the modes."""
     res = GradeResult(False, mode)
@@ -186,6 +223,40 @@ def grade(
             c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
         else:
             c["touchdown_along"] = c["touchdown_cross"] = False
+    elif mode == "px4_land":
+        c["ground_setup_ok"] = ground_setup_ok is True
+        order = ["TAKEOFF", "LOITER_WAIT_RL", "APPROACH", "FAILSAFE_RTL", "LANDED", "DISARMED"]
+        idx = [visited.index(s) if s in visited else -1 for s in order]
+        c["px4_land_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
+        c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited
+        held = [s for s in statuses if s.state == "LOITER_WAIT_RL" and s.detail == "LOITER_CAPTURED"]
+        hold_s = (held[-1].t - held[0].t) if len(held) >= 2 else 0.0
+        res.metrics["loiter_hold_s"] = hold_s
+        # Status is published on the capture edge and on the way out. Allow 2 s
+        # for a sample that lands just inside the hold.
+        c["loiter_hold"] = hold_s >= loiter_hold_s - 2.0
+        landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
+        if landed:
+            last = landed[-1]
+            total = math.hypot(last.along, last.cross)
+            res.metrics["touchdown_along_m"] = last.along
+            res.metrics["touchdown_cross_m"] = last.cross
+            res.metrics["touchdown_total_m"] = total
+            c["touchdown_along"] = abs(last.along) <= tol.touchdown_along_m
+            c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+            c["touchdown_total"] = total <= tol.touchdown_total_m
+        else:
+            c["touchdown_along"] = c["touchdown_cross"] = c["touchdown_total"] = False
+        wps = waypoints or []
+        c["waypoints_configured"] = len(wps) >= 2
+        for i, wp in enumerate(wps[:2], start=1):
+            horiz, alt_err = _closest_waypoint(obs, wp[0], wp[1])
+            res.metrics[f"wp{i}_along_m"] = wp[0]
+            res.metrics[f"wp{i}_alt_m"] = wp[1]
+            res.metrics[f"wp{i}_pos_err_m"] = horiz
+            res.metrics[f"wp{i}_alt_err_m"] = alt_err
+            c[f"wp{i}_position"] = horiz <= tol.waypoint_pos_m
+            c[f"wp{i}_altitude"] = abs(alt_err) <= tol.waypoint_alt_m
     elif mode == "failure":
         c["entered_failsafe_loiter"] = "FAILSAFE_LOITER" in visited or "FAILSAFE_RTL" in visited
         safe_end = visited[-1] if visited else ""

@@ -56,6 +56,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - name: Build images (cpu + test profiles) with layer cache
+        env:
+          # Services sit behind the cpu profile. Bake omits profiled services
+          # unless the profile is active, and then the named targets are missing.
+          COMPOSE_PROFILES: cpu
         run: |
           cp .env.example .env
           docker buildx bake --file compose.yaml --set '*.cache-from=type=gha' \
@@ -78,12 +82,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - mode: px4_land
+            scenario: px4_land
           - mode: integration
             scenario: silent
           - mode: nominal
             scenario: nominal
           - mode: failure
             scenario: dropout
+          - mode: failure
+            scenario: silent
+          - mode: failure
+            scenario: garbage
+          - mode: failure
+            scenario: stale
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

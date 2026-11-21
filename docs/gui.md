@@ -47,6 +47,9 @@ xhost -local:docker                    # revoke X access again
 
 ## Tips for software rendering
 
+- `gz sim -g` needs the Qt Quick modules (`qml-module-qtquick2`, Controls 1 and 2,
+  Dialogs). They are installed in the PX4 image. Without them the GUI dies in
+  `MainWindow::SetRenderEngine` with "Failed to instantiate QML file".
 - If Gazebo is slow, set `GZ_GUI_RENDER_ENGINE=ogre` (Ogre 1 is lighter than Ogre 2)
   and close the GUI panels you don't need.
 - Wayland desktops: XWayland gives you a `DISPLAY` as usual. Run `echo $DISPLAY`
@@ -55,3 +58,7 @@ xhost -local:docker                    # revoke X access again
   and check that `DISPLAY` matches your session.
 - QGC shows "waiting for vehicle": check that `px4_sitl` is healthy with
   `docker compose ps`.
+- On the validation host the Gazebo window opened and the camera view stayed
+  inside the terrain, so it is not a usable picture of the flight. The QGC
+  image's AppRun does not provide `/opt/qgc/usr/bin`, and a QGC container exited
+  1. The flight record used instead is the ulog plot in `docs/media/`.

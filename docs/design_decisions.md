@@ -33,8 +33,16 @@ mission forwards these as `FixedWingLateralSetpoint` and
 - Raw attitude or rate offboard: the RL would have to learn stall protection, and
   the reality gap is larger.
 
-**Caveat.** This is not proven in SITL yet (no Docker on the build machine). The
-first SITL run has to confirm it, using the e2e nominal job.
+**Flown.** Nominal SITL run `20261121T175145Z` armed, climbed, loitered, and
+PX4 accepted Offboard (`nav_state` 14) on `FixedWingLateralSetpoint` /
+`FixedWingLongitudinalSetpoint`. The fake RL flew the approach and PX4 landed
+on the runway and disarmed. The stop point was 51.5 m past the target and
+0.3 m off the centreline, outside the 30 m along-track limit. That miss
+was not tuned: the same rollout showed up on the previous nominal flight.
+The loiter circle fit on the 80 s hold was 120.53 m (error 0.53 m). The same
+report records the integration loiter grade and the failure fallbacks. The
+30 m along-track miss stands. The run log is
+[validation_report.md](validation_report.md).
 
 ## 2. The landing flare stays with PX4 (default `final_mode: px4_mission_landing`)
 
@@ -45,7 +53,8 @@ first SITL run has to confirm it, using the e2e nominal job.
 - Over DDS there is no setpoint type that means "flare and land here".
 - So:
   1. at startup the mission uploads a 3-item pattern ending at the target, with
-     the gate at 400 m on a 5° glide slope;
+     the gate at 400 m on a 5° glide slope. `DO_LAND_START` is sent in
+     `MAV_FRAME_MISSION`; PX4 v1.17 rejects that command in `MAV_FRAME_GLOBAL_INT`;
   2. the RL steers to the gate;
   3. the mission sends `VEHICLE_CMD_DO_LAND_START` (189), which the navigator
      turns into a mission start from the land-start item;
@@ -54,6 +63,29 @@ first SITL run has to confirm it, using the e2e nominal job.
   landing pattern.
 - `final_mode: rl_full` (experimental) keeps the RL in control to touchdown, for
   research only.
+
+## 2a. Baseline `px4_land`
+
+An MVP. `px4_land.enabled` (set by the e2e, off in the shipped yaml) does this
+and nothing else:
+
+1. Take off and loiter. After 10 s of captured loiter, leave the hold.
+2. Fly waypoint 1 (40 m, 700 m before the touchdown) then waypoint 2 (30 m,
+   320 m before it), both on the centreline.
+3. On the leg between those two points, log state about every 2 s and log any
+   RL command that arrives (each value, then a count, rate and the last
+   values). Do not fly the command. `ready_for_rl` stays false, offboard is
+   never started, and `fake_rl` is not started, so a normal run logs a count
+   of zero.
+4. At waypoint 2, send `NAV_RETURN_TO_LAUNCH`. `RTL_TYPE` is 1, so PX4 lands
+   with the uploaded mission landing pattern at the target.
+
+The uploaded mission is the two waypoints followed by the normal landing
+pattern, so return mode still has a landing to fly. The profile does not
+continue the mission into `NAV_LAND` itself.
+
+Acceptance is 30 m: touchdown along-track, cross-track and the straight-line
+distance, and each waypoint's horizontal and altitude error.
 
 ## 3. GPS-only navigation (EKF2)
 
@@ -68,6 +100,27 @@ first SITL run has to confirm it, using the e2e nominal job.
 | `EKF2_MAG_TYPE` | 0 | stock magnetometer for heading at standstill (FW yaw comes from GNSS course in flight) |
 | `EKF2_ARSP_THR` / `EKF2_FUSE_BETA` | 8 / 1 | airspeed and sideslip for the wind estimate (FW defaults) |
 | `COM_ARM_WO_GPS` | 0 | arming denied without GPS |
+| `FW_LND_USETER` | 0 | no rangefinder, so landing uses the waypoint altitude |
+| `FW_LND_ABORT` | 0 | do not abort the landing when `dist_bottom` never becomes valid |
+
+The firmware defaults are `FW_LND_USETER=1` and `FW_LND_ABORT=3`. On this GPS-only
+vehicle `dist_bottom_valid` stays false, the position controller reports
+`TERRAIN_NOT_FOUND`, and the navigator aborts into an indefinite loiter
+("Holding at N m above landing waypoint"). The sim world is flat, so the glide
+slope is referenced to the landing waypoint altitude.
+
+The Gazebo origin elevation (`PX4_HOME_ALT`) is 0 m, not the Zurich 488 m
+field. PX4 applies that elevation a few seconds after TECS has already latched
+its altitude reference, and v1.17 only calls `TECS::handle_alt_step` while
+manual altitude control is active (`FwLateralLongitudinalControl`). With a
+488 m origin the reference starts near 0 m and the estimate is ~488 m, so the
+height-rate setpoint sits on the sink limit (pitch on the nose-down stop,
+throttle near idle) from the moment climbout ends. The reference then crawls
+toward the real altitude at about 3 m/s, which is why a loiter at 80 m AGL was
+only captured after roughly 160 s, and only after the model had already hit
+the ground once. At 0 m the latched reference and the estimate are the same
+frame. Takeoff, loiter and landing altitudes are computed from the home the
+EKF reports, so the pattern geometry does not change.
 
 - Model sensors are the stock `rc_cessna` set (IMU, GNSS, baro, mag). They live
   in the vehicle model, not the world. Airspeed is simulated by PX4
@@ -91,8 +144,9 @@ first SITL run has to confirm it, using the e2e nominal job.
 
 uXRCE-DDS does not carry the MAVLink parameter or mission protocols, so pymavlink
 (pinned to 2.4.50) talks to PX4's onboard MAVLink instance (UDP 14580). It is used
-only at startup, and only for reading params and uploading the landing pattern.
-All flight-time control goes over DDS.
+only at startup: reading params, requesting `HOME_POSITION` when the one-shot
+DDS sample was missed, and uploading the landing pattern. All flight-time
+control goes over DDS.
 
 ## 6. Compose layout
 

@@ -21,6 +21,10 @@ NAV_LOITER_RAD 120
 RTL_TYPE 1
 MIS_TKO_LAND_REQ 2
 FW_LND_ANG 5
+# Same landing overrides as gps_only_fw.params: no rangefinder, so terrain-relative
+# landing and the terrain abort bits must stay off or the mission landing loiters.
+FW_LND_USETER 0
+FW_LND_ABORT 0
 COM_OF_LOSS_T 1.0
 COM_OBL_RC_ACT 5
 COM_RC_IN_MODE 4

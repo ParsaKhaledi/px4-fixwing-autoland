@@ -5,7 +5,7 @@
 | Unit | `unit` | Python 3.12 + pytest, pyyaml | `pytest -m unit` | always |
 | Contract | `contract` | same | `pytest -m contract` | always |
 | SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | when `RUN_SITL_E2E=true` |
-| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh nominal` / `scripts/ci_e2e.sh failure dropout` | when `RUN_SITL_E2E=true` |
+| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh px4_land` (main), `nominal`, `failure dropout` | when `RUN_SITL_E2E=true` |
 
 All SITL tests use the **headless cpu profile** plus the `test` profile. No test needs the GUI.
 
@@ -29,8 +29,9 @@ pre-commit install          # same checks on every commit
 
 ```bash
 scripts/ci_build.sh                         # images for cpu + test
+scripts/ci_e2e.sh px4_land                  # main demo: no RL, two waypoints, PX4 landing
 scripts/ci_e2e.sh integration               # takeoff -> loiter capture
-scripts/ci_e2e.sh nominal                   # full landing, numeric tolerances
+scripts/ci_e2e.sh nominal                   # RL-guided landing, numeric tolerances
 scripts/ci_e2e.sh failure dropout           # RL drops out -> loiter -> RTL landing
 ```
 
@@ -43,9 +44,19 @@ For each attempt, `scripts/e2e_runner.py`:
    A failed grade is final.
 
 The grader (`fake_rl/grading.py`) checks:
+- **px4_land** (the main demo): 10 s loiter, two centreline waypoints, then
+  RTL. `ready_for_rl` stays false, `fake_rl` is not started, and any RL
+  command on the leg is logged and not flown. Touchdown along-track,
+  cross-track and straight-line distance, each within 30 m. Each waypoint's
+  horizontal error and altitude error, also within 30 m.
 - **integration**: loiter radius and altitude tolerance (circle fit), ground setup OK.
-- **nominal**: the full state sequence, then touchdown along/cross error at the
-  last `LANDED` sample.
+- **nominal** (secondary, RL-guided): the full state sequence, then touchdown along-track and
+  cross-track error at the last `LANDED` sample. Both limits are 30 m
+  (Parsa's acceptance limit: a touchdown within 30 m of the target passes;
+  the grader is not tightened past that). The nominal run waits
+  `FAKE_RL_TAKEOVER_DELAY_S` of 80 s after loiter capture so the circle fit
+  sees a full orbit (one orbit at 120 m and 15 m/s is about 50 s) rather than
+  the entry arc.
 - **failure**: only that the mission reached the safe fallback and landed or held.
   The loiter and touchdown checks are skipped.
 - **every mode**: observation delay ≥ 0 and bounded, PX4 timestamps monotonic,
@@ -53,6 +64,13 @@ The grader (`fake_rl/grading.py`) checks:
 
 The tolerances can be overridden per job with the `E2E_*` variables.
 
-## What was run when this repo was built
+## What was run on this host
 
-See the "Verification status" section of the top-level README.
+Unit and contract tests: 166 passed, 3 deselected, 98% line coverage
+(`scripts/ci_unit.sh`). The nominal SITL grade did not pass the 30 m
+along-track limit (stop −51.5 m). Integration `20261121T184526Z` passed on the
+loiter checks only. `silent`, `dropout`, and `stale` passed the safe-fallback
+grade and disarmed after RTL. `garbage` exited 0 while still in `FAILSAFE_RTL`
+at the timeout and did not touch down. `px4_land` was not flown. Run-by-run
+numbers are in [validation_report.md](validation_report.md). The README
+verification table matches that report.

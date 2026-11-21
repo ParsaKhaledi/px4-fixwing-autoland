@@ -1,0 +1,11 @@
+# Sourced by PX4 rcS after 4003_gz_rc_cessna. The airframe uses `param set-default`,
+# which replaces a value that still equals the firmware default. Overrides such
+# as FW_LND_ANG=5 and NAV_DLL_ACT=0 are applied from PX4_PARAM_* earlier and
+# would otherwise be lost. Set them again once the airframe defaults exist.
+env | while IFS='=' read -r line; do
+  value=${line#*=}
+  name=${line%%=*}
+  case $name in
+    PX4_PARAM_*) param set "${name#PX4_PARAM_}" "$value" ;;
+  esac
+done

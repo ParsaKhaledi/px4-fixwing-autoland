@@ -17,7 +17,7 @@ the mission service exits with code 2.
 | Key | Default | Meaning |
 |---|---|---|
 | `schema_version` | 1 | must be 1 |
-| `takeoff.alt_agl_m` / `alt_tolerance_m` | 40 / 5 | takeoff altitude above home |
+| `takeoff.alt_agl_m` / `alt_tolerance_m` | 80 / 5 | takeoff altitude above home. Kept equal to the loiter altitude so the climb happens in PX4 takeoff mode; a second climb via `DO_REPOSITION` right after rotation stalls `rc_cessna`. |
 | `loiter.center_north_m` / `center_east_m` | 500 / 0 | loiter centre relative to home (or set `center_lat_deg` / `center_lon_deg`) |
 | `loiter.radius_m` | 120 | must equal `NAV_LOITER_RAD` (checked against the read-back) |
 | `loiter.alt_agl_m` | 80 | loiter altitude |
@@ -29,6 +29,10 @@ the mission service exits with code 2.
 | `landing_target.glide_slope_deg` | 5 | gate height = gate distance × tan(slope) ≈ 35 m |
 | `landing_target.approach_gate_distance_m` | 400 | handover gate before touchdown |
 | `landing_target.final_mode` | px4_mission_landing | or `rl_full` (experimental) |
+| `px4_land.enabled` | false | baseline profile: no RL. The e2e sets `MISSION_CFG__PX4_LAND__ENABLED=true` |
+| `px4_land.loiter_hold_s` | 10 | seconds of captured loiter before the mission starts |
+| `px4_land.wp1_alt_agl_m` / `wp1_distance_m` | 40 / 700 | first centreline point, about 700 m before the landing point |
+| `px4_land.wp2_alt_agl_m` / `wp2_distance_m` | 30 / 320 | second centreline point, about 320 m before the landing point. RTL starts here |
 | `handover_gate.*` | 80 m along, 25 m cross, 12 m height, 20°, 12–20 m/s | gate box |
 | `rl_interface.observation_rate_hz` / `status_rate_hz` | 20 / 2 | |
 | `rl_interface.min_command_rate_hz` | 10 | documented minimum rate for the RL |
@@ -60,7 +64,7 @@ the mission service exits with code 2.
 | `LOG_LEVEL_<MODULE>` | – | per-module level, e.g. `LOG_LEVEL_STATE_MACHINE=DEBUG` |
 | `PX4_PARAMS_NAME` | gps_only_fw.params | file in `includes/px4_params` |
 | `PX4_GZ_WORLD` | default | Gazebo world |
-| `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 488 | spawn and home position |
+| `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |
 | `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
 | `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |
 | `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | |
@@ -68,9 +72,10 @@ the mission service exits with code 2.
 | `GZ_GUI_RENDER_ENGINE` | ogre2 | use `ogre` if ogre2 is too slow in software GL |
 | `QGC_SOFTWARE_GL` | 1 | force Mesa llvmpipe for QGC |
 | `FAKE_RL_SCENARIO` | nominal | nominal, silent, garbage, stale, too_early, wrong_session, dropout, abort, blip |
-| `FAKE_RL_RATE_HZ` / `FAKE_RL_DROPOUT_AFTER_S` / `FAKE_RL_TAKEOVER_DELAY_S` | 20 / 15 / 0 | |
+| `FAKE_RL_RATE_HZ` / `FAKE_RL_DROPOUT_AFTER_S` / `FAKE_RL_TAKEOVER_DELAY_S` | 20 / 15 / 0 | nominal e2e raises the takeover delay to 80 s so the loiter grade sees one full orbit |
 | `E2E_MODE` / `E2E_TIMEOUT_S` / `E2E_MAX_RETRIES` | nominal / 900 / 2 | grader mode, run timeout, crash retries |
-| `E2E_*_TOL_M`, `E2E_TOUCHDOWN_*_M`, `E2E_MAX_OBS_DELAY_S` | grader defaults | per-job tolerances |
+| `E2E_TOUCHDOWN_ALONG_M` / `E2E_TOUCHDOWN_CROSS_M` | 30 / 30 | Parsa's acceptance limit, metres from the target. Not a tuning target |
+| `E2E_*_TOL_M`, `E2E_MAX_OBS_DELAY_S` | grader defaults | per-job tolerances |
 
 ## PX4 params files
 

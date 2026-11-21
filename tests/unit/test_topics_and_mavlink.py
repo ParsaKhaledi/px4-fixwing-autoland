@@ -5,7 +5,7 @@ import struct
 import pytest
 
 from mission_service import topics
-from mission_service.mavlink_link import decode_param_value
+from mission_service.mavlink_link import MavlinkError, MavlinkLink, decode_param_value
 
 pytestmark = pytest.mark.unit
 
@@ -31,6 +31,49 @@ def test_versioned_px4_topics_have_suffix():
 def test_rl_topics():
     assert topics.RL_COMMAND == "/rl_landing/command"
     assert topics.RL_OBSERVATION == "/rl_landing/observation"
+
+
+class _Home:
+    def __init__(self, lat: int, lon: int, alt: int) -> None:
+        self.latitude = lat
+        self.longitude = lon
+        self.altitude = alt
+
+
+class _FakeMav:
+    def __init__(self) -> None:
+        self.sent: tuple[object, ...] = ()
+
+    def command_long_send(self, *args: object) -> None:
+        self.sent = args
+
+
+class _FakeConn:
+    def __init__(self, msg: _Home | None) -> None:
+        self.mav = _FakeMav()
+        self.msg = msg
+
+    def recv_match(self, **kwargs: object) -> _Home | None:
+        assert kwargs["type"] == "HOME_POSITION"
+        return self.msg
+
+
+def test_read_home_decodes_deg_e7_and_mm():
+    link = MavlinkLink("udpout:px4:14580")
+    link.conn = _FakeConn(_Home(473977420, 85455940, 488000))
+    lat, lon, alt = link.read_home(timeout_s=1.0)
+    assert lat == pytest.approx(47.397742)
+    assert lon == pytest.approx(8.545594)
+    assert alt == pytest.approx(488.0)
+    assert link.conn.mav.sent[2] == 512  # MAV_CMD_REQUEST_MESSAGE
+    assert link.conn.mav.sent[4] == 242  # HOME_POSITION
+
+
+def test_read_home_times_out_when_px4_does_not_answer():
+    link = MavlinkLink("udpout:px4:14580")
+    link.conn = _FakeConn(None)
+    with pytest.raises(MavlinkError, match="HOME_POSITION"):
+        link.read_home(timeout_s=0.0)
 
 
 def test_decode_param_value_bytewise_int_and_float():

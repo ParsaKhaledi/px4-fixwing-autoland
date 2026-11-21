@@ -9,7 +9,9 @@ Levels:
 - **I** = SITL integration
 - **E** = SITL e2e
 
-I and E need Docker and `RUN_SITL=1`.
+I and E need Docker and `RUN_SITL=1`. They were executed on this host on
+21 November 2026; the pass/fail record is
+[validation_report.md](validation_report.md), not this table.
 
 | Component / rule | What is checked | Tests |
 |---|---|---|

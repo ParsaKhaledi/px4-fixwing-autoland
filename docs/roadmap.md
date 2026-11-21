@@ -6,16 +6,29 @@
 - [x] Offline closed-loop contract tests (kinematic mock), unit tests, linters
 - [x] Docker/compose layout with cpu/gui/gpu/test profiles, CI workflow
 
-## Phase 1: SITL bring-up (needs a Docker host)
-1. `scripts/ci_build.sh`, then `scripts/run.sh cpu`. Check that all three services become healthy.
-2. Check `artifacts/<run>/ground_setup.json`: every param read back and the landing pattern uploaded.
-3. `scripts/ci_e2e.sh integration`: takeoff → loiter capture.
-4. `scripts/ci_e2e.sh nominal`: confirm that the FW lateral/longitudinal offboard
-   path flies (decision 1) and that `DO_LAND_START` starts the landing pattern.
-5. `scripts/ci_e2e.sh failure dropout`: RL loss → loiter → RTL landing.
-6. Tune the gate and landing (`FW_LND_*`, `NAV_LOITER_RAD`, gate tolerances) and set the grader tolerances.
-7. Record a real Gazebo demo GIF to replace the illustrative one. Turn on
-   `RUN_SITL_E2E` in GitHub.
+## Phase 1: SITL bring-up
+Done on this host, with the limits in [validation_report.md](validation_report.md):
+
+1. Images `fwrl/*:0.1.0` are built. On the graded flights the agent, PX4 and
+   the mission service became healthy. A separate `scripts/run.sh cpu` with no
+   grader was not left up.
+2. `ground_setup.json` on the nominal and integration runs has `ok: true`
+   (param read-back and the landing pattern).
+3. Integration `20261121T184526Z` passed: takeoff, loiter captured, radius
+   error 16.49 m, altitude error 1.88 m. The grader stops there. Earlier
+   attempts were removed by another compose and have no grade.
+4. Nominal: Offboard and `DO_LAND_START` flew. The grader failed the 30 m
+   along-track limit (stop 51.5 m past the target). Loiter radius error was 0.53 m.
+5. `failure silent`, `dropout`, and `stale` passed and disarmed after RTL.
+   `dropout` took over, then lost the link. `garbage` was still in `FAILSAFE_RTL`
+   at the timeout (grader exit 0 because that state is a safe end; it did not land).
+6. `FW_LND_USETER` 0, `FW_LND_ABORT` 0 and `PX4_HOME_ALT` 0 are in place. The
+   touchdown limits stay at 30 m. The rollout is still longer than that.
+7. A Gazebo camera recording was not made (the view stays inside the terrain).
+   `docs/media/demo.mp4` is an animated plot of the real nominal ulog. The
+   kinematic GIF stays labelled illustrative. `RUN_SITL_E2E` was not enabled on
+   GitHub; the workflow only runs the SITL job when that variable is `true`.
+   `px4_land` enabled was not flown.
 
 ## Phase 2: RL integration
 1. Train or plug in the RL service against `docs/rl_interface.md` (start from the minimal client).

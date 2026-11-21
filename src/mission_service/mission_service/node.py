@@ -53,7 +53,7 @@ from . import __version__, topics
 from . import px4_bridge as bridge
 from .config import ConfigError, MissionConfig, load_config
 from .health import HealthBeacon
-from .landing_pattern import build_landing_pattern
+from .landing_pattern import build_landing_pattern, build_px4_land_mission
 from .logging_setup import event, get_logger, setup_logging
 from .mavlink_link import MavlinkError, MavlinkLink
 from .model import (
@@ -282,14 +282,27 @@ class MissionNode(Node):  # type: ignore[misc]
                     raise MavlinkError(f"param read-back failed: mismatches={res.mismatches} problems={problems}")
                 event(log, "param_readback_ok", count=len(specs))
             if self.cfg.preflight.require_mission_upload:
-                # Wait for home so the touchdown altitude is known.
-                deadline = time.monotonic() + 60
+                # DDS home_position_v1 is one-shot and is often published before
+                # the uXRCE writer exists, so wait briefly and then ask over MAVLink.
+                deadline = time.monotonic() + 2.0
                 while math.isnan(self.sm.touchdown_alt(self.snap)) and time.monotonic() < deadline:
-                    time.sleep(0.5)
+                    time.sleep(0.2)
+                if math.isnan(self.sm.touchdown_alt(self.snap)):
+                    lat, lon, alt = link.read_home()
+                    self.snap.home_valid = True
+                    self.snap.home_lat_deg, self.snap.home_lon_deg = lat, lon
+                    self.snap.home_alt_amsl_m = alt
                 td_alt = self.sm.touchdown_alt(self.snap)
                 if math.isnan(td_alt):
                     raise MavlinkError("home altitude unknown, cannot build landing pattern")
-                items = build_landing_pattern(self.cfg.landing_target, td_alt)
+                lt = self.cfg.landing_target
+                if self.cfg.px4_land.enabled:
+                    pl = self.cfg.px4_land
+                    items = build_px4_land_mission(
+                        lt, td_alt, pl.wp1_alt_agl_m, pl.wp1_distance_m, pl.wp2_alt_agl_m, pl.wp2_distance_m
+                    )
+                else:
+                    items = build_landing_pattern(lt, td_alt)
                 link.upload_mission(items)
                 report["landing_pattern"] = [it.__dict__ for it in items]
             ok = True

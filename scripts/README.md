@@ -9,8 +9,10 @@
 | `ci_build.sh` | build the cpu + test images |
 | `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py` |
 | `e2e_runner.py` | world reset, timeout, crash detection, bounded retries, artifact collection |
-| `make_demo_gif.py` | renders `docs/assets/demo.gif` from the kinematic mock (illustrative) |
+| `make_demo_gif.py` | renders `docs/assets/demo.gif` from the kinematic mock (illustrative, not a flight) |
+| `render_ulog_demo.py` | animates a real PX4 ulog into `docs/media/demo.mp4` and a GIF. Labelled as a plot, not a Gazebo view |
 | `build_guide.py` | renders the PDF guide (HTML → headless Chrome) |
+| `build_validation_report.py` | renders `docs/validation_report.md` to PDF the same way |
 | `check_readmes.py` | every folder has a README |
 | `check_coverage_table.py` | every row in docs/coverage.md names an existing test |
 | `cleanup/` | modular Python cleanup (`python3 -m scripts.cleanup --help`) |

@@ -65,13 +65,50 @@ def test_grade_integration_pass_and_fail():
 def test_grade_nominal_touchdown_tolerances():
     st = statuses("IDLE", "TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "LANDING", "LANDED", "DISARMED")
     obs = circle_obs("LOITER_WAIT_RL", 2.0)
-    obs.append(ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -35.0, 2.0))
+    obs.append(ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -20.0, 2.0))
     assert grade("nominal", st, obs, 120.0, 80.0, True, Tolerances()).passed
-    obs[-1] = ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -35.0, 25.0)
+    # 40 m cross-track is outside Parsa's 30 m acceptance limit.
+    obs[-1] = ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -35.0, 40.0)
     res = grade("nominal", st, obs, 120.0, 80.0, True, Tolerances())
     assert not res.passed and not res.checks["touchdown_cross"]
+    assert Tolerances().touchdown_along_m == 30 and Tolerances().touchdown_cross_m == 30
     tight = Tolerances.from_env({"E2E_TOUCHDOWN_ALONG_M": "20", "E2E_TOUCHDOWN_CROSS_M": "30"})
     assert tight.touchdown_along_m == 20 and tight.touchdown_cross_m == 30
+
+
+def test_grade_px4_land_reports_touchdown_and_waypoints():
+    st = [
+        StatusSample(0.0, "TAKEOFF", False),
+        StatusSample(10.0, "LOITER_WAIT_RL", False, "LOITER_CAPTURED"),
+        StatusSample(20.0, "LOITER_WAIT_RL", False, "LOITER_CAPTURED"),
+        StatusSample(21.0, "APPROACH", False, "LOITER_HOLD_DONE"),
+        StatusSample(60.0, "FAILSAFE_RTL", False, "WP2_REACHED"),
+        StatusSample(90.0, "LANDED", False),
+        StatusSample(92.0, "DISARMED", False),
+    ]
+    wps = [(700.0, 40.0), (320.0, 30.0)]
+    obs = [
+        ObsSample(30.0, 29.99, 100, "APPROACH", 0, 0, 41.0, 700.0, 2.0),
+        ObsSample(40.0, 39.99, 200, "APPROACH", 0, 0, 31.0, 320.0, -1.0),
+        ObsSample(90.0, 89.99, 300, "LANDED", 0, 0, 0.0, -12.0, 4.0),
+    ]
+    res = grade("px4_land", st, obs, 120.0, 80.0, True, Tolerances(), waypoints=wps, loiter_hold_s=10.0)
+    assert res.passed, res.checks
+    assert res.metrics["touchdown_total_m"] == pytest.approx(math.hypot(12.0, 4.0))
+    assert res.metrics["wp1_pos_err_m"] == pytest.approx(2.0)
+    assert res.metrics["wp1_alt_err_m"] == pytest.approx(1.0)
+    assert res.metrics["wp2_pos_err_m"] == pytest.approx(1.0)
+    assert res.metrics["wp2_alt_err_m"] == pytest.approx(1.0)
+    # 40 m off the first waypoint fails the 30 m acceptance.
+    obs[0] = ObsSample(30.0, 29.99, 100, "APPROACH", 0, 0, 40.0, 700.0, 40.0)
+    missed = grade("px4_land", st, obs, 120.0, 80.0, True, Tolerances(), waypoints=wps)
+    assert not missed.passed and not missed.checks["wp1_position"]
+    # Total distance over 30 m fails even when each axis is inside 30 m.
+    obs[0] = ObsSample(30.0, 29.99, 100, "APPROACH", 0, 0, 41.0, 700.0, 2.0)
+    obs[-1] = ObsSample(90.0, 89.99, 300, "LANDED", 0, 0, 0.0, -25.0, 25.0)
+    wide = grade("px4_land", st, obs, 120.0, 80.0, True, Tolerances(), waypoints=wps)
+    assert not wide.passed and not wide.checks["touchdown_total"]
+    assert wide.checks["touchdown_along"] and wide.checks["touchdown_cross"]
 
 
 def test_grade_failure_mode_only_checks_fallback():

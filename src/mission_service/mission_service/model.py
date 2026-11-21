@@ -29,6 +29,9 @@ class MissionState(enum.IntEnum):
     FAILSAFE_RTL = 10
     FAILSAFE_HOLD = 11
     ABORTED = 12
+    # Baseline profile only: the two centreline waypoints before NAV_LAND.
+    # Appended so the existing values stay stable.
+    APPROACH = 13
 
 
 TERMINAL_STATES = frozenset({MissionState.DISARMED, MissionState.ABORTED, MissionState.FAILSAFE_HOLD})
@@ -38,6 +41,7 @@ AIRBORNE_STATES = frozenset(
         MissionState.LOITER_WAIT_RL,
         MissionState.RL_GUIDED_APPROACH,
         MissionState.LANDING,
+        MissionState.APPROACH,
         MissionState.FAILSAFE_LOITER,
         MissionState.FAILSAFE_RTL,
     }
@@ -64,10 +68,13 @@ NAV_STATE_AUTO_LAND = 18
 CMD_NAV_RETURN_TO_LAUNCH = 20
 CMD_NAV_TAKEOFF = 22
 CMD_DO_SET_MODE = 176
+CMD_DO_SET_MISSION_CURRENT = 224
 CMD_DO_LAND_START = 189
 CMD_DO_REPOSITION = 192
 CMD_COMPONENT_ARM_DISARM = 400
+PX4_CUSTOM_MAIN_MODE_AUTO = 4
 PX4_CUSTOM_MAIN_MODE_OFFBOARD = 6
+PX4_CUSTOM_SUB_MODE_AUTO_MISSION = 4
 MAV_MODE_FLAG_CUSTOM_MODE_ENABLED = 1
 REPOSITION_FLAG_CHANGE_MODE = 1
 

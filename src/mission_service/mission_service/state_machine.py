@@ -10,6 +10,7 @@ State diagram (see docs/architecture.md for the rendered version)::
     IDLE -> PREFLIGHT_CHECKS -> ARM -> TAKEOFF -> LOITER_WAIT_RL
     LOITER_WAIT_RL --(handshake + warm-up + offboard)--> RL_GUIDED_APPROACH
     RL_GUIDED_APPROACH --(inside approach gate)--> LANDING --> LANDED --> DISARMED
+    px4_land (no RL): LOITER_WAIT_RL --(10 s)--> APPROACH --(waypoint 2)--> FAILSAFE_RTL
     RL_GUIDED_APPROACH --(RL silent/stale/invalid/abort, geofence)--> FAILSAFE_LOITER
     FAILSAFE_LOITER --(RL re-handshake, attempts left)--> RL_GUIDED_APPROACH
     FAILSAFE_LOITER / LOITER_WAIT_RL --(timeout)--> FAILSAFE_RTL | FAILSAFE_HOLD
@@ -34,6 +35,7 @@ from .model import (
     CMD_COMPONENT_ARM_DISARM,
     CMD_DO_LAND_START,
     CMD_DO_REPOSITION,
+    CMD_DO_SET_MISSION_CURRENT,
     CMD_DO_SET_MODE,
     CMD_NAV_RETURN_TO_LAUNCH,
     CMD_NAV_TAKEOFF,
@@ -44,7 +46,9 @@ from .model import (
     NAV_STATE_AUTO_RTL,
     NAV_STATE_AUTO_TAKEOFF,
     NAV_STATE_OFFBOARD,
+    PX4_CUSTOM_MAIN_MODE_AUTO,
     PX4_CUSTOM_MAIN_MODE_OFFBOARD,
+    PX4_CUSTOM_SUB_MODE_AUTO_MISSION,
     REPOSITION_FLAG_CHANGE_MODE,
     TERMINAL_STATES,
     Action,
@@ -98,6 +102,12 @@ class MissionStateMachine:
         self._cmd_attempts = 0
         self._cmd_last_s = NAN
         self._ground_setup_requested = False
+        self._saw_wp1 = False
+        self._on_leg = False
+        self._leg_t0 = NAN
+        self._rl_leg_n = 0
+        self._rl_last: RlCommandIn | None = None
+        self._state_log_s = NAN
         self._session_factory = session_factory or (lambda: uuid.uuid4().hex[:12])
         self.transitions: list[tuple[float, str, str, str]] = []  # (t, from, to, reason)
         self._loiter_lat = NAN
@@ -121,6 +131,13 @@ class MissionStateMachine:
         self.state = new
         self.state_entered_s = now
         self.detail = reason
+        if new == S.APPROACH:
+            self._saw_wp1 = False
+            self._on_leg = False
+            self._leg_t0 = NAN
+            self._rl_leg_n = 0
+            self._rl_last = None
+            self._state_log_s = NAN
         self._cmd_attempts = 0
         self._cmd_last_s = NAN
 
@@ -234,6 +251,20 @@ class MissionStateMachine:
     def _handle_requests(
         self, reqs: Sequence[RlRequestIn], snap: VehicleSnapshot, now: float, out: list[Action]
     ) -> None:
+        # Baseline profile: log the request and do nothing with it.
+        if self.cfg.px4_land.enabled:
+            for req in reqs:
+                event(
+                    rl_log,
+                    "rl_request_ignored",
+                    request=RlRequestType(req.request).name
+                    if req.request in RlRequestType._value2member_map_
+                    else req.request,
+                    session_id=req.session_id,
+                    state=self.state.name,
+                    rl_name=req.rl_name,
+                )
+            return
         for req in reqs:
             matches = req.session_id == self.gate.session_id
             event(
@@ -264,6 +295,27 @@ class MissionStateMachine:
     def _handle_commands(
         self, cmds: Sequence[RlCommandIn], snap: VehicleSnapshot, now: float, out: list[Action]
     ) -> None:
+        # Baseline profile never forwards a setpoint and never enters offboard.
+        # Commands that arrive on the waypoint leg are counted for the summary.
+        if self.cfg.px4_land.enabled:
+            for cmd in cmds:
+                event(
+                    rl_log,
+                    "rl_command_ignored",
+                    seq=cmd.seq,
+                    obs_seq=cmd.obs_seq,
+                    session_id=cmd.session_id,
+                    stamp_s=cmd.stamp_s,
+                    course_rad=cmd.course_rad,
+                    altitude_m=cmd.altitude_m,
+                    equivalent_airspeed_mps=cmd.equivalent_airspeed_mps,
+                    state=self.state.name,
+                    on_leg=self._on_leg,
+                )
+                if self._on_leg:
+                    self._rl_leg_n += 1
+                    self._rl_last = cmd
+            return
         in_control = self.state == S.RL_GUIDED_APPROACH or self.takeover.active
         allow_below = False
         if self.cfg.landing_target.final_mode == "rl_full" and self.state == S.RL_GUIDED_APPROACH:
@@ -411,7 +463,8 @@ class MissionStateMachine:
     def _state_takeoff(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
         height = snap.alt_amsl_m - snap.home_alt_amsl_m
         if not snap.landed and height >= self.cfg.takeoff.alt_agl_m - self.cfg.takeoff.alt_tolerance_m:
-            self._new_session()
+            if not self.cfg.px4_land.enabled:
+                self._new_session()
             self._send_loiter(snap, out)
             self._go(S.LOITER_WAIT_RL, now, "TAKEOFF_ALT_REACHED")
             return
@@ -482,7 +535,63 @@ class MissionStateMachine:
                 out.append(self._hold_here(snap))
         return False
 
+    def _log_rl_summary(self, now: float) -> None:
+        """Count, rate and the last values seen on the waypoint leg. Often zero."""
+        dt = 0.0 if math.isnan(self._leg_t0) else max(0.0, now - self._leg_t0)
+        last = self._rl_last
+        event(
+            rl_log,
+            "px4_land_rl_summary",
+            count=self._rl_leg_n,
+            duration_s=round(dt, 2),
+            rate_hz=round(self._rl_leg_n / dt, 3) if dt > 0.0 else 0.0,
+            last_seq=None if last is None else last.seq,
+            last_course_rad=None if last is None else last.course_rad,
+            last_altitude_m=None if last is None else last.altitude_m,
+            last_eas_mps=None if last is None else last.equivalent_airspeed_mps,
+        )
+
+    def _start_px4_mission(self, out: list[Action]) -> None:
+        """Fly the uploaded mission from item 0 (the two waypoints)."""
+        out.append(Px4Command(CMD_DO_SET_MISSION_CURRENT, (0.0, 0, 0, 0, 0, 0, 0), "mission_item_0"))
+        out.append(
+            Px4Command(
+                CMD_DO_SET_MODE,
+                (
+                    float(MAV_MODE_FLAG_CUSTOM_MODE_ENABLED),
+                    float(PX4_CUSTOM_MAIN_MODE_AUTO),
+                    float(PX4_CUSTOM_SUB_MODE_AUTO_MISSION),
+                    0,
+                    0,
+                    0,
+                    0,
+                ),
+                "mission_mode",
+            )
+        )
+
+    def _loiter_then_px4_mission(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        """Hold the captured loiter, then leave it for the PX4 mission. No RL."""
+        self.ready_for_rl = False
+        captured = self._loiter_captured(snap)
+        if not captured:
+            if self._elapsed(now) > self.cfg.timeouts.loiter_capture_s and self.detail != "LOITER_CAPTURED":
+                self._final_action(snap, now, "LOITER_CAPTURE_TIMEOUT", out)
+            elif self._retry_due(now) and self._cmd_attempts > 1:
+                self._send_loiter(snap, out)
+            return
+        if self.detail != "LOITER_CAPTURED":
+            self.detail = "LOITER_CAPTURED"
+            self.state_entered_s = now
+            event(log, "loiter_captured", session_id="")
+        if self._elapsed(now) >= self.cfg.px4_land.loiter_hold_s:
+            self._start_px4_mission(out)
+            self._go(S.APPROACH, now, "LOITER_HOLD_DONE")
+
     def _state_loiter_wait_rl(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        if self.cfg.px4_land.enabled:
+            self._loiter_then_px4_mission(snap, now, out)
+            return
         captured = self._loiter_captured(snap)
         self.ready_for_rl = captured or self.takeover.active
         if self._run_takeover(snap, now, out):
@@ -560,13 +669,64 @@ class MissionStateMachine:
         if snap.landed:
             self._go(S.LANDED, now, "RTL_TOUCHDOWN")
             return
-        if snap.nav_state not in (NAV_STATE_AUTO_RTL, NAV_STATE_AUTO_MISSION) and self._retry_due(now):
+        # px4_land leaves AUTO.MISSION to enter RTL. Mission mode is not "RTL
+        # has started" in that profile, so keep sending until nav is AUTO_RTL.
+        if self.cfg.px4_land.enabled:
+            engaged = snap.nav_state == NAV_STATE_AUTO_RTL
+        else:
+            engaged = snap.nav_state in (NAV_STATE_AUTO_RTL, NAV_STATE_AUTO_MISSION)
+        if not engaged and self._retry_due(now):
             out.append(Px4Command(CMD_NAV_RETURN_TO_LAUNCH, (0, 0, 0, 0, 0, 0, 0), "rtl"))
         if self._elapsed(now) > self.cfg.timeouts.landing_s * 2:
             self.detail = "RTL_TAKING_LONG"
 
     def _state_failsafe_hold(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
         self.detail = "HOLDING_OPERATOR_ACTION_REQUIRED"
+
+    def _state_approach(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        """Fly waypoint 1, then waypoint 2, then RTL. Do not enter offboard."""
+        if snap.landed:
+            self._go(S.LANDED, now, "PX4_TOUCHDOWN")
+            return
+        if snap.nav_state != NAV_STATE_AUTO_MISSION and self._retry_due(now):
+            self._start_px4_mission(out)
+        pl = self.cfg.px4_land
+        rc = self.runway_coords(snap)
+        near1 = math.hypot(rc.along_m - pl.wp1_distance_m, rc.cross_m) < 150.0
+        near2 = math.hypot(rc.along_m - pl.wp2_distance_m, rc.cross_m) < 80.0
+        if near1:
+            self._saw_wp1 = True
+        if self._saw_wp1 and not near2:
+            if not self._on_leg:
+                self._on_leg = True
+                self._leg_t0 = now
+                event(
+                    log,
+                    "px4_land_leg_start",
+                    along_m=round(rc.along_m, 1),
+                    cross_m=round(rc.cross_m, 1),
+                    height_m=round(rc.height_m, 1),
+                )
+            if math.isnan(self._state_log_s) or now - self._state_log_s >= 2.0:
+                self._state_log_s = now
+                event(
+                    log,
+                    "px4_land_state",
+                    along_m=round(rc.along_m, 1),
+                    cross_m=round(rc.cross_m, 1),
+                    height_m=round(rc.height_m, 1),
+                    nav_state=snap.nav_state,
+                    rl_cmds=self._rl_leg_n,
+                )
+        if self._saw_wp1 and near2:
+            self._log_rl_summary(now)
+            self._on_leg = False
+            self.ready_for_rl = False
+            out.append(Px4Command(CMD_NAV_RETURN_TO_LAUNCH, (0, 0, 0, 0, 0, 0, 0), "rtl"))
+            self._go(S.FAILSAFE_RTL, now, "WP2_REACHED")
+            return
+        if self._elapsed(now) > self.cfg.timeouts.landing_s:
+            self._final_action(snap, now, "APPROACH_TIMEOUT", out)
 
     def _state_landing(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
         if snap.landed:

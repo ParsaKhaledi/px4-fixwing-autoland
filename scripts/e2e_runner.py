@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one headless SITL job (integration / nominal / failure) with crash recovery.
+"""Run one headless SITL job (px4_land / integration / nominal / failure) with crash recovery.
 
 For each attempt (bounded by E2E_MAX_RETRIES):
   1. ``docker compose down -v`` -> fresh Gazebo world and PX4 state (world reset).
@@ -27,7 +27,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
-DEFAULT_SCENARIO = {"integration": "silent", "nominal": "nominal", "failure": "dropout"}
+DEFAULT_SCENARIO = {
+    "px4_land": "px4_land",
+    "integration": "silent",
+    "nominal": "nominal",
+    "failure": "dropout",
+}
+# One orbit at the commanded 120 m radius and 15 m/s trim is about 50 s.
+# The grader fits the loiter circle only on samples taken after ready_for_rl.
+# Taking over immediately (the old default) left it a ~1 s entry arc, which
+# fitted near 97 m. 80 s is one settled orbit and stays under the 120 s
+# takeover timeout. Failure scenarios keep delay 0 so the fallback starts at once.
+NOMINAL_TAKEOVER_DELAY_S = 80.0
 
 
 @dataclass
@@ -87,8 +98,11 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     log("attempt_start", run_id=run_id, mode=mode, scenario=scenario)
     timed_out = False
     grader_rc: int | None = None
+    # Nothing sends RL commands in this scenario. The mission service still
+    # logs any that arrive on the waypoint leg, and does not fly them.
+    scale = ["--scale", "fake_rl=0"] if mode == "px4_land" else []
     try:
-        proc = compose("up", "--no-build", "--exit-code-from", "e2e_grader", env=env, timeout=timeout_s + 300)
+        proc = compose("up", "--no-build", *scale, "--exit-code-from", "e2e_grader", env=env, timeout=timeout_s + 300)
         grader_rc = proc.returncode
     except subprocess.TimeoutExpired:
         timed_out = True
@@ -106,13 +120,33 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", choices=["integration", "nominal", "failure"], default="nominal")
+    ap.add_argument("--mode", choices=["px4_land", "integration", "nominal", "failure"], default="px4_land")
     ap.add_argument("--scenario", default=None, help="fake RL scenario (default depends on mode)")
     ap.add_argument("--timeout", type=float, default=float(os.environ.get("E2E_TIMEOUT_S", "900")))
     ap.add_argument("--retries", type=int, default=int(os.environ.get("E2E_MAX_RETRIES", "2")))
     args = ap.parse_args(argv)
     scenario = args.scenario or DEFAULT_SCENARIO[args.mode]
     base_env = dict(os.environ)
+    # Parsa's acceptance limit. Exported so a previously built grader image
+    # uses 30 m even if its baked-in default is older.
+    base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "30")
+    base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
+    base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "30")
+    if args.mode == "px4_land":
+        # Mission service reads this at startup. The yaml default stays false so
+        # the RL scenarios are unchanged.
+        base_env["MISSION_CFG__PX4_LAND__ENABLED"] = "true"
+    # .env ships delay 0. Nominal needs one full orbit before the circle fit.
+    # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
+    # longer than that or the sample window is the entry arc again.
+    min_delay = {"nominal": NOMINAL_TAKEOVER_DELAY_S, "integration": 30.0}.get(args.mode, 0.0)
+    if min_delay:
+        try:
+            already = float(base_env.get("FAKE_RL_TAKEOVER_DELAY_S", "") or 0)
+        except ValueError:
+            already = 0.0
+        if already < min_delay:
+            base_env["FAKE_RL_TAKEOVER_DELAY_S"] = str(int(min_delay))
     if not (ROOT / ".env").exists():
         (ROOT / ".env").write_text((ROOT / ".env.example").read_text())
     for attempt in range(1, args.retries + 2):

@@ -15,6 +15,7 @@ uint8 STATE_FAILSAFE_LOITER = 9
 uint8 STATE_FAILSAFE_RTL = 10
 uint8 STATE_FAILSAFE_HOLD = 11
 uint8 STATE_ABORTED = 12
+uint8 STATE_APPROACH = 13          # px4_land: centreline waypoints, no RL
 
 std_msgs/Header header
 uint8 state

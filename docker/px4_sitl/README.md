@@ -6,7 +6,7 @@
 - builds `make px4_sitl_default` only. The `px4_gz_plugins` target is an empty stub, so optical flow (OpenCV) and the GStreamer camera plugin are not compiled. The `gz_<model>` targets are not built: those launch the simulator
 
 **Runtime stage**:
-- Gazebo Harmonic runtime libraries (`gz-sim8-cli`, `gz-tools2`, `libgz-sim8-plugins`, DART, Ogre 1 and 2) and Mesa for software GL. No OpenCV and no GStreamer. Unversioned symlinks point at the versioned physics and render plugins, which is what `gz sim` asks to load
+- Gazebo Harmonic runtime libraries (`gz-sim8-cli`, `gz-tools2`, `gz-transport13-cli`, `libgz-sim8-plugins`, DART, Ogre 1 and 2) and Mesa for software GL. `gz topic` and `gz service` come from the transport CLI; PX4's startup waits on them. No OpenCV and no GStreamer. The GUI also needs the Qt Quick modules `gz sim -g` imports (`qml-module-qtquick2`, Controls 1 and 2, Dialogs); they are not dependencies of `libgz-gui8`. Unversioned symlinks point at the versioned physics and render plugins, which is what `gz sim` asks to load
 - `server.config` is the stock world plugins minus `OpticalFlowSystem` and `GstCameraSystem`
 - the SITL build directory and the Gazebo models and worlds, at the same paths
   (`gz_env.sh` hard-codes `/px4/...`)

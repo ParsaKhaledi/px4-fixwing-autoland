@@ -11,5 +11,7 @@
 | `coverage.md` | component → test map (checked in CI) |
 | `roadmap.md` | sim → RL integration → hardware |
 | `troubleshooting.md` | common problems |
-| `assets/` | diagrams (Mermaid sources + PNG) and the demo GIF |
+| `validation_report.md` | SITL runs, grader numbers, and the ulog plots |
+| `assets/` | diagrams (Mermaid sources + PNG) and the illustrative kinematic GIF |
+| `media/` | animated plot of a real ulog (mp4, gif, stills) |
 | `guide/` | source of the PDF guide |

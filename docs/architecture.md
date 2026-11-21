@@ -34,8 +34,10 @@
 - **MAVLink side channel** (mission → PX4 UDP 14580, PX4's onboard link). The DDS
   bridge does not carry the parameter or mission protocols, so MAVLink is used only
   at startup to:
-  1. read back every parameter in the params file and check it, and
-  2. upload the landing pattern (`DO_LAND_START` → gate waypoint → `NAV_LAND`).
+  1. read back every parameter in the params file and check it,
+  2. read `HOME_POSITION` when `home_position_v1` never arrives (PX4 publishes home
+     once, often before the uXRCE writer exists), and
+  3. upload the landing pattern (`DO_LAND_START` → gate waypoint → `NAV_LAND`).
 - **RL interface**: ROS 2 topics under `/rl_landing/*`, documented in [rl_interface.md](rl_interface.md).
 
 ## Mission state machine
@@ -57,7 +59,8 @@ and saved to `artifacts/<run_id>/transitions.json`.
 | PREFLIGHT_CHECKS | params read back and consistent, landing pattern uploaded, home set, EKF xy/z/global valid, eph ≤ 3 m, epv ≤ 5 m |
 | ARM | `NAV_TAKEOFF` (param5/6 = loiter centre, param7 = alt) then `COMPONENT_ARM_DISARM`, both retried with a bound |
 | TAKEOFF | PX4 reached takeoff altitude and switched to loiter |
-| LOITER_WAIT_RL | loiter captured (radius ± 30 m, alt ± 10 m) → `ready_for_rl`; takeover handshake |
+| LOITER_WAIT_RL | loiter captured (radius ± 30 m, alt ± 10 m) → `ready_for_rl`; takeover handshake. In `px4_land`, `ready_for_rl` stays false and the hold is 10 s |
+| APPROACH | `px4_land` only: waypoint 1 then waypoint 2. RL commands on that leg are logged and ignored. At waypoint 2, RTL |
 | RL_GUIDED_APPROACH | handover gate → `DO_LAND_START` |
 | LANDING | `vehicle_land_detected.landed` |
 | LANDED → DISARMED | PX4 auto-disarm (`COM_DISARM_LAND`) or a disarm nudge |

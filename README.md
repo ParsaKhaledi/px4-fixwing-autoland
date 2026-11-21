@@ -10,10 +10,16 @@ A dockerized PX4 v1.17 SITL simulation of a fixed-wing plane (Gazebo Harmonic
 - The **RL interface**, defined and fully documented. The RL itself is *not* in this repo.
 - A **fake RL** for tests, including the failure cases.
 
+![flight plot](docs/media/demo.gif)
+
+*Animated plot of a real PX4 ulog (run `20261121T175145Z`), not a Gazebo view:
+loiter on the commanded circle, fake-RL approach, PX4 landing. The aircraft
+stops past the red target. Video: [docs/media/demo.mp4](docs/media/demo.mp4).*
+
 ![demo](docs/assets/demo.gif)
 
 *Illustrative animation of the offline closed-loop harness (kinematic mock, not
-Gazebo): takeoff → loiter → RL-guided approach → PX4 landing at the red ×.*
+Gazebo and not the flight above): takeoff → loiter → RL-guided approach → PX4 landing at the red ×.*
 
 ![architecture](docs/assets/architecture.png)
 
@@ -117,7 +123,8 @@ validated at startup and fails fast. See [docs/config_reference.md](docs/config_
 pip install pytest pytest-cov pyyaml
 scripts/ci_unit.sh            # unit + contract (offline closed loop with fake RL), ~20 s
 scripts/ci_lint.sh            # ruff, mypy, shellcheck, hadolint, yamllint, README/coverage checks
-scripts/ci_e2e.sh nominal     # SITL, needs Docker + built images
+scripts/ci_e2e.sh px4_land   # baseline PX4 landing, no RL (not yet flown here)
+scripts/ci_e2e.sh nominal     # RL-guided SITL, needs Docker + built images
 ```
 
 See [docs/testing.md](docs/testing.md) and [docs/coverage.md](docs/coverage.md).
@@ -126,12 +133,17 @@ See [docs/testing.md](docs/testing.md) and [docs/coverage.md](docs/coverage.md).
 
 | Check | Status |
 |---|---|
-| Unit + contract tests (offline) | **run: 147 unit + 13 contract pass**, 98 % line coverage of the pure-Python modules |
-| ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README/coverage checks | **run, passing** |
-| Docker image builds | **built** on this machine. The PX4 image is Gazebo Harmonic runtime libraries only (no OpenCV, no `gz-harmonic` metapackage). Compose bring-up and SITL flight are not run yet |
-| FW lateral/longitudinal offboard in PX4 v1.17 | verified by reading the PX4 v1.17.0 source, **not yet flown in SITL** |
-| GitHub Actions workflow | written, never run on GitHub |
-| GUI profile | written and documented, not run |
+| Unit + contract tests (offline) | **166 passed**, 3 deselected, 98% line coverage (1623 statements, 38 missed, `scripts/ci_unit.sh`) |
+| ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README/coverage checks | **passing** (`scripts/ci_lint.sh` on this tree) |
+| Docker image builds | **built** `fwrl/*:0.1.0`. Gazebo Harmonic runtime libraries only (no OpenCV, no `gz-harmonic` metapackage). Headless compose flights were run |
+| Nominal SITL grade | **exit 1** on `20261121T175145Z`. Loiter radius error 0.53 m, altitude error 1.72 m, touchdown cross-track 0.27 m. Touchdown along-track **−51.5 m fails the 30 m limit**. Full state sequence, including Offboard |
+| Integration SITL grade | **pass** on `20261121T184526Z` (loiter only). Radius error 16.49 m, altitude error 1.88 m. Earlier attempts were removed by another compose before a grade |
+| `failure silent`, `dropout`, `stale` | **exit 0**. Each reached `FAILSAFE_RTL`, then `LANDED`, then `DISARMED`. Dropout run `20261121T183149Z` took over first; silent and stale never took over |
+| `failure garbage` | **exit 0 with `timed_out` true**. Still in `FAILSAFE_RTL` at 900 s, no touchdown. Attitude preflight failures during the RTL climb |
+| `px4_land` baseline | **not flown**. The only attempt lost the docker network before arming. No touchdown number |
+| FW lateral/longitudinal offboard in PX4 v1.17 | **flown** (`nav_state` 14) on the nominal run above, then `DO_LAND_START` and the mission landing |
+| GitHub Actions workflow | valid YAML. The `sitl` job runs only when the repository variable `RUN_SITL_E2E` is `true`. Not executed on GitHub from this host. `act` was not run |
+| GUI profile | Gazebo window opens and the camera stays inside the terrain. The QGC image has no `/opt/qgc/usr/bin`. Not a verified GUI session |
 
 ## Pinned versions
 

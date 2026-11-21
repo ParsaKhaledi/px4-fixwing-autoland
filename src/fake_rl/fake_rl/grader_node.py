@@ -1,7 +1,7 @@
 """ROS 2 grader for SITL runs: records topics, grades, writes grade.json, exits.
 
 Exit code 0 = pass, 1 = fail, 3 = timeout without a terminal state.
-Env: ``E2E_MODE`` (integration|nominal|failure), ``E2E_TIMEOUT_S``,
+Env: ``E2E_MODE`` (integration|nominal|failure|px4_land), ``E2E_TIMEOUT_S``,
 ``E2E_*`` tolerances (see grading.Tolerances), ``MISSION_CONFIG``,
 ``ARTIFACTS_DIR``, ``RUN_ID``.
 """
@@ -45,10 +45,12 @@ NAMES = [
     "FAILSAFE_RTL",
     "FAILSAFE_HOLD",
     "ABORTED",
+    "APPROACH",
 ]
 DONE = {
     "integration": {"LOITER_WAIT_RL_READY", "ABORTED", "FAILSAFE_RTL", "FAILSAFE_HOLD"},
     "nominal": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
+    "px4_land": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
     "failure": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
 }
 
@@ -117,7 +119,23 @@ def main() -> int:
     gs_ok = json.loads(gs_file.read_text()).get("ok") if gs_file.exists() else None
     alt_cfg = float(os.environ.get("MISSION_CFG__LOITER__ALT_AGL_M", cfg["loiter"]["alt_agl_m"]))
     rad_cfg = float(os.environ.get("MISSION_CFG__LOITER__RADIUS_M", cfg["loiter"]["radius_m"]))
-    res = grade(mode, node.statuses, node.obs, rad_cfg, alt_cfg, gs_ok, Tolerances.from_env())
+    pl = cfg.get("px4_land") or {}
+    waypoints = [
+        (float(pl.get("wp1_distance_m", 700.0)), float(pl.get("wp1_alt_agl_m", 40.0))),
+        (float(pl.get("wp2_distance_m", 320.0)), float(pl.get("wp2_alt_agl_m", 30.0))),
+    ]
+    hold_s = float(pl.get("loiter_hold_s", 10.0))
+    res = grade(
+        mode,
+        node.statuses,
+        node.obs,
+        rad_cfg,
+        alt_cfg,
+        gs_ok,
+        Tolerances.from_env(),
+        waypoints=waypoints,
+        loiter_hold_s=hold_s,
+    )
     if timed_out and mode != "failure":
         res.passed = False
         res.notes.append(f"timeout after {timeout:.0f} s in state {node.state}")

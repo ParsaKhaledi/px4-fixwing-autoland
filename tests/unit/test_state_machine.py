@@ -10,6 +10,7 @@ from mission_service.model import (
     CMD_COMPONENT_ARM_DISARM,
     CMD_DO_LAND_START,
     CMD_DO_REPOSITION,
+    CMD_DO_SET_MISSION_CURRENT,
     CMD_DO_SET_MODE,
     CMD_NAV_RETURN_TO_LAUNCH,
     CMD_NAV_TAKEOFF,
@@ -83,7 +84,13 @@ def to_loiter(cfg):
     assert sm.state == S.ARM
     sm.step(ground_snap(0.2, armed=True, nav_state=NAV_STATE_AUTO_TAKEOFF))
     assert sm.state == S.TAKEOFF
-    air = ground_snap(1.0, armed=True, landed=False, nav_state=NAV_STATE_AUTO_TAKEOFF, alt_amsl_m=HOME[2] + 40)
+    air = ground_snap(
+        1.0,
+        armed=True,
+        landed=False,
+        nav_state=NAV_STATE_AUTO_TAKEOFF,
+        alt_amsl_m=HOME[2] + cfg.takeoff.alt_agl_m,
+    )
     acts = sm.step(air)
     assert sm.state == S.LOITER_WAIT_RL and commands(acts, CMD_DO_REPOSITION)
     lat, lon = geo.local_ned_to_global(500.0 + cfg.loiter.radius_m, 0.0, HOME[0], HOME[1])
@@ -98,7 +105,10 @@ def to_loiter(cfg):
         airspeed_eas_mps=15.0,
     )
     sm.step(snap)
-    assert sm.ready_for_rl
+    if cfg.px4_land.enabled:
+        assert not sm.ready_for_rl
+    else:
+        assert sm.ready_for_rl
     return sm, snap
 
 
@@ -375,3 +385,67 @@ def test_status_snapshot(cfg):
     sm, _ = to_loiter(cfg)
     st = sm.status()
     assert st.state == S.LOITER_WAIT_RL and st.ready_for_rl and not st.rl_in_control
+
+
+def _px4_land(cfg):
+    return replace(cfg, px4_land=replace(cfg.px4_land, enabled=True))
+
+
+def _on_centreline(cfg, along_m, height_m, t):
+    lt = cfg.landing_target
+    n, e = geo.runway_point_to_ned(along_m, 0.0, lt.runway_heading_rad)
+    lat, lon = geo.local_ned_to_global(n, e, lt.lat_deg, lt.lon_deg)
+    return ground_snap(
+        t,
+        armed=True,
+        landed=False,
+        nav_state=NAV_STATE_AUTO_MISSION,
+        lat_deg=lat,
+        lon_deg=lon,
+        alt_amsl_m=HOME[2] + height_m,
+        airspeed_eas_mps=15.0,
+        vel_ned_mps=(0.0, 15.0, 0.0),
+    )
+
+
+def test_px4_land_holds_then_starts_mission_without_rl(cfg):
+    cfg = _px4_land(cfg)
+    sm, snap = to_loiter(cfg)
+    assert sm.gate.session_id == ""
+    sm.step(replace(snap, now_s=3.0), [RlRequestIn(3.0, RlRequestType.TAKEOVER, "anything")])
+    assert sm.state == S.LOITER_WAIT_RL and not sm.takeover.active and not sm.ready_for_rl
+    sm.step(replace(snap, now_s=11.0))
+    assert sm.state == S.LOITER_WAIT_RL
+    acts = sm.step(replace(snap, now_s=12.0))
+    assert sm.state == S.APPROACH and sm.detail == "LOITER_HOLD_DONE"
+    assert commands(acts, CMD_DO_SET_MISSION_CURRENT)
+    mode = commands(acts, CMD_DO_SET_MODE)
+    assert mode and mode[0].params[1] == 4.0 and mode[0].params[2] == 4.0
+    assert not commands(acts, CMD_DO_LAND_START)
+
+
+def test_px4_land_logs_rl_then_rtl_at_second_waypoint(cfg):
+    cfg = _px4_land(cfg)
+    sm, snap = to_loiter(cfg)
+    sm.step(replace(snap, now_s=12.0))
+    assert sm.state == S.APPROACH
+    d1 = cfg.px4_land.wp1_distance_m
+    d2 = cfg.px4_land.wp2_distance_m
+    sm.step(_on_centreline(cfg, d1, 40.0, 20.0))
+    assert sm._on_leg and not sm.ready_for_rl
+    mid = (d1 + d2) / 2.0
+    cmd = rl_cmd(sm, 25.0, 7)
+    acts = sm.step(
+        _on_centreline(cfg, mid, 35.0, 25.0),
+        [RlRequestIn(25.0, RlRequestType.TAKEOVER, "nope")],
+        commands=[cmd],
+    )
+    assert sm.state == S.APPROACH
+    assert sm._rl_leg_n == 1 and sm._rl_last is cmd
+    assert not sm.takeover.active and not sm.rl_in_control and not sm.ready_for_rl
+    assert not any(isinstance(a, ForwardSetpoint) for a in acts)
+    assert SetOffboardStream(True) not in acts
+    acts = sm.step(_on_centreline(cfg, d2, 30.0, 40.0))
+    assert sm.state == S.FAILSAFE_RTL and sm.detail == "WP2_REACHED"
+    assert commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
+    assert not sm._on_leg

@@ -6,8 +6,11 @@
 schema_version: 1
 
 takeoff:
-  # Height above the takeoff point at which the takeoff is considered done [m].
-  alt_agl_m: 40.0
+  # Height above home at which takeoff is done [m]. Same as the loiter altitude:
+  # rc_cessna stalls if takeoff stops at 40 m and DO_REPOSITION immediately asks
+  # for another 40 m of climb (airspeed bled off and the model hit the ground).
+  # PX4's takeoff mode climbs to this height with its own pitch limit.
+  alt_agl_m: 80.0
   # Altitude tolerance used to decide that the takeoff altitude was reached [m].
   alt_tolerance_m: 5.0
 
@@ -44,6 +47,21 @@ landing_target:
   #   final approach, flare and touchdown (mission landing pattern).
   # rl_full (experimental): RL keeps control down to touchdown, no PX4 flare.
   final_mode: px4_mission_landing
+
+# Baseline MVP. Off unless MISSION_CFG__PX4_LAND__ENABLED=true.
+# Take off, loiter 10 s, fly the two centreline points, then RTL.
+# RTL_TYPE=1 uses the uploaded landing pattern, so PX4 lands at the target.
+# RL commands on the leg between the points are logged and ignored.
+px4_land:
+  enabled: false
+  loiter_hold_s: 10.0
+  # 40 m, about 700 m before the touchdown. Far enough to finish the turn
+  # off the loiter 500 m north of home.
+  wp1_alt_agl_m: 40.0
+  wp1_distance_m: 700.0
+  # 30 m, about 320 m before the touchdown. Then RTL.
+  wp2_alt_agl_m: 30.0
+  wp2_distance_m: 320.0
 
 handover_gate:
   # The RL is handed over to PX4 landing only when ALL of these hold.

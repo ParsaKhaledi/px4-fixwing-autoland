@@ -44,6 +44,8 @@ def test_shipped_params_are_gps_only(root, name):
         assert specs[aiding] == 0, aiding
     assert specs["COM_ARM_WO_GPS"] == 0
     assert specs["RTL_TYPE"] == 1 and specs["MIS_TKO_LAND_REQ"] == 2
+    # No rangefinder: terrain-relative landing and its abort bits stay off.
+    assert specs["FW_LND_USETER"] == 0 and specs["FW_LND_ABORT"] == 0
     assert specs["COM_RC_IN_MODE"] == 4 and specs["NAV_DLL_ACT"] == 0
     assert "FW_AIRSPD_MIN" in specs and specs["FW_AIRSPD_MIN"] is None
 

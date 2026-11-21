@@ -22,5 +22,6 @@ Scenarios (`fake_rl/brain.py`):
 | `abort` | sends ABORT after the delay | FAILSAFE_LOITER → RTL |
 | `blip` | short gap, then a new handshake | FAILSAFE_LOITER → re-takeover → landing |
 
-`FAKE_RL_TAKEOVER_DELAY_S` delays the TAKEOVER request, so you can watch the
-loiter in the GUI.
+`FAKE_RL_TAKEOVER_DELAY_S` delays the TAKEOVER request, so a loiter orbit is
+visible. The nominal e2e runner sets it to 80 s when the environment value is
+lower, which is long enough for one 120 m orbit at trim airspeed.

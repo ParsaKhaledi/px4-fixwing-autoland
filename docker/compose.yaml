@@ -87,7 +87,8 @@ services:
       PX4_GZ_WORLD: ${PX4_GZ_WORLD:-default}
       PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
       PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
-      PX4_HOME_ALT: ${PX4_HOME_ALT:-488.0}
+      # 0 m, not 488 m: see .env.example. TECS in PX4 v1.17 does not absorb the step.
+      PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
