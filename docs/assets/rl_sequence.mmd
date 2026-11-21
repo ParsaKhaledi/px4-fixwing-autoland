@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  participant RL as RL service
+  participant MS as mission_service
+  participant PX4 as PX4 (via uXRCE-DDS)
+  MS->>RL: /rl_landing/landing_target (latched)
+  MS->>PX4: arm, NAV_TAKEOFF (loiter point)
+  PX4-->>MS: vehicle on loiter circle
+  loop 2 Hz
+    MS->>RL: status (state=LOITER_WAIT_RL, ready_for_takeover=true, session_id=S)
+  end
+  loop 20 Hz
+    MS->>RL: observation (runway frame, NED, airspeed, wind, ...)
+  end
+  RL->>MS: request TAKEOVER (session_id=S)
+  MS->>PX4: OffboardControlMode stream (velocity=true)
+  RL->>MS: command x warmup (course, altitude, EAS, session S, seq, stamp)
+  MS->>PX4: VEHICLE_CMD_DO_SET_MODE -> OFFBOARD
+  PX4-->>MS: nav_state = OFFBOARD
+  MS->>RL: status (state=RL_GUIDED_APPROACH, rl_in_control=true)
+  loop >= 10 Hz
+    RL->>MS: command
+    MS->>MS: validate + clamp (accept / reject with reason)
+    MS->>PX4: FixedWingLateral/LongitudinalSetpoint
+  end
+  Note over MS: vehicle inside handover gate
+  MS->>PX4: DO_LAND_START (mission landing with flare)
+  MS->>RL: status (state=LANDING, rl_in_control=false)
+  PX4-->>MS: landed, disarmed
+  MS->>RL: status (state=DISARMED)

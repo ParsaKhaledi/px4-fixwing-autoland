@@ -1,0 +1,33 @@
+# EXPERIMENTAL strict GPS-only variant (not verified in this repo).
+# Same as gps_only_fw.params but the EKF uses *nothing* except GNSS and the IMU:
+# no barometer, no magnetometer heading, no airspeed/sideslip fusion. Heading is
+# aligned from GNSS velocity after takeoff, which makes a runway takeoff risky.
+# Select with PX4_PARAMS_FILE=/px4_params/gps_only_fw_strict.params in .env.
+
+EKF2_GPS_CTRL 7
+EKF2_HGT_REF 1
+EKF2_BARO_CTRL 0
+EKF2_EV_CTRL 0
+EKF2_OF_CTRL 0
+EKF2_RNG_CTRL 0
+EKF2_AGP_CTRL 0
+EKF2_DRAG_CTRL 0
+EKF2_MAG_TYPE 5
+EKF2_ARSP_THR 0
+EKF2_FUSE_BETA 0
+COM_ARM_WO_GPS 0
+
+NAV_LOITER_RAD 120
+RTL_TYPE 1
+MIS_TKO_LAND_REQ 2
+FW_LND_ANG 5
+COM_OF_LOSS_T 1.0
+COM_OBL_RC_ACT 5
+COM_RC_IN_MODE 4
+NAV_DLL_ACT 0
+COM_DISARM_LAND 2.0
+
+FW_AIRSPD_MIN ?
+FW_AIRSPD_TRIM ?
+FW_AIRSPD_MAX ?
+SYS_AUTOSTART ?

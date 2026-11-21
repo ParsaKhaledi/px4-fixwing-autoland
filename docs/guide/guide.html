@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<!-- Source of the PDF guide. Build: python scripts/build_guide.py -->
+<html lang="en"><head><meta charset="utf-8"><title>PX4 Fixed-Wing RL Landing Simulation - Guide</title>
+<link rel="stylesheet" href="style.css"></head><body>
+
+<section class="first cover">
+  <h1>PX4 Fixed-Wing RL Landing Simulation</h1>
+  <p class="sub">GPS-only navigation · mission service · RL interface · Docker Compose</p>
+  <p>Project guide: what it is, how it is built, how to run it, and the step-by-step plan.<br>
+  Version 0.1.0 · PX4 v1.17.0 · ROS 2 Jazzy · Gazebo Harmonic · November 2026</p>
+  <div class="box">
+    <b>In one paragraph.</b>
+    <ul>
+      <li>A simulated fixed-wing plane (PX4 v1.17 SITL, Gazebo <code>rc_cessna</code>) navigates with GPS as its only position aid.</li>
+      <li>A <b>mission service</b> takes off, flies to a loiter circle and waits there.</li>
+      <li>A separate <b>RL service</b> then takes over and steers the plane towards a runway-style landing at a chosen point.</li>
+      <li>Near the runway, PX4 itself flies the final approach and flare.</li>
+      <li>The RL is not part of this project. Its inputs and outputs are fully specified here, and a <b>fake RL</b> stands in for it in tests.</li>
+      <li>Everything runs in Docker and starts with <code>docker compose</code>: headless for CI, and with Gazebo GUI and QGroundControl on a local Linux desktop.</li>
+    </ul>
+  </div>
+  <h3>Contents</h3>
+  <ol class="toc">
+    <li>How a flight goes</li>
+    <li>Architecture</li>
+    <li>Mission state machine</li>
+    <li>RL interface: handshake</li>
+    <li>RL interface: inputs and outputs</li>
+    <li>Failure behaviour</li>
+    <li>Running it: compose profiles (headless, GUI, test)</li>
+    <li>Configuration reference</li>
+    <li>Key design decisions</li>
+    <li>Testing and CI</li>
+    <li>What has been verified</li>
+    <li>Step-by-step plan / roadmap</li>
+    <li>Open questions</li>
+  </ol>
+</section>
+
+<section>
+  <h2>1. How a flight goes</h2>
+  <ol>
+    <li><b>Boot.</b> PX4 starts with the GPS-only parameter file. The mission service:
+      <ul>
+        <li>reads every parameter back and checks it,</li>
+        <li>uploads a straight landing pattern that ends at the target point, and</li>
+        <li>waits until the GPS fix is good (eph ≤ 3 m, epv ≤ 5 m).</li>
+      </ul></li>
+    <li><b>Arm and take off.</b> The mission arms and sends a takeoff whose target is the loiter point.</li>
+    <li><b>Loiter.</b> PX4 circles at 80 m with a 120 m radius. Once on the circle, the mission publishes
+      <code>ready_for_rl = true</code> with a new session id.</li>
+    <li><b>Handshake.</b> The RL sends <code>TAKEOVER</code> and starts streaming commands. After 10 valid commands
+      the mission switches PX4 to Offboard mode.</li>
+    <li><b>RL-guided approach.</b> Each RL command (course, height above touchdown, airspeed) is checked and clamped,
+      then passed to PX4's fixed-wing controllers.</li>
+    <li><b>Handover gate.</b> At 400 m before touchdown, on the centreline at about 35 m height (5° glide slope),
+      the mission tells PX4 to start the landing. PX4 flies the final approach and flare, lands and disarms.</li>
+    <li><b>If anything goes wrong:</b>
+      <ul>
+        <li>The plane loiters where it is.</li>
+        <li>The RL gets one more chance with a new session.</li>
+        <li>Otherwise PX4 returns and lands along the same landing pattern.</li>
+      </ul></li>
+  </ol>
+  <img class="fig" src="../assets/demo_final.png" style="max-width:88%">
+  <p class="caption">Illustration from the offline test harness (kinematic mock, <b>not</b> Gazebo): loiter circle,
+  RL-guided intercept of the extended centreline, PX4 landing at the red ×. Right: height over time.</p>
+</section>
+
+<section>
+  <h2>2. Architecture</h2>
+  <img class="fig" src="../assets/architecture.png">
+  <p class="caption">Containers on one Docker network (<code>fwrl_simnet</code>).</p>
+  <table>
+    <tr><th>Service</th><th>Profiles</th><th>What it does</th></tr>
+    <tr><td><code>micro_xrce_agent</code></td><td>cpu, gpu, gui</td><td>Micro XRCE-DDS Agent v2.4.3: bridges PX4's internal uORB topics to ROS 2</td></tr>
+    <tr><td><code>px4_sitl</code></td><td>cpu, gpu, gui</td><td>PX4 v1.17.0 SITL + Gazebo Harmonic server (headless), airframe 4003 <code>gz_rc_cessna</code> with stock sensors</td></tr>
+    <tr><td><code>mission_service</code></td><td>cpu, gpu, gui</td><td>ROS 2 node: state machine, RL command gate, Offboard bridge, MAVLink side channel for params and the landing pattern</td></tr>
+    <tr><td><code>fake_rl</code>, <code>e2e_grader</code></td><td>test</td><td>stand-in RL (9 scenarios, including failures) and the automatic grader</td></tr>
+    <tr><td><code>gz_gui</code>, <code>qgc</code></td><td>gui</td><td>Gazebo GUI and QGroundControl over X11 with software rendering; they share the <code>px4_sitl</code> network namespace</td></tr>
+    <tr><td><code>gz_gui_gpu</code></td><td>gpu</td><td>Gazebo GUI with an NVIDIA GPU (optional, untested)</td></tr>
+  </table>
+  <h3>Links between the parts</h3>
+  <ul>
+    <li><b>uXRCE-DDS / ROS 2</b>: all flight-time data and control. PX4 telemetry is on <code>/fmu/out/*</code>
+      (versioned topics end in <code>_v1</code>). Commands and setpoints go on <code>/fmu/in/*</code>.</li>
+    <li><b>MAVLink, startup only</b>: parameter read-back and landing-pattern upload. The DDS bridge carries
+      neither protocol.</li>
+    <li><b>RL interface</b>: ROS 2 topics under <code>/rl_landing/*</code> (chapters 4 and 5).</li>
+    <li><b>Startup order</b> follows healthchecks: agent → PX4 (Gazebo up, telemetry flowing, DDS connected) →
+      mission → test services.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>3. Mission state machine</h2>
+  <img class="fig tall" src="../assets/state_machine.png" style="max-height:200mm">
+  <p class="caption">Every transition is logged with its reason and saved in <code>artifacts/&lt;run&gt;/transitions.json</code>.</p>
+</section>
+
+<section>
+  <h2>3. Mission state machine (details)</h2>
+  <table>
+    <tr><th>State</th><th>What happens</th><th>Leaves when</th></tr>
+    <tr><td>IDLE</td><td>waits for PX4 telemetry</td><td>link up</td></tr>
+    <tr><td>PREFLIGHT_CHECKS</td><td>param read-back, landing pattern upload, GPS quality, home position</td><td>all OK → ARM; timeout or failure → ABORTED</td></tr>
+    <tr><td>ARM</td><td>sends the takeoff (to the loiter point), then arms; bounded retries</td><td>armed → TAKEOFF</td></tr>
+    <tr><td>TAKEOFF</td><td>PX4 climbs out</td><td>at altitude and loitering → LOITER_WAIT_RL</td></tr>
+    <tr><td>LOITER_WAIT_RL</td><td>publishes <code>ready_for_rl</code>; handles TAKEOVER, warm-up and the Offboard switch</td><td>Offboard active → RL_GUIDED_APPROACH; 120 s without TAKEOVER → RTL</td></tr>
+    <tr><td>RL_GUIDED_APPROACH</td><td>validates, clamps and forwards RL commands</td><td>gate reached → LANDING; any RL or PX4 problem → FAILSAFE_LOITER</td></tr>
+    <tr><td>LANDING</td><td>PX4 flies the landing pattern with flare</td><td>landed → LANDED</td></tr>
+    <tr><td>LANDED → DISARMED</td><td>PX4 auto-disarms (a disarm command is sent if needed)</td><td>done</td></tr>
+    <tr><td>FAILSAFE_LOITER</td><td>holds at the current position; opens a new RL session</td><td>RL takes over again; or 30 s / attempts used up → final action</td></tr>
+    <tr><td>FAILSAFE_RTL / HOLD</td><td>return and land on the same pattern, or hold for the operator</td><td>landed</td></tr>
+    <tr><td>ABORTED</td><td>ground-side failure (preflight, arming, repeated PX4 restarts)</td><td>terminal</td></tr>
+  </table>
+  <div class="box">
+    <b>Robustness built in:</b>
+    <ul>
+      <li>Every PX4 command is retried a bounded number of times.</li>
+      <li>While the PX4 link is down, RL commands are dropped (and logged).</li>
+      <li>A PX4 restart sends the mission back to IDLE, at most 3 times.</li>
+      <li>Compose restarts a crashed PX4 container up to 3 times.</li>
+      <li>The test runner retries only on infrastructure crashes or timeouts, never on a failed grade.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2>4. RL interface: handshake</h2>
+  <img class="fig" src="../assets/rl_sequence.png" style="max-height:175mm">
+  <ol>
+    <li>Wait for <code>RlStatus.ready_for_rl</code>. Remember <code>session_id</code>.</li>
+    <li>Send <code>RlRequest TAKEOVER</code> with that session id and start streaming <code>RlCommand</code> at once (10–20 Hz).</li>
+    <li>After 10 valid commands PX4 enters Offboard, and <code>rl_in_control</code> becomes true.</li>
+    <li>Steer into the approach gate. The mission then hands over to PX4, and <code>rl_in_control</code> becomes false. Stop sending.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>5. RL interface: inputs and outputs</h2>
+  <table>
+    <tr><th>Topic</th><th>Message</th><th>Direction</th><th>Rate</th><th>QoS</th></tr>
+    <tr><td><code>/rl_landing/landing_target</code></td><td>LandingTarget</td><td>mission → RL</td><td>once, latched</td><td>reliable, transient local</td></tr>
+    <tr><td><code>/rl_landing/status</code></td><td>RlStatus</td><td>mission → RL</td><td>2 Hz + on change</td><td>reliable, depth 10</td></tr>
+    <tr><td><code>/rl_landing/observation</code></td><td>RlObservation</td><td>mission → RL</td><td>20 Hz</td><td>reliable, depth 10</td></tr>
+    <tr><td><code>/rl_landing/request</code></td><td>RlRequest</td><td>RL → mission</td><td>on event</td><td>reliable, depth 10</td></tr>
+    <tr><td><code>/rl_landing/command</code></td><td>RlCommand</td><td>RL → mission</td><td>10–20 Hz</td><td>reliable, depth 10</td></tr>
+  </table>
+  <p><b>Frames:</b>
+    <ul>
+      <li>NED (North-East-Down) with its origin at the touchdown point.</li>
+      <li>Runway frame: <i>along</i> = metres before touchdown, <i>cross</i> = metres right of the centreline, <i>height</i> = metres above touchdown.</li>
+      <li>Angles are radians, clockwise from true North.</li>
+      <li>NaN = not available or unused.</li>
+    </ul></p>
+  <h3>Input to the RL: RlObservation (20 Hz)</h3>
+  <table>
+    <tr><th>Field</th><th>Unit</th><th>Meaning</th></tr>
+    <tr><td>seq, px4_timestamp_us</td><td>–, µs</td><td>counter (echo it in the command); PX4 sample time</td></tr>
+    <tr><td>mission_state, rl_in_control, session_id</td><td></td><td>mission context</td></tr>
+    <tr><td>position_ned_m[3], velocity_ned_mps[3]</td><td>m, m/s</td><td>relative to touchdown (GPS-only EKF2 estimate)</td></tr>
+    <tr><td>runway_along_m, runway_cross_m, height_above_touchdown_m, distance_to_touchdown_m</td><td>m</td><td>runway frame</td></tr>
+    <tr><td>q_wxyz[4], roll/pitch/yaw_rad, angular_velocity_frd_rps[3]</td><td>rad, rad/s</td><td>attitude and body rates</td></tr>
+    <tr><td>course_rad, groundspeed_mps, airspeed_eas_mps, airspeed_tas_mps, wind_ne_mps[2]</td><td>rad, m/s</td><td>speeds and EKF2 wind estimate</td></tr>
+    <tr><td>runway_heading_rad, gate_along_m, gate_height_m</td><td>rad, m</td><td>landing geometry</td></tr>
+    <tr><td>eph_m, epv_m, position_valid</td><td>m</td><td>estimator quality</td></tr>
+  </table>
+  <h3>Output of the RL: RlCommand (10–20 Hz)</h3>
+  <table>
+    <tr><th>Field</th><th>Unit</th><th>Rule / limit</th></tr>
+    <tr><td>header.stamp, seq, obs_seq, session_id</td><td>s, –</td><td>stamp ≤ 0.3 s old; seq strictly increasing; session must match</td></tr>
+    <tr><td>course_rad <i>or</i> airspeed_direction_rad <i>or</i> lateral_accel_mps2</td><td>rad, m/s²</td><td>at least one; lateral accel clamped to ±6 m/s²</td></tr>
+    <tr><td>altitude_m <i>or</i> height_rate_mps</td><td>m, m/s</td><td>height above touchdown 15–200 m; climb −4…+3 m/s (wins if both are set)</td></tr>
+    <tr><td>equivalent_airspeed_mps</td><td>m/s</td><td>12–20 m/s; NaN = PX4 trim airspeed</td></tr>
+  </table>
+  <p>Rejected commands carry a reason: NOT_IN_CONTROL, WRONG_SESSION, STALE, FUTURE_STAMP, OUT_OF_ORDER,
+  NON_FINITE_TIME, BAD_RANGE, NO_LATERAL, NO_LONGITUDINAL or PX4_LINK_LOST. Full spec, with a minimal client:
+  <code>docs/rl_interface.md</code>.</p>
+</section>
+
+<section>
+  <h2>6. Failure behaviour</h2>
+  <table>
+    <tr><th>Event</th><th>Mission reaction</th></tr>
+    <tr><td>RL never sends TAKEOVER (120 s after loiter capture)</td><td>keep loitering until then, then RTL along the landing pattern</td></tr>
+    <tr><td>TAKEOVER but no valid commands (0.5 s)</td><td>takeover cancelled; still loitering</td></tr>
+    <tr><td>PX4 refuses Offboard</td><td>takeover cancelled, hold position</td></tr>
+    <tr><td>No valid command for 0.5 s while in control</td><td>FAILSAFE_LOITER (reason RL_LOST)</td></tr>
+    <tr><td>RL sends ABORT or RELEASE</td><td>FAILSAFE_LOITER</td></tr>
+    <tr><td>PX4 leaves Offboard by itself</td><td>the mission respects PX4's decision: FAILSAFE_LOITER</td></tr>
+    <tr><td>More than 2 km from touchdown</td><td>FAILSAFE_LOITER (GEOFENCE)</td></tr>
+    <tr><td>In FAILSAFE_LOITER</td><td>new session; the RL may hand-shake again (2 attempts in total)</td></tr>
+    <tr><td>Not recovered in 30 s / attempts used up</td><td>RTL (default) or HOLD</td></tr>
+    <tr><td>Mission service crashes during Offboard</td><td>PX4 loses the stream; after 1 s it holds position (COM_OBL_RC_ACT = 5)</td></tr>
+  </table>
+  <h3>Fake RL scenarios used to prove this</h3>
+  <table>
+    <tr><th>Scenario</th><th>Behaviour</th><th>Expected result (checked offline)</th></tr>
+    <tr><td>nominal</td><td>good guidance</td><td>handover at gate, landing within 30 m of target (kinematic mock)</td></tr>
+    <tr><td>silent, garbage, stale, too_early, wrong_session</td><td>never gets valid control</td><td>loiter until takeover timeout, then RTL landing</td></tr>
+    <tr><td>dropout, abort</td><td>lost mid-approach</td><td>FAILSAFE_LOITER → 30 s → RTL landing</td></tr>
+    <tr><td>blip</td><td>short gap, then hand-shakes again</td><td>re-takeover with a new session, then landing</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>7. Running it: compose profiles</h2>
+  <p>Requirements: Linux x86_64, Docker Engine 24+ with Compose v2. No GPU is needed.</p>
+<pre>cp .env.example .env
+scripts/ci_build.sh            # first build compiles PX4: roughly 30-60 min</pre>
+  <h3>Headless (default, the same profile CI uses)</h3>
+<pre>docker compose --profile cpu up
+docker compose --profile cpu --profile test up --exit-code-from e2e_grader   # + fake RL + grader</pre>
+  <h3>Local GUI: Gazebo GUI + QGroundControl over X11 (software rendering)</h3>
+<pre>sudo apt install x11-xserver-utils           # provides xhost (once)
+docker compose --profile gui build           # once
+xhost +local:docker                          # allow local containers on your X server
+export DISPLAY=${DISPLAY:-:0} HOST_UID=$(id -u) HOST_GID=$(id -g)
+docker compose --profile gui up              # add "--profile test" to watch the fake RL land it
+# stop:
+docker compose --profile gui down
+xhost -local:docker</pre>
+  <ul>
+    <li><code>scripts/gui_up.sh</code> does the same steps in one command.</li>
+    <li>Rendering uses Mesa llvmpipe (<code>LIBGL_ALWAYS_SOFTWARE=1</code>). If Gazebo is slow, set
+      <code>GZ_GUI_RENDER_ENGINE=ogre</code>.</li>
+    <li><code>FAKE_RL_TAKEOVER_DELAY_S=60</code> makes the fake RL wait, so you can watch the loiter first.</li>
+    <li>The GUI is never used by CI or any test.</li>
+  </ul>
+  <table>
+    <tr><th>Profile</th><th>Services</th><th>Use</th></tr>
+    <tr><td>cpu</td><td>agent, px4_sitl (headless), mission_service</td><td>default, GitHub CI</td></tr>
+    <tr><td>gui</td><td>cpu services + gz_gui + qgc</td><td>local Linux desktop, X11, no GPU</td></tr>
+    <tr><td>gpu</td><td>cpu services + gz_gui_gpu + qgc</td><td>optional NVIDIA host (untested)</td></tr>
+    <tr><td>test</td><td>fake_rl + e2e_grader</td><td>add to any profile for tests or demos</td></tr>
+  </table>
+  <p><b>Outputs</b> in <code>artifacts/&lt;RUN_ID&gt;/</code>:</p>
+  <ul>
+    <li><code>mission_service.log</code>: JSON lines, including state transitions and RL accept/reject</li>
+    <li><code>transitions.json</code>, <code>ground_setup.json</code>, <code>grade_*.json</code></li>
+    <li>PX4 ulogs</li>
+  </ul>
+  <p>Cleanup: <code>python3 -m scripts.cleanup --down --artifacts 5 --dry-run</code> (this project's resources only).</p>
+</section>
+
+<section>
+  <h2>8. Configuration reference</h2>
+  <p>There are three layers, and later ones win:</p>
+  <ol>
+    <li><code>mission.yaml</code></li>
+    <li>environment (<code>.env</code>, plus <code>MISSION_CFG__SECTION__KEY</code> overrides)</li>
+    <li>PX4 params file</li>
+  </ol>
+  <p>The configuration is validated at startup: every error is listed and the service exits with code 2.</p>
+  <table>
+    <tr><th>mission.yaml key</th><th>Default</th><th>Meaning</th></tr>
+    <tr><td>takeoff.alt_agl_m</td><td>40 m</td><td>takeoff altitude</td></tr>
+    <tr><td>loiter.center_north_m / east_m (or lat/lon)</td><td>500 / 0 m from home</td><td>loiter centre</td></tr>
+    <tr><td>loiter.radius_m / alt_agl_m</td><td>120 m / 80 m</td><td>radius must equal PX4 NAV_LOITER_RAD (checked)</td></tr>
+    <tr><td>landing_target.lat_deg / lon_deg / alt_amsl_m</td><td>47.397742 / 8.546923 / home</td><td>touchdown point</td></tr>
+    <tr><td>landing_target.runway_heading_deg</td><td>90°</td><td>landing direction</td></tr>
+    <tr><td>landing_target.glide_slope_deg / approach_gate_distance_m</td><td>5° / 400 m</td><td>gate at about 35 m height</td></tr>
+    <tr><td>landing_target.final_mode</td><td>px4_mission_landing</td><td>or rl_full (experimental)</td></tr>
+    <tr><td>handover_gate.*</td><td>±80 m along, ±25 m cross, ±12 m height, 20°, 12–20 m/s</td><td>gate box</td></tr>
+    <tr><td>rl_interface.command_timeout_s / max_command_age_s</td><td>0.5 s / 0.3 s</td><td>RL lost / stale</td></tr>
+    <tr><td>rl_interface.warmup_commands / takeover_timeout_s</td><td>10 / 120 s</td><td>handshake</td></tr>
+    <tr><td>rl_interface.limits.*</td><td>EAS 12–20, climb −4..3, lat. accel 6, height 15–200, geofence 2000 m</td><td>clamps</td></tr>
+    <tr><td>failsafe.rl_lost_loiter_s / final_action / max_rl_attempts</td><td>30 s / rtl / 2</td><td>failsafe</td></tr>
+    <tr><td>timeouts.*, retries.*</td><td>see docs</td><td>bounded waits and retries</td></tr>
+  </table>
+  <h3>GPS-only PX4 parameters (<code>includes/px4_params/gps_only_fw.params</code>)</h3>
+  <table>
+    <tr><th>Parameter</th><th>Value</th><th>Why</th></tr>
+    <tr><td>EKF2_GPS_CTRL / EKF2_HGT_REF</td><td>7 / 1</td><td>GNSS position, altitude and velocity; GNSS is the height reference</td></tr>
+    <tr><td>EKF2_EV/OF/RNG/AGP/DRAG_CTRL</td><td>0</td><td>no vision, optical flow, rangefinder, auxiliary-global or drag aiding</td></tr>
+    <tr><td>EKF2_BARO_CTRL / EKF2_MAG_TYPE</td><td>1 / 0</td><td>stock baro and magnetometer kept (strict variant turns them off)</td></tr>
+    <tr><td>COM_ARM_WO_GPS</td><td>0</td><td>no arming without GPS</td></tr>
+    <tr><td>RTL_TYPE / MIS_TKO_LAND_REQ</td><td>1 / 2</td><td>RTL uses the mission landing pattern; landing required</td></tr>
+    <tr><td>COM_OF_LOSS_T / COM_OBL_RC_ACT</td><td>1 s / 5</td><td>offboard loss → hold</td></tr>
+    <tr><td>COM_RC_IN_MODE / NAV_DLL_ACT</td><td>4 / 0</td><td>SITL without RC; no data-link-loss action</td></tr>
+  </table>
+  <p>Important <code>.env</code> settings: <code>COMPOSE_PROFILES</code>, <code>PX4_PARAMS_NAME</code>, <code>PX4_HOME_LAT/LON/ALT</code>, <code>ROS_DOMAIN_ID</code>, <code>LOG_LEVEL</code>, <code>LOG_FORMAT</code>, <code>LOG_MODULES_OFF</code>, <code>DISPLAY</code>, <code>GZ_GUI_RENDER_ENGINE</code>, <code>FAKE_RL_SCENARIO</code>, <code>E2E_*</code>. Full list: <code>docs/config_reference.md</code>.</p>
+</section>
+
+<section>
+  <h2>9. Key design decisions</h2>
+  <h3>Fixed-wing Offboard: lateral/longitudinal setpoints</h3>
+  <p>The RL's natural action is <i>where to go, how high, how fast</i>. PX4 v1.17 has fixed-wing setpoint messages
+  for exactly that: <code>FixedWingLateralSetpoint</code> (course, air direction, lateral acceleration) and
+  <code>FixedWingLongitudinalSetpoint</code> (altitude, climb rate, airspeed). Both are exposed over DDS.</p>
+  <ul>
+    <li>With <code>OffboardControlMode{velocity=true}</code>, PX4 v1.17 routes them to its fixed-wing
+      lateral/longitudinal controller.</li>
+    <li>PX4 keeps enforcing its own stall, roll and pitch limits.</li>
+    <li>This was verified by reading the PX4 v1.17.0 source (commander control-mode mapping, FW mode manager,
+      FW lateral/longitudinal control). It still needs confirming in SITL.</li>
+  </ul>
+  <h3>PX4 flies the flare</h3>
+  <ul>
+    <li>PX4's fixed-wing "Land" mode is an emergency circular descent.</li>
+    <li>A straight runway landing with flare needs a mission landing pattern, and DDS has no "land here" setpoint.</li>
+    <li>So the mission uploads the pattern at startup and starts it with <code>DO_LAND_START</code> once the RL
+      reaches the gate.</li>
+    <li>The RTL fallback uses the same pattern.</li>
+    <li>An experimental <code>rl_full</code> mode keeps the RL in control to touchdown.</li>
+  </ul>
+  <h3>GPS-only navigation</h3>
+  <ul>
+    <li>GNSS is the only position and velocity aid and the height reference. Vision, flow, rangefinder,
+      auxiliary-global and drag fusion are off.</li>
+    <li>The model keeps its stock sensors (IMU, GNSS, baro, magnetometer), which live in the vehicle model, not
+      the world.</li>
+    <li>A strict variant (GNSS + IMU only) is provided as an experiment.</li>
+  </ul>
+  <h3>Everything else</h3>
+  <ul>
+    <li>A MAVLink side channel only at startup, because DDS has no parameter or mission protocol.</li>
+    <li>The agent runs in its own container. PX4 gets its IP through <code>PX4_PARAM_UXRCE_DDS_AG_IP</code>.</li>
+    <li>The GUI containers share PX4's network namespace.</li>
+    <li>The state machine is pure Python, so it can be tested without ROS.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>10. Testing and CI</h2>
+  <table>
+    <tr><th>Level</th><th>Needs</th><th>Command</th><th>CI</th></tr>
+    <tr><td>Unit</td><td>Python</td><td><code>pytest -m unit</code></td><td>every push</td></tr>
+    <tr><td>Contract (closed loop: state machine + fake RL + kinematic PX4 mock)</td><td>Python</td><td><code>pytest -m contract</code></td><td>every push</td></tr>
+    <tr><td>SITL integration (takeoff → loiter, param read-back)</td><td>Docker</td><td><code>scripts/ci_e2e.sh integration</code></td><td>gated by <code>RUN_SITL_E2E</code></td></tr>
+    <tr><td>SITL e2e nominal (graded landing tolerances)</td><td>Docker</td><td><code>scripts/ci_e2e.sh nominal</code></td><td>gated</td></tr>
+    <tr><td>SITL e2e failure (RL dropout → safe fallback only)</td><td>Docker</td><td><code>scripts/ci_e2e.sh failure dropout</code></td><td>gated</td></tr>
+  </table>
+  <p>The SITL runner:</p>
+  <ul>
+    <li>resets the world before each attempt and enforces a timeout;</li>
+    <li>detects crashed services and retries at most twice, only for crashes or timeouts;</li>
+    <li>uploads logs and grades as artifacts.</li>
+  </ul>
+  <p>The grader checks the loiter radius and altitude, the touchdown along/cross error, observation latency,
+  timestamp monotonicity, and that the run never aborted.</p>
+  <p>Static checks: ruff (lint + format), mypy, shellcheck, hadolint, yamllint, plus "README in every folder" and
+  "every coverage row names an existing test". The same set runs in pre-commit and the CI <code>lint</code> job.</p>
+  <p><b>CI is fully headless</b>: only the <code>cpu</code> and <code>test</code> profiles are used, and no test needs the GUI.</p>
+</section>
+
+<section>
+  <h2>11. What has been verified</h2>
+  <table>
+    <tr><th>Item</th><th>Status</th></tr>
+    <tr><td>Unit + contract tests (offline)</td><td class="ok">run: 147 unit + 13 contract tests pass; 98% line coverage of the pure-Python modules</td></tr>
+    <tr><td>ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README and coverage checks</td><td class="ok">run, passing</td></tr>
+    <tr><td>Upstream tags exist (PX4 v1.17.0, px4_msgs v1.17.0, XRCE Agent v2.4.3, QGC v5.1.5)</td><td class="ok">checked with git ls-remote</td></tr>
+    <tr><td>Docker image builds, compose up, healthchecks</td><td class="no">not run (no Docker on the build machine)</td></tr>
+    <tr><td>SITL integration and e2e</td><td class="no">not run</td></tr>
+    <tr><td>FW lateral/longitudinal Offboard in flight</td><td class="no">not flown; source-verified only</td></tr>
+    <tr><td>GUI profile (Gazebo GUI, QGC over X11)</td><td class="no">not run</td></tr>
+    <tr><td>GitHub Actions workflow</td><td class="no">never run on GitHub</td></tr>
+  </table>
+  <div class="box warn">The first job on a Docker machine is Phase 1 of the plan on the next page. Expect small fixes
+  in the Dockerfiles and entrypoints on that first run.</div>
+</section>
+
+<section>
+  <h2>12. Step-by-step plan / roadmap</h2>
+  <h3>Phase 0: this repository (done, offline)</h3>
+  <ul><li>Mission state machine, RL gate, failsafes, logging, config validation, RL interface and messages, fake RL,
+  offline contract tests, Docker/compose layout, CI workflow, documentation.</li></ul>
+  <h3>Phase 1: SITL bring-up (Docker machine)</h3>
+  <ol>
+    <li>Build the images; <code>docker compose --profile cpu up</code>; all three services become healthy.</li>
+    <li>Check <code>ground_setup.json</code>: params read back, landing pattern uploaded.</li>
+    <li><code>scripts/ci_e2e.sh integration</code>: takeoff and loiter capture.</li>
+    <li><code>scripts/ci_e2e.sh nominal</code>: confirm that FW Offboard flies and that DO_LAND_START starts the landing.</li>
+    <li><code>scripts/ci_e2e.sh failure dropout</code>: loss of RL → loiter → RTL landing.</li>
+    <li>Try the GUI profile on the laptop. Tune the landing and gate. Record a real Gazebo GIF. Enable <code>RUN_SITL_E2E</code>.</li>
+  </ol>
+  <h3>Phase 2: RL integration</h3>
+  <ol>
+    <li>Connect the RL service to the documented interface (start from the minimal client in <code>docs/rl_interface.md</code>).</li>
+    <li>Randomise wind, GPS noise and dropouts, start positions and runway heading in SITL.</li>
+    <li>Score each run with the grader. Decide whether <code>rl_full</code> is needed.</li>
+  </ol>
+  <h3>Phase 3: real fixed-wing</h3>
+  <ol>
+    <li>Same parameters on a PX4 v1.17 flight controller. The companion computer runs the agent (over serial), the mission service and the RL.</li>
+    <li>A physical RC kill switch and manual override. Revisit the SITL-only settings (no RC, no data-link action).</li>
+    <li>HITL, then flights with the RL only in loiter, then gate approaches with a safety pilot, then landings.</li>
+    <li>GPS-only height without a rangefinder limits the flare. Consider RTK or a larger landing box.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>13. Open questions</h2>
+  <ol>
+    <li><b>How strict is "GPS only"?</b> The default keeps the stock barometer, magnetometer and airspeed (no vision
+      or other aiding). Should the default be the strict GNSS + IMU variant instead?</li>
+    <li><b>RL action set and rate.</b> Is course + height + airspeed at 10–20 Hz right for the RL, or should it
+      output height rate or lateral acceleration?</li>
+    <li><b>Who flies the flare?</b> PX4 (default, safer) or the RL all the way down (<code>rl_full</code>)?</li>
+    <li><b>Landing site.</b> The real coordinates, runway heading and length, and the home position to simulate.</li>
+    <li><b>CI cost.</b> Should the SITL jobs run on every PR, nightly, or only on demand (<code>RUN_SITL_E2E</code>)?</li>
+    <li><b>Commit policy.</b> The tester checklist forbids co-author trailers while another rule asked for them.
+      Which one applies to this repository?</li>
+  </ol>
+</section>
+
+</body></html>

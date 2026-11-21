@@ -1,0 +1,229 @@
+# Docker Compose stack for the PX4 fixed-wing RL landing simulation.
+# Run from the repository root (the root compose.yaml includes this file):
+#   docker compose --profile cpu up                       # headless (default, CI)
+#   docker compose --profile gui up                       # + Gazebo GUI + QGroundControl (X11, software GL)
+#   docker compose --profile gpu up                       # + GUI with NVIDIA GPU (not tested here)
+#   docker compose --profile cpu --profile test up        # + fake RL + grader (CI e2e)
+# Configuration: .env (copy from .env.example). Paths below are relative to docker/.
+
+x-common-env: &common-env
+  RUN_ID: ${RUN_ID:-manual}
+  ARTIFACTS_DIR: /artifacts
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  LOG_MODULES_OFF: ${LOG_MODULES_OFF:-}
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+  # Shared-memory transport does not work across containers; force UDP.
+  FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+  RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+
+x-ros-app: &ros-app
+  image: fwrl/ros_apps:${IMAGE_TAG:-0.1.0}
+  build:
+    context: ..
+    dockerfile: docker/ros_apps/Dockerfile
+    args:
+      ROS_TAG: ${ROS_TAG:-jazzy-ros-base-noble}
+      PX4_MSGS_TAG: ${PX4_MSGS_TAG:-v1.17.0}
+      APP_UID: ${HOST_UID:-1000}
+      APP_GID: ${HOST_GID:-1000}
+  networks: [simnet]
+  volumes:
+    - ../src/mission_service/config:/config:ro
+    - ../includes/px4_params:/px4_params:ro
+    - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
+
+x-gui-env: &gui-env
+  DISPLAY: ${DISPLAY:-:0}
+  QT_X11_NO_MITSHM: "1"
+  XDG_RUNTIME_DIR: /tmp
+
+networks:
+  simnet:
+    name: fwrl_simnet
+    driver: bridge
+
+services:
+  # ------------------------------------------------------------------ core (cpu/gpu/gui)
+  micro_xrce_agent:
+    profiles: [cpu, gpu, gui]
+    image: fwrl/micro_xrce_agent:${IMAGE_TAG:-0.1.0}
+    build:
+      context: ..
+      dockerfile: docker/micro_xrce_agent/Dockerfile
+      args:
+        XRCE_AGENT_TAG: ${XRCE_AGENT_TAG:-v2.4.3}
+    command: ["udp4", "-p", "8888", "-v", "${XRCE_AGENT_VERBOSITY:-4}"]
+    environment:
+      <<: *common-env
+    networks: [simnet]
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x MicroXRCEAgent >/dev/null && ss -lun | grep -q ':8888 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: on-failure:3
+
+  px4_sitl:
+    profiles: [cpu, gpu, gui]
+    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    build:
+      context: ..
+      dockerfile: docker/px4_sitl/Dockerfile
+      args:
+        PX4_TAG: ${PX4_TAG:-v1.17.0}
+        APP_UID: ${HOST_UID:-1000}
+        APP_GID: ${HOST_GID:-1000}
+    depends_on:
+      micro_xrce_agent:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      XRCE_AGENT_HOST: micro_xrce_agent
+      PX4_SYS_AUTOSTART: "4003"
+      PX4_SIM_MODEL: gz_rc_cessna
+      PX4_GZ_WORLD: ${PX4_GZ_WORLD:-default}
+      PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
+      PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
+      PX4_HOME_ALT: ${PX4_HOME_ALT:-488.0}
+      HEADLESS: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GZ_VERBOSE: ${GZ_VERBOSE:-1}
+    volumes:
+      - ../includes/px4_params:/px4_params:ro
+      - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
+    networks: [simnet]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/px4_healthcheck.sh"]
+      interval: 5s
+      timeout: 10s
+      retries: 6
+      start_period: ${PX4_START_PERIOD:-90s}
+    # Crash detection: bounded automatic restart. The mission service notices the
+    # restart (vehicle back on ground, disarmed) and resets, also bounded.
+    restart: on-failure:${PX4_MAX_RESTARTS:-3}
+
+  mission_service:
+    <<: *ros-app
+    profiles: [cpu, gpu, gui]
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    command: ["ros2", "run", "mission_service", "mission_node"]
+    environment:
+      <<: *common-env
+      MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
+      PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      PX4_MAVLINK_URL: udpout:px4_sitl:14580
+      HEALTH_FILE: /tmp/fwrl_health.json
+      LOG_LEVEL_STATE_MACHINE: ${LOG_LEVEL_STATE_MACHINE:-}
+      LOG_LEVEL_RL_GATE: ${LOG_LEVEL_RL_GATE:-}
+      MISSION_CFG__LANDING_TARGET__FINAL_MODE: ${MISSION_FINAL_MODE:-px4_mission_landing}
+    healthcheck:
+      test: ["CMD", "python3", "/usr/local/bin/ros_healthcheck.py"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+    restart: on-failure:3
+
+  # ------------------------------------------------------------------ test profile
+  fake_rl:
+    <<: *ros-app
+    profiles: [test]
+    depends_on:
+      mission_service:
+        condition: service_healthy
+    command: ["ros2", "run", "fake_rl", "fake_rl_node"]
+    environment:
+      <<: *common-env
+      FAKE_RL_SCENARIO: ${FAKE_RL_SCENARIO:-nominal}
+      FAKE_RL_RATE_HZ: ${FAKE_RL_RATE_HZ:-20}
+      FAKE_RL_DROPOUT_AFTER_S: ${FAKE_RL_DROPOUT_AFTER_S:-15}
+      FAKE_RL_TAKEOVER_DELAY_S: ${FAKE_RL_TAKEOVER_DELAY_S:-0}
+
+  e2e_grader:
+    <<: *ros-app
+    profiles: [test]
+    depends_on:
+      mission_service:
+        condition: service_healthy
+    command: ["ros2", "run", "fake_rl", "e2e_grader"]
+    environment:
+      <<: *common-env
+      MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
+      E2E_MODE: ${E2E_MODE:-nominal}
+      E2E_TIMEOUT_S: ${E2E_TIMEOUT_S:-900}
+      E2E_LOITER_RADIUS_TOL_M: ${E2E_LOITER_RADIUS_TOL_M:-}
+      E2E_LOITER_ALT_TOL_M: ${E2E_LOITER_ALT_TOL_M:-}
+      E2E_TOUCHDOWN_ALONG_M: ${E2E_TOUCHDOWN_ALONG_M:-}
+      E2E_TOUCHDOWN_CROSS_M: ${E2E_TOUCHDOWN_CROSS_M:-}
+      E2E_MAX_OBS_DELAY_S: ${E2E_MAX_OBS_DELAY_S:-}
+    restart: "no"
+
+  # ------------------------------------------------------------------ gui profile (local only)
+  gz_gui:
+    profiles: [gui]
+    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    # Share px4_sitl's network namespace: gz-transport and MAVLink work on localhost.
+    network_mode: "service:px4_sitl"
+    entrypoint: ["/usr/local/bin/gz_gui.sh"]
+    environment:
+      <<: *gui-env
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GZ_GUI_RENDER_ENGINE: ${GZ_GUI_RENDER_ENGINE:-ogre2}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    restart: "no"
+
+  qgc:
+    profiles: [gui, gpu]
+    image: fwrl/qgc:${IMAGE_TAG:-0.1.0}
+    build:
+      context: ..
+      dockerfile: docker/qgc/Dockerfile
+      args:
+        QGC_VERSION: ${QGC_VERSION:-v5.1.5}
+        APP_UID: ${HOST_UID:-1000}
+        APP_GID: ${HOST_GID:-1000}
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    # PX4's GCS link sends to localhost:14550 inside this namespace.
+    network_mode: "service:px4_sitl"
+    environment:
+      <<: *gui-env
+      LIBGL_ALWAYS_SOFTWARE: ${QGC_SOFTWARE_GL:-1}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    restart: "no"
+
+  # ------------------------------------------------------------------ gpu profile (untested)
+  gz_gui_gpu:
+    profiles: [gpu]
+    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    network_mode: "service:px4_sitl"
+    entrypoint: ["/usr/local/bin/gz_gui.sh"]
+    environment:
+      <<: *gui-env
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      LIBGL_ALWAYS_SOFTWARE: "0"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: "no"

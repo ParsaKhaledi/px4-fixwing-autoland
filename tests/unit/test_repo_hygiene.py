@@ -1,0 +1,85 @@
+"""Repository rules: READMEs, coverage table, Docker/compose standards, CI headless."""
+
+import re
+
+import pytest
+import yaml
+
+from scripts.check_coverage_table import check as check_coverage
+from scripts.check_readmes import missing_readmes
+
+pytestmark = pytest.mark.unit
+
+
+def test_every_folder_has_a_readme():
+    assert missing_readmes() == []
+
+
+def test_coverage_table_complete():
+    assert check_coverage() == []
+
+
+@pytest.fixture
+def compose(root):
+    return yaml.safe_load((root / "docker/compose.yaml").read_text())
+
+
+def test_compose_profiles_and_health(compose):
+    svcs = compose["services"]
+    for core in ("micro_xrce_agent", "px4_sitl", "mission_service"):
+        assert set(svcs[core]["profiles"]) == {"cpu", "gpu", "gui"}, core
+        assert "healthcheck" in svcs[core], core
+    assert svcs["px4_sitl"]["depends_on"]["micro_xrce_agent"]["condition"] == "service_healthy"
+    assert svcs["mission_service"]["depends_on"]["px4_sitl"]["condition"] == "service_healthy"
+    assert svcs["fake_rl"]["profiles"] == ["test"] and svcs["e2e_grader"]["profiles"] == ["test"]
+    assert svcs["gz_gui"]["profiles"] == ["gui"] and set(svcs["qgc"]["profiles"]) == {"gui", "gpu"}
+    for name, svc in svcs.items():
+        assert svc.get("network_mode", "") != "host", name
+
+
+def test_compose_single_named_network(compose):
+    assert list(compose["networks"]) == ["simnet"]
+    assert compose["networks"]["simnet"]["name"] == "fwrl_simnet"
+
+
+def test_no_latest_tags_anywhere(root):
+    for f in [*root.glob("docker/**/Dockerfile"), root / "docker/compose.yaml", root / ".env.example"]:
+        assert ":latest" not in f.read_text(), f
+
+
+def test_dockerfiles_multistage_and_non_root(root):
+    for f in root.glob("docker/**/Dockerfile"):
+        text = f.read_text()
+        assert len(re.findall(r"^FROM ", text, re.M)) >= 2, f"{f} is not multi-stage"
+        users = re.findall(r"^USER (.+)$", text, re.M)
+        assert users and users[-1].strip() not in ("root", "0"), f"{f} runs as root"
+
+
+def test_pinned_versions(root):
+    env = (root / ".env.example").read_text()
+    assert "PX4_TAG=v1.17.0" in env and "PX4_MSGS_TAG=v1.17.0" in env and "ROS_TAG=jazzy-ros-base-noble" in env
+    assert "gz-harmonic" in (root / "docker/px4_sitl/Dockerfile").read_text()
+
+
+def test_env_example_covers_compose_variables(root):
+    used = set(re.findall(r"\$\{([A-Z0-9_]+)", (root / "docker/compose.yaml").read_text()))
+    documented = set(re.findall(r"^([A-Z0-9_]+)=", (root / ".env.example").read_text(), re.M))
+    assert used - documented == set()
+
+
+def test_ci_is_headless_cpu_only(root):
+    wf = (root / ".github/workflows/ci.yml").read_text()
+    assert "--profile gui" not in wf and "--profile gpu" not in wf
+    assert "ci_e2e.sh" in wf and "timeout-minutes" in wf
+    runner = (root / "scripts/e2e_runner.py").read_text()
+    assert '"--profile", "cpu", "--profile", "test"' in runner and "gui" not in runner
+
+
+def test_every_python_module_has_a_docstring(root):
+    for f in [*root.glob("src/**/*.py"), *root.glob("scripts/**/*.py"), *root.glob("tests/**/*.py")]:
+        text = f.read_text().lstrip()
+        if f.name == "__init__.py" and not text:
+            continue
+        if f.name in ("setup.py",) or (f.parts[-2] in ("unit",) and f.name == "__init__.py"):
+            continue
+        assert text.startswith(('"""', '#!/usr/bin/env python3\n"""')), f"{f} lacks a module docstring"

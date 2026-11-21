@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- Scripted fake RL service used by contract and e2e tests. -->
+<package format="3">
+  <name>fake_rl</name>
+  <version>0.1.0</version>
+  <description>Scripted stand-in for the external RL landing service (tests only).</description>
+  <maintainer email="parsa@example.com">ParsaKhaledi</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rl_landing_interfaces</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

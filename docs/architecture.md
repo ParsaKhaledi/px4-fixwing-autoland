@@ -1,0 +1,72 @@
+# Architecture
+
+![Architecture](assets/architecture.png)
+
+## Containers (docker/compose.yaml)
+
+| Service | Image | Profiles | Role |
+|---|---|---|---|
+| `micro_xrce_agent` | `fwrl/micro_xrce_agent` | cpu, gpu, gui | Micro XRCE-DDS Agent v2.4.3 on UDP 8888: bridges PX4 uORB ↔ ROS 2 |
+| `px4_sitl` | `fwrl/px4_sitl` | cpu, gpu, gui | PX4 v1.17.0 SITL plus Gazebo Harmonic server (headless), airframe 4003 `gz_rc_cessna` |
+| `mission_service` | `fwrl/ros_apps` | cpu, gpu, gui | ROS 2 Jazzy node: mission state machine, RL gate, offboard bridge, MAVLink side channel |
+| `fake_rl` | `fwrl/ros_apps` | test | reference or fault-injecting RL client |
+| `e2e_grader` | `fwrl/ros_apps` | test | records status and observations, writes `grade_<mode>.json`, exits 0/1/3 |
+| `gz_gui` | `fwrl/px4_sitl` | gui | Gazebo GUI client (software GL), shares `px4_sitl`'s network namespace |
+| `qgc` | `fwrl/qgc` | gui, gpu | QGroundControl v5.1.5 (AppImage, extracted), shares `px4_sitl`'s network namespace |
+| `gz_gui_gpu` | `fwrl/px4_sitl` | gpu | Gazebo GUI with an NVIDIA device reservation (untested) |
+
+- One named network: `fwrl_simnet`.
+- Start order is driven by healthchecks: agent healthy → px4 healthy (gz running,
+  `vehicle_status` published, uXRCE client "Running, connected") → mission healthy
+  (heartbeat file fresh and PX4 link up) → test services.
+
+## Data paths
+
+- **uXRCE-DDS** (PX4 ↔ agent ↔ ROS 2). The topics used are:
+  - `/fmu/out/vehicle_status_v1`, `vehicle_local_position_v1`,
+    `vehicle_global_position`, `vehicle_attitude`, `home_position_v1`,
+    `airspeed_validated_v1`, `vehicle_land_detected`, `wind`, `vehicle_command_ack`
+  - `/fmu/in/vehicle_command`, `offboard_control_mode`,
+    `fixed_wing_lateral_setpoint`, `fixed_wing_longitudinal_setpoint`,
+    `lateral_control_configuration`, `longitudinal_control_configuration`
+
+  Since PX4 v1.16, versioned messages carry a `_vN` suffix on DDS (see `mission_service/topics.py`).
+- **MAVLink side channel** (mission → PX4 UDP 14580, PX4's onboard link). The DDS
+  bridge does not carry the parameter or mission protocols, so MAVLink is used only
+  at startup to:
+  1. read back every parameter in the params file and check it, and
+  2. upload the landing pattern (`DO_LAND_START` → gate waypoint → `NAV_LAND`).
+- **RL interface**: ROS 2 topics under `/rl_landing/*`, documented in [rl_interface.md](rl_interface.md).
+
+## Mission state machine
+
+![State machine](assets/state_machine.png)
+
+`mission_service/state_machine.py` is pure Python with no ROS. Each 20 Hz tick
+takes a `VehicleSnapshot` plus the queued RL requests and commands, and returns
+actions: PX4 commands, offboard stream on/off, setpoints to forward, and the
+ground-setup request. `node.py` does the I/O. This split is what makes the
+offline closed-loop tests possible.
+
+Every transition is logged as `state_transition from_state=… to_state=… reason=…`
+and saved to `artifacts/<run_id>/transitions.json`.
+
+| State | Exit condition |
+|---|---|
+| IDLE | PX4 link up |
+| PREFLIGHT_CHECKS | params read back and consistent, landing pattern uploaded, home set, EKF xy/z/global valid, eph ≤ 3 m, epv ≤ 5 m |
+| ARM | `NAV_TAKEOFF` (param5/6 = loiter centre, param7 = alt) then `COMPONENT_ARM_DISARM`, both retried with a bound |
+| TAKEOFF | PX4 reached takeoff altitude and switched to loiter |
+| LOITER_WAIT_RL | loiter captured (radius ± 30 m, alt ± 10 m) → `ready_for_rl`; takeover handshake |
+| RL_GUIDED_APPROACH | handover gate → `DO_LAND_START` |
+| LANDING | `vehicle_land_detected.landed` |
+| LANDED → DISARMED | PX4 auto-disarm (`COM_DISARM_LAND`) or a disarm nudge |
+| FAILSAFE_LOITER | RL re-takes over (new session), or after 30 s / attempts exhausted → final action |
+| FAILSAFE_RTL | `NAV_RETURN_TO_LAUNCH`; with `RTL_TYPE 1` PX4 flies the mission landing pattern |
+| FAILSAFE_HOLD | operator action required (`final_action: hold`) |
+| ABORTED | ground-side failure (preflight, arm, takeoff on ground, repeated PX4 restarts) |
+
+PX4 link supervision: while the link is down, commands are dropped (`PX4_LINK_LOST`).
+If the link comes back with the vehicle disarmed on the ground after it had been
+airborne (a PX4 restart), the machine returns to IDLE and starts over, up to `retries.command_attempts` times; after that it goes to ABORTED.
+Compose restarts the `px4_sitl` container `on-failure:3`.

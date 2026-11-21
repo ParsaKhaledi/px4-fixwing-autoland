@@ -1,0 +1,377 @@
+"""Mission state machine: transitions, retries, timeouts and failsafes (step by step)."""
+
+import math
+from dataclasses import replace
+
+import pytest
+
+from mission_service import geo
+from mission_service.model import (
+    CMD_COMPONENT_ARM_DISARM,
+    CMD_DO_LAND_START,
+    CMD_DO_REPOSITION,
+    CMD_DO_SET_MODE,
+    CMD_NAV_RETURN_TO_LAUNCH,
+    CMD_NAV_TAKEOFF,
+    NAV_STATE_AUTO_LOITER,
+    NAV_STATE_AUTO_MISSION,
+    NAV_STATE_AUTO_TAKEOFF,
+    NAV_STATE_OFFBOARD,
+    ForwardSetpoint,
+    MissionState,
+    Px4Command,
+    RequestGroundSetup,
+    RlCommandIn,
+    RlRequestIn,
+    RlRequestType,
+    SetOffboardStream,
+    VehicleSnapshot,
+)
+from mission_service.state_machine import MissionStateMachine
+
+pytestmark = pytest.mark.unit
+S = MissionState
+HOME = (47.397742, 8.545594, 488.0)
+
+
+def ground_snap(t=0.0, **kw):
+    s = VehicleSnapshot(
+        now_s=t,
+        link_ok=True,
+        armed=False,
+        nav_state=NAV_STATE_AUTO_LOITER,
+        landed=True,
+        preflight_checks_pass=True,
+        xy_valid=True,
+        z_valid=True,
+        v_xy_valid=True,
+        xy_global=True,
+        eph_m=0.5,
+        epv_m=0.8,
+        lat_deg=HOME[0],
+        lon_deg=HOME[1],
+        alt_amsl_m=HOME[2],
+        vel_ned_mps=(0.0, 0.0, 0.0),
+        home_valid=True,
+        home_lat_deg=HOME[0],
+        home_lon_deg=HOME[1],
+        home_alt_amsl_m=HOME[2],
+        ground_setup_ok=True,
+    )
+    return replace(s, **kw)
+
+
+def commands(actions, code=None):
+    return [a for a in actions if isinstance(a, Px4Command) and (code is None or a.command == code)]
+
+
+def sm_factory(cfg):
+    n = [0]
+
+    def f():
+        n[0] += 1
+        return f"s{n[0]}"
+
+    return MissionStateMachine(cfg, session_factory=f)
+
+
+def to_loiter(cfg):
+    """Drive a state machine to LOITER_WAIT_RL with a captured loiter; return (sm, snap)."""
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(0.1))
+    assert sm.state == S.ARM
+    sm.step(ground_snap(0.2, armed=True, nav_state=NAV_STATE_AUTO_TAKEOFF))
+    assert sm.state == S.TAKEOFF
+    air = ground_snap(1.0, armed=True, landed=False, nav_state=NAV_STATE_AUTO_TAKEOFF, alt_amsl_m=HOME[2] + 40)
+    acts = sm.step(air)
+    assert sm.state == S.LOITER_WAIT_RL and commands(acts, CMD_DO_REPOSITION)
+    lat, lon = geo.local_ned_to_global(500.0 + cfg.loiter.radius_m, 0.0, HOME[0], HOME[1])
+    snap = replace(
+        air,
+        now_s=2.0,
+        nav_state=NAV_STATE_AUTO_LOITER,
+        lat_deg=lat,
+        lon_deg=lon,
+        alt_amsl_m=HOME[2] + cfg.loiter.alt_agl_m,
+        vel_ned_mps=(0.0, -15.0, 0.0),
+        airspeed_eas_mps=15.0,
+    )
+    sm.step(snap)
+    assert sm.ready_for_rl
+    return sm, snap
+
+
+def rl_cmd(sm, t, seq):
+    return RlCommandIn(
+        stamp_s=t,
+        receive_s=t,
+        seq=seq,
+        obs_seq=seq,
+        session_id=sm.gate.session_id,
+        course_rad=math.radians(90),
+        altitude_m=60.0,
+        equivalent_airspeed_mps=15.0,
+    )
+
+
+def take_over(sm, snap):
+    t = snap.now_s
+    acts = sm.step(replace(snap, now_s=t), [RlRequestIn(t, RlRequestType.TAKEOVER, sm.gate.session_id)])
+    assert SetOffboardStream(True) in acts
+    sent_mode = False
+    for i in range(1, cfg_warmup(sm) + 1):
+        acts = sm.step(replace(snap, now_s=t + i * 0.05), commands=[rl_cmd(sm, t + i * 0.05, i)])
+        assert any(isinstance(a, ForwardSetpoint) for a in acts)
+        sent_mode |= bool(commands(acts, CMD_DO_SET_MODE))
+    assert sent_mode
+    t2 = t + (cfg_warmup(sm) + 1) * 0.05
+    sm.step(replace(snap, now_s=t2, nav_state=NAV_STATE_OFFBOARD), commands=[rl_cmd(sm, t2, 100)])
+    assert sm.state == S.RL_GUIDED_APPROACH
+    return replace(snap, now_s=t2, nav_state=NAV_STATE_OFFBOARD)
+
+
+def cfg_warmup(sm):
+    return sm.cfg.rl_interface.warmup_commands
+
+
+def test_idle_to_arm_requests_ground_setup_and_sends_takeoff_then_arm(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    assert sm.state == S.PREFLIGHT_CHECKS
+    acts = sm.step(ground_snap(0.1, ground_setup_ok=None))
+    assert any(isinstance(a, RequestGroundSetup) for a in acts)
+    assert sm.state == S.PREFLIGHT_CHECKS and "ground_setup" in sm.detail
+    sm.step(ground_snap(0.2))
+    assert sm.state == S.ARM
+    acts = sm.step(ground_snap(0.3))
+    cmds = commands(acts)
+    assert [c.command for c in cmds] == [CMD_NAV_TAKEOFF, CMD_COMPONENT_ARM_DISARM]
+    assert cmds[0].params[6] == pytest.approx(HOME[2] + cfg.takeoff.alt_agl_m)
+
+
+def test_preflight_waits_on_bad_gps_then_times_out(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(1.0, eph_m=8.0))
+    assert sm.state == S.PREFLIGHT_CHECKS and "eph" in sm.detail
+    sm.step(ground_snap(cfg.timeouts.preflight_s + 2, eph_m=8.0))
+    assert sm.state == S.ABORTED
+    assert "PREFLIGHT_TIMEOUT" in sm.transitions[-1][3]
+
+
+def test_ground_setup_failure_aborts(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(0.1, ground_setup_ok=False, ground_setup_detail="NAV_LOITER_RAD mismatch"))
+    assert sm.state == S.ABORTED and "GROUND_SETUP_FAILED" in sm.detail
+
+
+def test_arm_retries_are_bounded(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(0.1))
+    sent = 0
+    t = 0.2
+    while sm.state == S.ARM and t < 60:
+        sent += len(commands(sm.step(ground_snap(t)), CMD_COMPONENT_ARM_DISARM))
+        t += 0.5
+    assert sm.state == S.ABORTED and sm.detail == "ARM_FAILED"
+    assert sent == cfg.retries.command_attempts
+
+
+def test_takeoff_timeout_on_ground_disarms_and_aborts(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(0.1))
+    sm.step(ground_snap(0.2, armed=True, nav_state=NAV_STATE_AUTO_TAKEOFF))
+    acts = sm.step(ground_snap(cfg.timeouts.takeoff_s + 1, armed=True, nav_state=NAV_STATE_AUTO_TAKEOFF))
+    assert sm.state == S.ABORTED and commands(acts, CMD_COMPONENT_ARM_DISARM)
+
+
+def test_handshake_warmup_offboard_and_handover(cfg):
+    sm, snap = to_loiter(cfg)
+    assert sm.status().session_id == "s1" and sm.rl_attempt == 1
+    snap = take_over(sm, snap)
+    assert sm.rl_in_control
+    # Put the vehicle inside the approach gate -> DO_LAND_START handover.
+    lt = cfg.landing_target
+    n, e = geo.runway_point_to_ned(lt.approach_gate_distance_m, 0.0, lt.runway_heading_rad)
+    lat, lon = geo.local_ned_to_global(n, e, lt.lat_deg, lt.lon_deg)
+    t = snap.now_s + 0.05
+    gate_snap = replace(
+        snap, now_s=t, lat_deg=lat, lon_deg=lon, alt_amsl_m=HOME[2] + lt.gate_height_m, vel_ned_mps=(0.0, 15.0, 0.0)
+    )
+    acts = sm.step(gate_snap, commands=[rl_cmd(sm, t, 200)])
+    assert sm.state == S.LANDING
+    assert commands(acts, CMD_DO_LAND_START) and SetOffboardStream(False) in acts
+    sm.step(replace(gate_snap, now_s=t + 1, nav_state=NAV_STATE_AUTO_MISSION))
+    sm.step(replace(gate_snap, now_s=t + 30, nav_state=NAV_STATE_AUTO_MISSION, landed=True))
+    assert sm.state == S.LANDED
+    sm.step(replace(gate_snap, now_s=t + 33, landed=True, armed=False))
+    assert sm.state == S.DISARMED
+    sm.step(replace(gate_snap, now_s=t + 34, landed=True, armed=False))
+    assert sm.detail == "MISSION_COMPLETE"
+
+
+def test_takeover_ignored_with_wrong_session_or_before_ready(cfg):
+    sm, snap = to_loiter(cfg)
+    acts = sm.step(replace(snap, now_s=3.0), [RlRequestIn(3.0, RlRequestType.TAKEOVER, "bogus")])
+    assert not sm.takeover.active and SetOffboardStream(True) not in acts
+    acts = sm.step(replace(snap, now_s=3.1), commands=[rl_cmd(sm, 3.1, 1)])
+    assert not any(isinstance(a, ForwardSetpoint) for a in acts)
+    assert sm.last_reject_reason == "NOT_IN_CONTROL"
+
+
+def test_takeover_cancelled_when_rl_goes_silent(cfg):
+    sm, snap = to_loiter(cfg)
+    sm.step(replace(snap, now_s=3.0), [RlRequestIn(3.0, RlRequestType.TAKEOVER, sm.gate.session_id)])
+    acts = sm.step(replace(snap, now_s=3.0 + cfg.rl_interface.command_timeout_s + 0.1))
+    assert not sm.takeover.active and SetOffboardStream(False) in acts
+    assert sm.state == S.LOITER_WAIT_RL
+
+
+def test_offboard_switch_failure_cancels_takeover(cfg):
+    sm, snap = to_loiter(cfg)
+    t = 3.0
+    sm.step(replace(snap, now_s=t), [RlRequestIn(t, RlRequestType.TAKEOVER, sm.gate.session_id)])
+    seq = 0
+    mode_cmds = 0
+    while t < 30 and sm.takeover.active:
+        t += 0.05
+        seq += 1
+        mode_cmds += len(commands(sm.step(replace(snap, now_s=t), commands=[rl_cmd(sm, t, seq)]), CMD_DO_SET_MODE))
+    assert not sm.takeover.active and mode_cmds == cfg.retries.command_attempts
+    assert sm.state == S.LOITER_WAIT_RL
+
+
+def test_rl_silence_in_approach_goes_to_failsafe_loiter_then_rtl(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    t = snap.now_s + cfg.rl_interface.command_timeout_s + 0.1
+    acts = sm.step(replace(snap, now_s=t))
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail.startswith("RL_LOST")
+    assert commands(acts, CMD_DO_REPOSITION) and SetOffboardStream(False) in acts
+    loiter = replace(snap, now_s=t + 1, nav_state=NAV_STATE_AUTO_LOITER)
+    sm.step(loiter)
+    assert sm.ready_for_rl and sm.gate.session_id == "s2" and sm.rl_attempt == 2
+    sm.step(replace(loiter, now_s=t + cfg.failsafe.rl_lost_loiter_s + 2))
+    assert sm.state == S.FAILSAFE_RTL
+    acts = sm.step(replace(loiter, now_s=t + cfg.failsafe.rl_lost_loiter_s + 3))
+    assert commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
+    sm.step(replace(loiter, now_s=t + 200, landed=True))
+    assert sm.state == S.LANDED
+
+
+def test_rl_stale_commands_count_as_lost(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    t = snap.now_s
+    for i in range(20):
+        t += 0.05
+        stale = replace(rl_cmd(sm, t - 2.0, 1000 + i))
+        sm.step(replace(snap, now_s=t), commands=[stale])
+    assert sm.state == S.FAILSAFE_LOITER and "STALE" in sm.detail
+
+
+def test_rl_abort_request(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(replace(snap, now_s=t), [RlRequestIn(t, RlRequestType.ABORT, sm.gate.session_id)])
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail == "RL_ABORT"
+
+
+def test_px4_leaving_offboard_is_respected(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    acts = sm.step(
+        replace(snap, now_s=snap.now_s + 0.05, nav_state=NAV_STATE_AUTO_LOITER, failsafe=True),
+        commands=[rl_cmd(sm, snap.now_s + 0.05, 500)],
+    )
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail == "PX4_LEFT_OFFBOARD"
+    assert not commands(acts, CMD_DO_REPOSITION)  # PX4 failsafe active: do not fight it
+
+
+def test_geofence(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    lat, lon = geo.local_ned_to_global(5000.0, 0.0, HOME[0], HOME[1])
+    t = snap.now_s + 0.05
+    sm.step(replace(snap, now_s=t, lat_deg=lat, lon_deg=lon), commands=[rl_cmd(sm, t, 600)])
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail == "GEOFENCE"
+
+
+def test_takeover_timeout_final_action_hold(cfg):
+    from dataclasses import replace as dc_replace
+
+    hold_cfg = dc_replace(cfg, failsafe=dc_replace(cfg.failsafe, final_action="hold"))
+    sm, snap = to_loiter(hold_cfg)
+    acts = sm.step(replace(snap, now_s=snap.now_s + hold_cfg.rl_interface.takeover_timeout_s + 1))
+    assert sm.state == S.FAILSAFE_HOLD and commands(acts, CMD_DO_REPOSITION)
+
+
+def test_landing_timeout_goes_to_rtl(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    sm._go(S.LANDING, snap.now_s, "test")
+    sm.step(replace(snap, now_s=snap.now_s + cfg.timeouts.landing_s + 1, nav_state=NAV_STATE_AUTO_MISSION))
+    assert sm.state == S.FAILSAFE_RTL
+
+
+def test_link_loss_drops_commands_and_px4_restart_resets_bounded(cfg):
+    sm, snap = to_loiter(cfg)
+    acts = sm.step(replace(snap, now_s=3.0, link_ok=False), commands=[rl_cmd(sm, 3.0, 1)])
+    assert acts == [] and sm.last_reject_reason == "PX4_LINK_LOST"
+    # PX4 came back on the ground, disarmed: it restarted -> mission resets to IDLE.
+    sm.step(ground_snap(10.0))
+    assert sm.px4_restarts == 1
+    assert sm.transitions[-2][1:] == ("LOITER_WAIT_RL", "IDLE", "PX4_RESTARTED_1")
+    assert sm.state == S.PREFLIGHT_CHECKS  # IDLE immediately re-enters preflight
+    for k in range(cfg.retries.command_attempts):
+        sm._was_airborne = True
+        sm.step(ground_snap(20.0 + k, link_ok=False))
+        sm.step(ground_snap(21.0 + k))
+    assert sm.state == S.ABORTED and sm.detail == "PX4_RESTART_LIMIT"
+
+
+def test_link_blip_in_air_continues(cfg):
+    sm, snap = to_loiter(cfg)
+    sm.step(replace(snap, now_s=3.0, link_ok=False))
+    sm.step(replace(snap, now_s=4.0))
+    assert sm.state == S.LOITER_WAIT_RL and sm.px4_restarts == 0
+
+
+def test_rl_full_mode_lands_without_handover(cfg):
+    from dataclasses import replace as dc_replace
+
+    full = dc_replace(cfg, landing_target=dc_replace(cfg.landing_target, final_mode="rl_full"))
+    sm, snap = to_loiter(full)
+    snap = take_over(sm, snap)
+    lt = full.landing_target
+    lat, lon = geo.local_ned_to_global(
+        *geo.runway_point_to_ned(10.0, 0.0, lt.runway_heading_rad), lt.lat_deg, lt.lon_deg
+    )
+    t = snap.now_s + 0.05
+    near = replace(snap, now_s=t, lat_deg=lat, lon_deg=lon, alt_amsl_m=HOME[2] + 1.0)
+    low = RlCommandIn(
+        stamp_s=t,
+        receive_s=t,
+        seq=900,
+        obs_seq=900,
+        session_id=sm.gate.session_id,
+        course_rad=lt.runway_heading_rad,
+        altitude_m=0.0,
+    )
+    acts = sm.step(near, commands=[low])
+    fwd = [a for a in acts if isinstance(a, ForwardSetpoint)]
+    assert fwd and fwd[0].setpoint.altitude_amsl_m == pytest.approx(HOME[2])  # floor bypassed below gate
+    assert sm.state == S.RL_GUIDED_APPROACH
+    sm.step(replace(near, now_s=t + 0.05, landed=True), commands=[replace(low, seq=901, stamp_s=t + 0.05)])
+    assert sm.state == S.LANDED and sm.detail == "RL_FULL_TOUCHDOWN"
+
+
+def test_status_snapshot(cfg):
+    sm, _ = to_loiter(cfg)
+    st = sm.status()
+    assert st.state == S.LOITER_WAIT_RL and st.ready_for_rl and not st.rl_in_control

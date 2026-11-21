@@ -1,0 +1,18 @@
+flowchart LR
+  RL["RL service<br/>(external, or<br/>fake_rl in tests)"]
+  subgraph net["Docker network fwrl_simnet"]
+    direction LR
+    MS["mission_service<br/>ROS 2 Jazzy<br/>state machine,<br/>RL gate, bridge"]
+    AG["micro_xrce<br/>_agent<br/>v2.4.3"]
+    subgraph px4c["px4_sitl container"]
+      PX4["PX4 v1.17<br/>SITL<br/>GPS-only EKF2"]
+      GZ["Gazebo<br/>Harmonic<br/>rc_cessna"]
+    end
+  end
+  GUI["gui profile:<br/>Gazebo GUI + QGC<br/>(X11, software GL)"]
+  RL <-->|"/rl_landing/*"| MS
+  MS <-->|"/fmu/*"| AG
+  AG <-->|"UDP 8888"| PX4
+  MS <-.->|"MAVLink 14580<br/>(startup only)"| PX4
+  PX4 <--> GZ
+  GUI -.-|"shares network"| px4c

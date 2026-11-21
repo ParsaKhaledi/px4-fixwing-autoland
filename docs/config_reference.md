@@ -1,0 +1,79 @@
+# Configuration reference
+
+There are three layers. Later layers win.
+
+1. `src/mission_service/config/mission.yaml`: mission geometry, RL limits, timeouts.
+2. Environment (`.env`, copied from `.env.example`): images, profiles, logging,
+   simulation and test settings, plus any `mission.yaml` key as
+   `MISSION_CFG__<SECTION>__<KEY>` (nested keys allowed, e.g.
+   `MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS=18`).
+3. `includes/px4_params/*.params`: PX4 parameters, applied at boot and read back.
+
+The config is validated at startup and **fails fast**: every error is listed, and
+the mission service exits with code 2.
+
+## mission.yaml
+
+| Key | Default | Meaning |
+|---|---|---|
+| `schema_version` | 1 | must be 1 |
+| `takeoff.alt_agl_m` / `alt_tolerance_m` | 40 / 5 | takeoff altitude above home |
+| `loiter.center_north_m` / `center_east_m` | 500 / 0 | loiter centre relative to home (or set `center_lat_deg` / `center_lon_deg`) |
+| `loiter.radius_m` | 120 | must equal `NAV_LOITER_RAD` (checked against the read-back) |
+| `loiter.alt_agl_m` | 80 | loiter altitude |
+| `loiter.radius_tolerance_m` / `alt_tolerance_m` | 30 / 10 | "loiter captured" tolerances |
+| `landing_target.lat_deg` / `lon_deg` | 47.397742 / 8.546923 | touchdown point (100 m east of the default home) |
+| `landing_target.alt_amsl_m` | null | null = home altitude |
+| `landing_target.runway_heading_deg` | 90 | landing direction (true North, clockwise) |
+| `landing_target.runway_length_m` / `runway_width_m` | 300 / 30 | informational, sent to the RL |
+| `landing_target.glide_slope_deg` | 5 | gate height = gate distance × tan(slope) ≈ 35 m |
+| `landing_target.approach_gate_distance_m` | 400 | handover gate before touchdown |
+| `landing_target.final_mode` | px4_mission_landing | or `rl_full` (experimental) |
+| `handover_gate.*` | 80 m along, 25 m cross, 12 m height, 20°, 12–20 m/s | gate box |
+| `rl_interface.observation_rate_hz` / `status_rate_hz` | 20 / 2 | |
+| `rl_interface.min_command_rate_hz` | 10 | documented minimum rate for the RL |
+| `rl_interface.command_timeout_s` | 0.5 | no valid command for this long = RL lost |
+| `rl_interface.max_command_age_s` / `max_future_skew_s` | 0.3 / 0.05 | stamp checks |
+| `rl_interface.warmup_commands` | 10 | valid commands before the Offboard switch |
+| `rl_interface.takeover_timeout_s` | 120 | wait for TAKEOVER after loiter capture |
+| `rl_interface.limits.*` | EAS 12–20, climb −4..3, lat accel 6, alt 15–200, geofence 2000 | clamps |
+| `failsafe.rl_lost_loiter_s` | 30 | time to recover after RL loss |
+| `failsafe.final_action` | rtl | `rtl` or `hold` |
+| `failsafe.max_rl_attempts` | 2 | |
+| `timeouts.*` | link 2, preflight 180, arm 20, takeoff 150, loiter capture 150, offboard switch 5, landing 240, disarm 30 s | |
+| `preflight.max_eph_m` / `max_epv_m` | 3 / 5 | GPS quality gate |
+| `preflight.require_param_readback` / `require_mission_upload` | true / true | |
+| `retries.command_attempts` / `command_retry_s` | 3 / 2 | bounded command retries and PX4 restarts |
+
+## Environment (.env)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COMPOSE_PROFILES` | cpu | `cpu`, `gui`, `gpu`, with `,test` optional |
+| `IMAGE_TAG` | 0.1.0 | tag for the local `fwrl/*` images |
+| `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.17.0, v1.17.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
+| `HOST_UID` / `HOST_GID` | 1000 | owner of the files in `./artifacts` |
+| `RUN_ID` | generated | names the artifacts folder |
+| `ARTIFACTS_HOST_DIR` | ../artifacts | host artifacts folder, relative to `docker/` |
+| `LOG_LEVEL` / `LOG_FORMAT` | INFO / json | `json` or `kv` |
+| `LOG_MODULES_OFF` | – | e.g. `rl_gate,mavlink` |
+| `LOG_LEVEL_<MODULE>` | – | per-module level, e.g. `LOG_LEVEL_STATE_MACHINE=DEBUG` |
+| `PX4_PARAMS_NAME` | gps_only_fw.params | file in `includes/px4_params` |
+| `PX4_GZ_WORLD` | default | Gazebo world |
+| `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 488 | spawn and home position |
+| `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
+| `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |
+| `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | |
+| `DISPLAY` | :0 | gui profile |
+| `GZ_GUI_RENDER_ENGINE` | ogre2 | use `ogre` if ogre2 is too slow in software GL |
+| `QGC_SOFTWARE_GL` | 1 | force Mesa llvmpipe for QGC |
+| `FAKE_RL_SCENARIO` | nominal | nominal, silent, garbage, stale, too_early, wrong_session, dropout, abort, blip |
+| `FAKE_RL_RATE_HZ` / `FAKE_RL_DROPOUT_AFTER_S` / `FAKE_RL_TAKEOVER_DELAY_S` | 20 / 15 / 0 | |
+| `E2E_MODE` / `E2E_TIMEOUT_S` / `E2E_MAX_RETRIES` | nominal / 900 / 2 | grader mode, run timeout, crash retries |
+| `E2E_*_TOL_M`, `E2E_TOUCHDOWN_*_M`, `E2E_MAX_OBS_DELAY_S` | grader defaults | per-job tolerances |
+
+## PX4 params files
+
+Format: `NAME VALUE` per line; `#` starts a comment. `NAME ?` means "read back and
+log only, do not set" (used for the airspeed limits that the mission checks its
+EAS limits against). See [design_decisions.md](design_decisions.md#3-gps-only-navigation-ekf2).

@@ -1,0 +1,16 @@
+# scripts/
+
+| Script | Purpose |
+|---|---|
+| `run.sh <profiles…>` | start the stack with a fresh `RUN_ID` (`scripts/run.sh cpu`, `scripts/run.sh cpu test`) |
+| `gui_up.sh` | local GUI: `xhost +local:docker`, `DISPLAY` check, software GL, then `run.sh gui` |
+| `ci_lint.sh` | all static checks |
+| `ci_unit.sh` | unit + contract tests with JUnit and coverage |
+| `ci_build.sh` | build the cpu + test images |
+| `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py` |
+| `e2e_runner.py` | world reset, timeout, crash detection, bounded retries, artifact collection |
+| `make_demo_gif.py` | renders `docs/assets/demo.gif` from the kinematic mock (illustrative) |
+| `build_guide.py` | renders the PDF guide (HTML → headless Chrome) |
+| `check_readmes.py` | every folder has a README |
+| `check_coverage_table.py` | every row in docs/coverage.md names an existing test |
+| `cleanup/` | modular Python cleanup (`python3 -m scripts.cleanup --help`) |

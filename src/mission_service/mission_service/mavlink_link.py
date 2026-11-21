@@ -1,0 +1,140 @@
+"""MAVLink side channel (pymavlink): param read-back and landing-pattern upload.
+
+uXRCE-DDS in PX4 v1.17 exposes neither the parameter protocol nor the mission
+protocol, so these two one-shot ground tasks use MAVLink on PX4's SITL
+"onboard" link (UDP 14580 in the PX4 container). Everything in flight uses
+ROS 2 / uXRCE-DDS.
+
+PX4 replies to the address of the first packet it receives on that link, so we
+connect with ``udpout:<px4 host>:14580`` and send heartbeats first.
+"""
+
+from __future__ import annotations
+
+import math
+import struct
+import time
+from collections.abc import Iterable
+from typing import Any
+
+from .landing_pattern import MAV_FRAME_GLOBAL_INT, MissionItem
+from .logging_setup import event, get_logger
+
+log = get_logger("mavlink")
+
+# MAV_PARAM_TYPE values that PX4 transmits "bytewise" inside the float field.
+_INT_PARAM_TYPES = {1, 2, 3, 4, 5, 6}  # UINT8..INT32
+
+
+class MavlinkError(RuntimeError):
+    """Raised when PX4 does not answer or rejects a request."""
+
+
+def decode_param_value(value: float, param_type: int) -> float:
+    """Decode PARAM_VALUE.param_value (PX4 uses MAV_PROTOCOL_CAPABILITY_PARAM_ENCODE_BYTEWISE)."""
+    if param_type in _INT_PARAM_TYPES:
+        return float(struct.unpack("<i", struct.pack("<f", value))[0])
+    return float(value)
+
+
+class MavlinkLink:
+    """Minimal synchronous MAVLink client for the ground setup steps."""
+
+    def __init__(
+        self,
+        url: str,
+        source_system: int = 245,
+        source_component: int = 191,
+        target_system: int = 1,
+        target_component: int = 1,
+    ) -> None:
+        self.url = url
+        self.source_system = source_system
+        self.source_component = source_component
+        self.target_system = target_system
+        self.target_component = target_component
+        self.conn: Any = None
+
+    def connect(self, timeout_s: float = 60.0) -> None:
+        """Open the link and wait for a PX4 heartbeat (sending ours meanwhile)."""
+        from pymavlink import mavutil  # imported lazily: unit tests do not need it
+
+        self.conn = mavutil.mavlink_connection(
+            self.url, source_system=self.source_system, source_component=self.source_component
+        )
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            # MAV_TYPE_ONBOARD_CONTROLLER (18) so PX4 does not treat us as a GCS.
+            self.conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = self.conn.recv_match(type="HEARTBEAT", blocking=True, timeout=1.0)
+            if msg is not None and msg.get_srcSystem() == self.target_system:
+                event(log, "mavlink_connected", url=self.url, sysid=msg.get_srcSystem())
+                return
+        raise MavlinkError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
+
+    def read_params(self, names: Iterable[str], attempts: int = 3, timeout_s: float = 2.0) -> dict[str, float | None]:
+        """Read each parameter by name; missing ones map to None."""
+        assert self.conn is not None, "connect() first"
+        out: dict[str, float | None] = {}
+        for name in names:
+            value: float | None = None
+            for _ in range(attempts):
+                self.conn.mav.param_request_read_send(
+                    self.target_system, self.target_component, name.encode("ascii"), -1
+                )
+                deadline = time.monotonic() + timeout_s
+                while time.monotonic() < deadline:
+                    msg = self.conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
+                    if msg is None:
+                        continue
+                    pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
+                    if pid.rstrip("\x00") == name:
+                        value = decode_param_value(msg.param_value, msg.param_type)
+                        break
+                if value is not None:
+                    break
+            out[name] = value
+            event(log, "param_readback", name=name, value=value)
+        return out
+
+    def upload_mission(self, items: list[MissionItem], timeout_s: float = 10.0) -> None:
+        """Upload ``items`` with the MAVLink mission protocol; raise unless ACCEPTED."""
+        assert self.conn is not None, "connect() first"
+        mav = self.conn.mav
+        mav.mission_count_send(self.target_system, self.target_component, len(items), 0)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            msg = self.conn.recv_match(
+                type=["MISSION_REQUEST_INT", "MISSION_REQUEST", "MISSION_ACK"], blocking=True, timeout=1.0
+            )
+            if msg is None:
+                continue
+            if msg.get_type() == "MISSION_ACK":
+                if msg.type != 0:  # MAV_MISSION_ACCEPTED
+                    raise MavlinkError(f"mission upload rejected, MAV_MISSION_RESULT={msg.type}")
+                event(log, "mission_uploaded", items=len(items))
+                return
+            it = items[msg.seq]
+            mav.mission_item_int_send(
+                self.target_system,
+                self.target_component,
+                it.seq,
+                MAV_FRAME_GLOBAL_INT,
+                it.command,
+                0,
+                1,
+                it.param1,
+                it.param2,
+                it.param3,
+                it.param4 if math.isfinite(it.param4) else float("nan"),
+                round(it.lat_deg * 1e7),
+                round(it.lon_deg * 1e7),
+                float(it.alt_amsl_m),
+                0,
+            )
+        raise MavlinkError("mission upload timed out")
+
+    def close(self) -> None:
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None

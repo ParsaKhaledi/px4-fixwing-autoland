@@ -1,0 +1,23 @@
+stateDiagram-v2
+  direction TB
+  [*] --> IDLE
+  IDLE --> PREFLIGHT_CHECKS: PX4 link up
+  PREFLIGHT_CHECKS --> ARM: params read back, pattern uploaded,<br/>EKF GPS fix (eph/epv ok), home set
+  PREFLIGHT_CHECKS --> ABORTED: timeout / ground setup failed
+  ARM --> TAKEOFF: armed (bounded retries)
+  ARM --> ABORTED: arm retries exhausted
+  TAKEOFF --> LOITER_WAIT_RL: on loiter circle<br/>(radius & alt in tolerance)
+  TAKEOFF --> ABORTED: timeout on ground
+  TAKEOFF --> FAILSAFE_RTL: timeout airborne
+  LOITER_WAIT_RL --> RL_GUIDED_APPROACH: TAKEOVER + warm-up cmds<br/>+ PX4 in OFFBOARD
+  LOITER_WAIT_RL --> FAILSAFE_RTL: takeover_timeout_s
+  RL_GUIDED_APPROACH --> LANDING: inside handover gate<br/>-> DO_LAND_START
+  RL_GUIDED_APPROACH --> FAILSAFE_LOITER: RL lost / stale / ABORT / RELEASE<br/>PX4 left offboard / geofence
+  FAILSAFE_LOITER --> RL_GUIDED_APPROACH: RL re-takes over (new session)
+  FAILSAFE_LOITER --> FAILSAFE_RTL: rl_lost_loiter_s / attempts exhausted
+  FAILSAFE_LOITER --> FAILSAFE_HOLD: final_action = hold
+  LANDING --> LANDED: landed detected
+  LANDING --> FAILSAFE_RTL: landing timeout
+  FAILSAFE_RTL --> LANDED: mission landing pattern (RTL_TYPE 1)
+  LANDED --> DISARMED: disarmed (auto or nudged)
+  DISARMED --> [*]

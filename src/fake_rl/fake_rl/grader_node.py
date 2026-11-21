@@ -1,0 +1,141 @@
+"""ROS 2 grader for SITL runs: records topics, grades, writes grade.json, exits.
+
+Exit code 0 = pass, 1 = fail, 3 = timeout without a terminal state.
+Env: ``E2E_MODE`` (integration|nominal|failure), ``E2E_TIMEOUT_S``,
+``E2E_*`` tolerances (see grading.Tolerances), ``MISSION_CONFIG``,
+``ARTIFACTS_DIR``, ``RUN_ID``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import rclpy  # type: ignore[import-not-found]
+import yaml
+from rclpy.node import Node  # type: ignore[import-not-found]
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
+
+from rl_landing_interfaces.msg import RlObservation, RlStatus  # type: ignore[import-not-found]
+
+from .grading import ObsSample, StatusSample, Tolerances, grade
+
+QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.VOLATILE,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=50,
+)
+NAMES = [
+    "IDLE",
+    "PREFLIGHT_CHECKS",
+    "ARM",
+    "TAKEOFF",
+    "LOITER_WAIT_RL",
+    "RL_GUIDED_APPROACH",
+    "LANDING",
+    "LANDED",
+    "DISARMED",
+    "FAILSAFE_LOITER",
+    "FAILSAFE_RTL",
+    "FAILSAFE_HOLD",
+    "ABORTED",
+]
+DONE = {
+    "integration": {"LOITER_WAIT_RL_READY", "ABORTED", "FAILSAFE_RTL", "FAILSAFE_HOLD"},
+    "nominal": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
+    "failure": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
+}
+
+
+class Grader(Node):  # type: ignore[misc]
+    def __init__(self, mode: str) -> None:
+        super().__init__("e2e_grader")
+        self.mode = mode
+        self.statuses: list[StatusSample] = []
+        self.obs: list[ObsSample] = []
+        self.state = ""
+        self.create_subscription(RlStatus, "/rl_landing/status", self._st, QOS)
+        self.create_subscription(RlObservation, "/rl_landing/observation", self._ob, QOS)
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _st(self, m: Any) -> None:
+        self.state = NAMES[m.state] if m.state < len(NAMES) else str(m.state)
+        self.statuses.append(StatusSample(self._now(), self.state, bool(m.ready_for_rl), str(m.detail)))
+
+    def _ob(self, m: Any) -> None:
+        stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        p = m.position_ned_m
+        self.obs.append(
+            ObsSample(
+                self._now(),
+                stamp,
+                int(m.px4_timestamp_us),
+                NAMES[m.mission_state] if m.mission_state < len(NAMES) else "?",
+                float(p[0]),
+                float(p[1]),
+                float(m.height_above_touchdown_m),
+                float(m.runway_along_m),
+                float(m.runway_cross_m),
+            )
+        )
+
+    def done(self) -> bool:
+        key = self.state
+        if self.mode == "integration" and self.statuses and self.statuses[-1].ready_for_rl:
+            key = "LOITER_WAIT_RL_READY"
+        return key in DONE[self.mode]
+
+
+def main() -> int:
+    mode = os.environ.get("E2E_MODE", "nominal")
+    timeout = float(os.environ.get("E2E_TIMEOUT_S", "900"))
+    cfg = yaml.safe_load(Path(os.environ.get("MISSION_CONFIG", "/config/mission.yaml")).read_text())
+    run_dir = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / os.environ.get("RUN_ID", "manual")
+    rclpy.init()
+    node = Grader(mode)
+    t0 = time.monotonic()
+    settle_until: float | None = None
+    timed_out = False
+    while rclpy.ok():
+        rclpy.spin_once(node, timeout_sec=0.2)
+        if node.done() and settle_until is None:
+            settle_until = time.monotonic() + (20.0 if mode == "integration" else 3.0)  # collect loiter samples
+        if settle_until is not None and time.monotonic() > settle_until:
+            break
+        if time.monotonic() - t0 > timeout:
+            timed_out = True
+            break
+    gs_file = run_dir / "ground_setup.json"
+    gs_ok = json.loads(gs_file.read_text()).get("ok") if gs_file.exists() else None
+    alt_cfg = float(os.environ.get("MISSION_CFG__LOITER__ALT_AGL_M", cfg["loiter"]["alt_agl_m"]))
+    rad_cfg = float(os.environ.get("MISSION_CFG__LOITER__RADIUS_M", cfg["loiter"]["radius_m"]))
+    res = grade(mode, node.statuses, node.obs, rad_cfg, alt_cfg, gs_ok, Tolerances.from_env())
+    if timed_out and mode != "failure":
+        res.passed = False
+        res.notes.append(f"timeout after {timeout:.0f} s in state {node.state}")
+    out = asdict(res) | {
+        "timed_out": timed_out,
+        "final_state": node.state,
+        "obs_count": len(node.obs),
+        "status_count": len(node.statuses),
+    }
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / f"grade_{mode}.json").write_text(json.dumps(out, indent=2, default=str))
+    print(json.dumps(out, default=str))
+    node.destroy_node()
+    rclpy.shutdown()
+    if timed_out and not res.passed:
+        return 3
+    return 0 if res.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

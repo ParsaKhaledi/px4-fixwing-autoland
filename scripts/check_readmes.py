@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Fail if any project folder lacks a README.md (Parsa's docs rule)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIP = {".git", "artifacts", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "resource"}
+
+
+def missing_readmes(root: Path = ROOT) -> list[Path]:
+    out = []
+    for d in [root, *sorted(p for p in root.rglob("*") if p.is_dir())]:
+        rel = d.relative_to(root)
+        if any(part in SKIP or part.endswith(".egg-info") for part in rel.parts):
+            continue
+        if not (d / "README.md").is_file():
+            out.append(rel)
+    return out
+
+
+if __name__ == "__main__":
+    missing = missing_readmes()
+    for m in missing:
+        print(f"missing README.md in {m}/")
+    sys.exit(1 if missing else 0)

@@ -1,0 +1,97 @@
+"""Health beacon (docker healthcheck) and SITL grading logic."""
+
+import math
+
+import pytest
+
+from fake_rl.grading import GradeResult, ObsSample, StatusSample, Tolerances, fit_circle, grade
+from mission_service.health import HealthBeacon, is_healthy
+
+pytestmark = pytest.mark.unit
+
+
+def test_health_beacon(tmp_path):
+    p = tmp_path / "h.json"
+    assert not is_healthy(p)
+    b = HealthBeacon(p, period_s=0.0)
+    b.beat(False, "IDLE")
+    assert not is_healthy(p)
+    b.beat(True, "LOITER_WAIT_RL")
+    assert is_healthy(p)
+    import json
+
+    t = json.loads(p.read_text())["t"]
+    assert not is_healthy(p, max_age_s=5, now=t + 10)
+
+
+def test_fit_circle():
+    pts = [(500 + 120 * math.cos(a / 10), 7 + 120 * math.sin(a / 10)) for a in range(63)]
+    cx, cy, r = fit_circle(pts)
+    assert (cx, cy, r) == pytest.approx((500, 7, 120), abs=1e-6)
+    assert math.isnan(fit_circle([(0, 0)])[2])
+
+
+def circle_obs(state, t0, n=200, r=120.0, h=80.0, delay=0.01):
+    return [
+        ObsSample(
+            t0 + i * 0.05 + delay,
+            t0 + i * 0.05,
+            1000 + i,
+            state,
+            500 + r * math.cos(i / 20),
+            -100 + r * math.sin(i / 20),
+            h,
+            600.0,
+            0.0,
+        )
+        for i in range(n)
+    ]
+
+
+def statuses(*names, ready_at="LOITER_WAIT_RL"):
+    return [StatusSample(float(i), s, s == ready_at) for i, s in enumerate(names)]
+
+
+def test_grade_integration_pass_and_fail():
+    st = statuses("IDLE", "PREFLIGHT_CHECKS", "ARM", "TAKEOFF", "LOITER_WAIT_RL")
+    res = grade("integration", st, circle_obs("LOITER_WAIT_RL", 4.0), 120.0, 80.0, True, Tolerances())
+    assert res.passed, res.checks
+    bad = grade("integration", st, circle_obs("LOITER_WAIT_RL", 4.0, r=200.0), 120.0, 80.0, True, Tolerances())
+    assert not bad.passed and not bad.checks["loiter_radius"]
+    no_setup = grade("integration", st, circle_obs("LOITER_WAIT_RL", 4.0), 120.0, 80.0, False, Tolerances())
+    assert not no_setup.checks["ground_setup_ok"]
+
+
+def test_grade_nominal_touchdown_tolerances():
+    st = statuses("IDLE", "TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "LANDING", "LANDED", "DISARMED")
+    obs = circle_obs("LOITER_WAIT_RL", 2.0)
+    obs.append(ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -35.0, 2.0))
+    assert grade("nominal", st, obs, 120.0, 80.0, True, Tolerances()).passed
+    obs[-1] = ObsSample(30.0, 29.99, 9999, "LANDED", 0, 0, 0, -35.0, 25.0)
+    res = grade("nominal", st, obs, 120.0, 80.0, True, Tolerances())
+    assert not res.passed and not res.checks["touchdown_cross"]
+    tight = Tolerances.from_env({"E2E_TOUCHDOWN_ALONG_M": "20", "E2E_TOUCHDOWN_CROSS_M": "30"})
+    assert tight.touchdown_along_m == 20 and tight.touchdown_cross_m == 30
+
+
+def test_grade_failure_mode_only_checks_fallback():
+    st = statuses("TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "FAILSAFE_LOITER", "FAILSAFE_RTL", "LANDED")
+    res = grade("failure", st, circle_obs("FAILSAFE_RTL", 0.0, n=10, r=5000.0), 120.0, 80.0, None, Tolerances())
+    assert res.passed, res.checks
+    assert "loiter_radius" not in res.checks and "touchdown_along" not in res.checks
+    aborted = grade(
+        "failure", statuses("TAKEOFF", "ABORTED"), circle_obs("ABORTED", 0, n=5), 120, 80, None, Tolerances()
+    )
+    assert not aborted.passed
+
+
+def test_grade_timestamp_checks():
+    st = statuses("TAKEOFF", "LOITER_WAIT_RL")
+    late = circle_obs("LOITER_WAIT_RL", 0.0, delay=2.0)
+    assert not grade("integration", st, late, 120, 80, True, Tolerances()).checks["obs_delay_bounded"]
+    early = circle_obs("LOITER_WAIT_RL", 0.0, delay=-0.5)
+    assert not grade("integration", st, early, 120, 80, True, Tolerances()).checks["obs_delay_non_negative"]
+    back = circle_obs("LOITER_WAIT_RL", 0.0)
+    back[50].px4_us = 1
+    assert not grade("integration", st, back, 120, 80, True, Tolerances()).checks["px4_time_monotonic"]
+    assert isinstance(grade("weird", st, back, 120, 80, True, Tolerances()), GradeResult)

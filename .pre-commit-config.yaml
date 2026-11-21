@@ -1,0 +1,41 @@
+# Run all linters locally before committing: `pre-commit install` once.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+        args: [--check]
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.14.1
+    hooks:
+      - id: mypy
+        additional_dependencies: [types-PyYAML]
+        args: [--config-file=pyproject.toml]
+        files: ^(src|tests|scripts)/.*\.py$
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.12.0
+    hooks:
+      - id: hadolint
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.35.1
+    hooks:
+      - id: yamllint
+        args: [-c, .yamllint.yaml]
+  - repo: local
+    hooks:
+      - id: readme-per-folder
+        name: every folder has a README.md
+        entry: python3 scripts/check_readmes.py
+        language: system
+        pass_filenames: false
+      - id: coverage-table
+        name: docs/coverage.md rows all have tests
+        entry: python3 scripts/check_coverage_table.py
+        language: system
+        pass_filenames: false

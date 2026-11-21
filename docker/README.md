@@ -1,0 +1,20 @@
+# docker/
+
+Images and the compose file. Start the stack from the repo root (`compose.yaml`
+there includes `docker/compose.yaml`).
+
+| Folder | Image | Used by |
+|---|---|---|
+| `px4_sitl/` | `fwrl/px4_sitl` | `px4_sitl`, `gz_gui`, `gz_gui_gpu` |
+| `micro_xrce_agent/` | `fwrl/micro_xrce_agent` | `micro_xrce_agent` |
+| `ros_apps/` | `fwrl/ros_apps` | `mission_service`, `fake_rl`, `e2e_grader` |
+| `qgc/` | `fwrl/qgc` | `qgc` (gui/gpu profiles only) |
+
+Rules every Dockerfile follows (checked by `tests/unit/test_repo_hygiene.py` and hadolint):
+- multi-stage build
+- a non-root runtime user
+- pinned base images and upstream tags (no `latest`)
+- a healthcheck, either in compose or in the image
+
+Profiles: `cpu` (headless, CI), `gui` (local X11, software GL), `gpu` (NVIDIA,
+untested), `test` (fake RL + grader). See [../docs/architecture.md](../docs/architecture.md).

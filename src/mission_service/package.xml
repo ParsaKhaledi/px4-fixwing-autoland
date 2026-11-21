@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Mission service: takeoff, loiter, RL handshake, landing handover. -->
+<package format="3">
+  <name>mission_service</name>
+  <version>0.1.0</version>
+  <description>PX4 fixed-wing mission service that waits for an external RL landing guidance service.</description>
+  <maintainer email="parsa@example.com">ParsaKhaledi</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>px4_msgs</exec_depend>
+  <exec_depend>rl_landing_interfaces</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
