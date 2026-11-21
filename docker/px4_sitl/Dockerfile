@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # PX4 SITL (v1.17.0) + Gazebo Harmonic, headless by default.
-# Stage 1 builds PX4 from the pinned tag; stage 2 is a slimmer runtime that only
-# carries the build output, the Gazebo models and the Gazebo Harmonic runtime.
-# Pinned versions: Ubuntu 24.04 (noble), PX4 v1.17.0, Gazebo Harmonic. For fully
-# reproducible builds replace the base tag with its digest (ubuntu:24.04@sha256:...).
+# Stage 1 compiles the SITL binary. Stage 2 keeps only that binary, the Gazebo
+# models and the Harmonic runtime libraries the GPS-only plane actually loads.
+# No OpenCV, no camera/GStreamer stack, no gz-harmonic metapackage: that
+# metapackage is every Gazebo -dev package plus Python bindings.
+# Pinned versions: Ubuntu 24.04 (noble), PX4 v1.17.0, Gazebo Harmonic
+# (gz-sim 8). For fully reproducible builds replace the base tag with its
+# digest (ubuntu:24.04@sha256:...).
 
 ARG UBUNTU_TAG=24.04
 FROM ubuntu:${UBUNTU_TAG} AS build
@@ -13,7 +16,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates git sudo lsb-release wget curl gnupg tzdata \
+        ca-certificates git lsb-release curl gnupg tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Shallow clone of the pinned PX4 tag. Only the submodules SITL actually
@@ -28,18 +31,40 @@ RUN git clone --depth 1 --branch "${PX4_TAG}" https://github.com/PX4/PX4-Autopil
         src/lib/events/libevents \
         src/drivers/gps/devices
 
-# PX4's own setup script installs the toolchain and Gazebo Harmonic (no NuttX/HW tools).
+# Compiler plus the Gazebo libraries the bridge includes (gz/transport, gz/msgs,
+# gz/math). libgz-sim8-dev would also work, but it pulls the GUI, rendering and
+# every sensor -dev package. ubuntu.sh --no-nuttx is not used: it installs
+# libopencv-dev, GStreamer and the gz-harmonic metapackage.
 # hadolint ignore=DL3008
-RUN bash /px4/Tools/setup/ubuntu.sh --no-nuttx \
+RUN curl -fsSL https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+        > /etc/apt/sources.list.d/gazebo-stable.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        build-essential ccache cmake ninja-build \
+        python3 python3-dev python3-pip python3-setuptools python3-wheel pkg-config \
+        libssl-dev libxml2-dev libxml2-utils libeigen3-dev protobuf-compiler cppzmq-dev \
+        libgz-transport13-dev libgz-msgs10-dev libgz-math7-dev libgz-math7-eigen3-dev \
     && rm -rf /var/lib/apt/lists/*
 
+# Codegen imports these. matplotlib, pandas and sympy are on PX4's list and
+# are not imported while compiling SITL, so they stay out.
+# hadolint ignore=DL3013
+RUN grep -Ev '^(matplotlib|pandas|sympy)([=<>!]|$)' \
+        /px4/Tools/setup/requirements.txt > /tmp/requirements.txt \
+    && python3 -m pip install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
 WORKDIR /px4
-# Build the SITL binary and the Gazebo bridge. px4_gz_plugins is an ALL
-# target when Gazebo is found (optical flow, camera); build it explicitly
-# so a cmake change cannot drop it. Do not build gz_<model> targets: those
-# launch the simulator and would hang the image build.
-RUN make px4_sitl_default -j"$(nproc)" \
-    && cmake --build build/px4_sitl_default --target px4_gz_plugins -j"$(nproc)" \
+# The optical-flow plugin's CMake does find_package(OpenCV REQUIRED) and the
+# camera plugin needs GStreamer. Neither is used. A dummy target remains
+# because the gz_<model> helper targets DEPENDS on the name px4_gz_plugins.
+# Do not build those gz_<model> targets: they launch the simulator.
+RUN printf '%s\n' \
+        'project(px4_gz_plugins)' \
+        '# GPS-only image: do not compile the camera plugins.' \
+        'add_custom_target(px4_gz_plugins)' \
+        > src/modules/simulation/gz_plugins/CMakeLists.txt \
+    && make px4_sitl_default -j"$(nproc)" \
     && rm -rf /px4/build/px4_sitl_default/external
 
 # --------------------------------------------------------------------------- runtime
@@ -47,25 +72,27 @@ FROM ubuntu:${UBUNTU_TAG} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Gazebo Harmonic runtime from the OSRF apt repo + tools used by the scripts.
-# Mesa provides software OpenGL (llvmpipe) so the gui profile works without a GPU.
+# Gazebo Harmonic runtime, not the gz-harmonic metapackage. gz-sim8-cli is the
+# server, gz-tools2 is the `gz` command, and libgz-sim8-plugins is physics,
+# lift-drag and the stock sensors. Dart is the engine gz-sim actually loads.
+# Ogre is the GUI / sensor render engine (software GL via Mesa). No OpenCV
+# and no GStreamer: the camera plugins are not installed.
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg lsb-release \
     && curl -fsSL https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
         > /etc/apt/sources.list.d/gazebo-stable.list \
     && apt-get update && apt-get install -y --no-install-recommends \
-        gz-harmonic bc procps iproute2 python3 libgl1-mesa-dri mesa-utils \
-        libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-        gstreamer1.0-plugins-bad libgstrtspserver-1.0-0 \
+        gz-tools2 gz-sim8-cli libgz-sim8-plugins libgz-physics7-dartsim \
+        libgz-rendering8-ogre2 libgz-rendering8-ogre1 libgl1-mesa-dri \
+        bc procps iproute2 python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # Same absolute paths as in the build stage: gz_env.sh hard-codes /px4/...
 # server.config is referenced by that script and loads the world plugins.
 COPY --from=build /px4/build/px4_sitl_default /px4/build/px4_sitl_default
 COPY --from=build /px4/Tools/simulation/gz /px4/Tools/simulation/gz
-COPY --from=build /px4/src/modules/simulation/gz_bridge/server.config \
-     /px4/src/modules/simulation/gz_bridge/server.config
+COPY docker/px4_sitl/server.config /px4/src/modules/simulation/gz_bridge/server.config
 COPY docker/px4_sitl/entrypoint.sh /usr/local/bin/px4_entrypoint.sh
 COPY docker/px4_sitl/healthcheck.sh /usr/local/bin/px4_healthcheck.sh
 COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
@@ -73,7 +100,15 @@ COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
 # Non-root user (uid/gid 1000 by default, overridable at build time).
 ARG APP_UID=1000
 ARG APP_GID=1000
-RUN (getent group "${APP_GID}" || groupadd -g "${APP_GID}" px4) \
+# Runtime packages ship versioned sonames (libgz-physics7-dartsim-plugin.so.7).
+# gz-sim requests the unversioned names. The gz-harmonic metapackage used to
+# pull the -dev packages that added those symlinks; create only the symlinks.
+RUN phys="$(echo /usr/lib/*/gz-physics-7/engine-plugins)" \
+    && rend="$(echo /usr/lib/*/gz-rendering-8/engine-plugins)" \
+    && ln -sf libgz-physics7-dartsim-plugin.so.7 "${phys}/libgz-physics-dartsim-plugin.so" \
+    && ln -sf libgz-rendering8-ogre2.so.8 "${rend}/libgz-rendering-ogre2.so" \
+    && ln -sf libgz-rendering8-ogre.so.8 "${rend}/libgz-rendering-ogre.so" \
+    && (getent group "${APP_GID}" || groupadd -g "${APP_GID}" px4) \
     && (id -u "${APP_UID}" >/dev/null 2>&1 || useradd -l -m -u "${APP_UID}" -g "${APP_GID}" -s /bin/bash px4) \
     && chown -R "${APP_UID}:${APP_GID}" /px4/build/px4_sitl_default \
     && chmod +x /usr/local/bin/px4_entrypoint.sh /usr/local/bin/px4_healthcheck.sh /usr/local/bin/gz_gui.sh \

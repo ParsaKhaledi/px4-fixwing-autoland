@@ -2,11 +2,12 @@
 
 **Build stage** (`ubuntu:24.04`):
 - clones PX4 `v1.17.0` and the SITL submodules (Gazebo models, uXRCE-DDS client, mavlink, events, GPS drivers)
-- runs `Tools/setup/ubuntu.sh --no-nuttx`
-- builds `make px4_sitl_default` and the `px4_gz_plugins` target (no `gz_<model>` run target)
+- installs a compiler and the Gazebo libraries the bridge includes (`libgz-transport13-dev`, `libgz-msgs10-dev`, `libgz-math7-dev`), not `Tools/setup/ubuntu.sh` and not the `gz-harmonic` metapackage
+- builds `make px4_sitl_default` only. The `px4_gz_plugins` target is an empty stub, so optical flow (OpenCV) and the GStreamer camera plugin are not compiled. The `gz_<model>` targets are not built: those launch the simulator
 
 **Runtime stage**:
-- Gazebo Harmonic (OSRF apt repo) and Mesa for software GL
+- Gazebo Harmonic runtime libraries (`gz-sim8-cli`, `gz-tools2`, `libgz-sim8-plugins`, DART, Ogre 1 and 2) and Mesa for software GL. No OpenCV and no GStreamer. Unversioned symlinks point at the versioned physics and render plugins, which is what `gz sim` asks to load
+- `server.config` is the stock world plugins minus `OpticalFlowSystem` and `GstCameraSystem`
 - the SITL build directory and the Gazebo models and worlds, at the same paths
   (`gz_env.sh` hard-codes `/px4/...`)
 

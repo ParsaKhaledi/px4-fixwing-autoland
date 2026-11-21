@@ -128,7 +128,7 @@ See [docs/testing.md](docs/testing.md) and [docs/coverage.md](docs/coverage.md).
 |---|---|
 | Unit + contract tests (offline) | **run: 147 unit + 13 contract pass**, 98 % line coverage of the pure-Python modules |
 | ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README/coverage checks | **run, passing** |
-| Docker image builds, compose up, SITL integration/e2e | **not run**: the build machine had no Docker. Run Phase 1 of [docs/roadmap.md](docs/roadmap.md) first |
+| Docker image builds | **built** on this machine. The PX4 image is Gazebo Harmonic runtime libraries only (no OpenCV, no `gz-harmonic` metapackage). Compose bring-up and SITL flight are not run yet |
 | FW lateral/longitudinal offboard in PX4 v1.17 | verified by reading the PX4 v1.17.0 source, **not yet flown in SITL** |
 | GitHub Actions workflow | written, never run on GitHub |
 | GUI profile | written and documented, not run |

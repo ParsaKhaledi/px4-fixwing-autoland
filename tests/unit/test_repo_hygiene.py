@@ -58,7 +58,18 @@ def test_dockerfiles_multistage_and_non_root(root):
 def test_pinned_versions(root):
     env = (root / ".env.example").read_text()
     assert "PX4_TAG=v1.17.0" in env and "PX4_MSGS_TAG=v1.17.0" in env and "ROS_TAG=jazzy-ros-base-noble" in env
-    assert "gz-harmonic" in (root / "docker/px4_sitl/Dockerfile").read_text()
+    px4 = (root / "docker/px4_sitl/Dockerfile").read_text()
+    # Harmonic via the sim packages. The gz-harmonic metapackage is every -dev package.
+    assert "gz-sim8-cli" in px4 and "libgz-transport13-dev" in px4
+    for dockerfile in root.glob("docker/**/Dockerfile"):
+        code = "\n".join(
+            line for line in dockerfile.read_text().splitlines() if not line.strip().startswith("#")
+        ).lower()
+        assert "gz-harmonic" not in code, dockerfile
+        assert "opencv" not in code, dockerfile
+        assert "cv_bridge" not in code and "cv-bridge" not in code, dockerfile
+        assert "image_transport" not in code and "vision_opencv" not in code, dockerfile
+        assert "ros-jazzy-desktop" not in code and "ros-jazzy-perception" not in code, dockerfile
 
 
 def test_env_example_covers_compose_variables(root):
