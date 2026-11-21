@@ -64,7 +64,7 @@ class GateState:
 
 
 def _finite(x: float) -> bool:
-    return isinstance(x, (int, float)) and math.isfinite(x)
+    return isinstance(x, int | float) and math.isfinite(x)
 
 
 def _clamp(value: float, lo: float, hi: float, name: str, clamped: list[str]) -> float:

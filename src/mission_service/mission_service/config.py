@@ -232,7 +232,7 @@ def _check(cond: bool, msg: str, errors: list[str]) -> None:
 
 
 def _num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def validate(cfg: MissionConfig) -> list[str]:

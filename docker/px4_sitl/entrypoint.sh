@@ -63,7 +63,9 @@ on_term() {
 trap on_term TERM INT
 
 log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} headless=${HEADLESS:-0}"
-# -d: daemon mode (no interactive shell, there is no TTY in the container).
+# PX4 SITL and px4-rc.gzsim look for rootfs/gz_env.sh in the working directory.
+# -d skips the interactive pxh shell; the process stays in the foreground.
+cd "${BUILD_DIR}/rootfs"
 "${BUILD_DIR}/bin/px4" -d &
 px4_pid=$!
 set +e

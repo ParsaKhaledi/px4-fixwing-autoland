@@ -35,6 +35,9 @@ from mission_service.model import (
 
 HOME = (47.397742, 8.545594, 488.0)  # PX4 SITL default home
 G = 9.81
+# rc_cessna in Gazebo SITL spawns facing East. A module constant, not a
+# dataclass field default, so the value is computed once at import.
+SPAWN_COURSE_RAD = math.radians(90)
 
 
 @dataclass
@@ -44,7 +47,7 @@ class MockPx4:
     n: float = 0.0
     e: float = 0.0
     h: float = 0.0  # height above home [m]
-    course: float = math.radians(90)  # spawn facing East like gz rc_cessna
+    course: float = SPAWN_COURSE_RAD
     speed: float = 0.0
     armed: bool = False
     landed: bool = True

@@ -16,9 +16,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates git sudo lsb-release wget curl gnupg tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-# Shallow clone of the pinned PX4 tag including submodules (gz models, DDS client).
-RUN git clone --depth 1 --branch "${PX4_TAG}" --recurse-submodules --shallow-submodules \
-        https://github.com/PX4/PX4-Autopilot.git /px4
+# Shallow clone of the pinned PX4 tag. Only the submodules SITL actually
+# configures are fetched: Gazebo models/worlds and the uXRCE-DDS client.
+# A full --recurse-submodules also pulls NuttX and a GitLab Voxl SDK that
+# this image never builds.
+RUN git clone --depth 1 --branch "${PX4_TAG}" https://github.com/PX4/PX4-Autopilot.git /px4 \
+    && git -C /px4 submodule update --init --depth 1 --recursive \
+        Tools/simulation/gz \
+        src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client \
+        src/modules/mavlink/mavlink \
+        src/lib/events/libevents \
+        src/drivers/gps/devices
 
 # PX4's own setup script installs the toolchain and Gazebo Harmonic (no NuttX/HW tools).
 # hadolint ignore=DL3008
@@ -26,8 +34,13 @@ RUN bash /px4/Tools/setup/ubuntu.sh --no-nuttx \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /px4
-# Build only (DONT_RUN): px4 binary, gz_bridge, gz plugins, gz_env.sh.
-RUN make px4_sitl_default -j"$(nproc)" && rm -rf /px4/build/px4_sitl_default/external
+# Build the SITL binary and the Gazebo bridge. px4_gz_plugins is an ALL
+# target when Gazebo is found (optical flow, camera); build it explicitly
+# so a cmake change cannot drop it. Do not build gz_<model> targets: those
+# launch the simulator and would hang the image build.
+RUN make px4_sitl_default -j"$(nproc)" \
+    && cmake --build build/px4_sitl_default --target px4_gz_plugins -j"$(nproc)" \
+    && rm -rf /px4/build/px4_sitl_default/external
 
 # --------------------------------------------------------------------------- runtime
 FROM ubuntu:${UBUNTU_TAG} AS runtime
@@ -43,11 +56,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
         > /etc/apt/sources.list.d/gazebo-stable.list \
     && apt-get update && apt-get install -y --no-install-recommends \
         gz-harmonic bc procps iproute2 python3 libgl1-mesa-dri mesa-utils \
+        libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-bad libgstrtspserver-1.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 # Same absolute paths as in the build stage: gz_env.sh hard-codes /px4/...
+# server.config is referenced by that script and loads the world plugins.
 COPY --from=build /px4/build/px4_sitl_default /px4/build/px4_sitl_default
 COPY --from=build /px4/Tools/simulation/gz /px4/Tools/simulation/gz
+COPY --from=build /px4/src/modules/simulation/gz_bridge/server.config \
+     /px4/src/modules/simulation/gz_bridge/server.config
 COPY docker/px4_sitl/entrypoint.sh /usr/local/bin/px4_entrypoint.sh
 COPY docker/px4_sitl/healthcheck.sh /usr/local/bin/px4_healthcheck.sh
 COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
