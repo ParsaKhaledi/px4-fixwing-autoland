@@ -77,15 +77,23 @@ and nothing else:
    values). Do not fly the command. `ready_for_rl` stays false, offboard is
    never started, and `fake_rl` is not started, so a normal run logs a count
    of zero.
-4. At waypoint 2, send `NAV_RETURN_TO_LAUNCH`. `RTL_TYPE` is 1, so PX4 lands
-   with the uploaded mission landing pattern at the target.
+4. At waypoint 2, send `NAV_RETURN_TO_LAUNCH`. The trigger is whichever comes
+   first: within `wp2_reach_m` (15 m), the aircraft has passed the point, or
+   PX4's mission index has moved past waypoint 2. `RTL_TYPE` is 1, so PX4
+   lands with the uploaded mission landing pattern at the target. Fixed-wing
+   ignores the mission item's acceptance radius, so those items leave param2
+   at 0. `NAV_ACC_RAD` is not overridden; the v1.17 source default is 10 m.
+   The accepted flight in `docs/validation_report.md` switched on the earlier
+   80 m trigger and was not re-flown after this change.
 
 The uploaded mission is the two waypoints followed by the normal landing
 pattern, so return mode still has a landing to fly. The profile does not
 continue the mission into `NAV_LAND` itself.
 
-Acceptance is 30 m: touchdown along-track, cross-track and the straight-line
-distance, and each waypoint's horizontal and altitude error.
+The grader's acceptance is 30 m: touchdown along-track, cross-track and the
+straight-line distance, and each waypoint's horizontal and altitude error.
+The flown stop is outside that check. Parsa accepts it, and the check was
+left in place.
 
 ## 3. GPS-only navigation (EKF2)
 

@@ -391,9 +391,9 @@ def _px4_land(cfg):
     return replace(cfg, px4_land=replace(cfg.px4_land, enabled=True))
 
 
-def _on_centreline(cfg, along_m, height_m, t):
+def _on_centreline(cfg, along_m, height_m, t, cross_m=0.0):
     lt = cfg.landing_target
-    n, e = geo.runway_point_to_ned(along_m, 0.0, lt.runway_heading_rad)
+    n, e = geo.runway_point_to_ned(along_m, cross_m, lt.runway_heading_rad)
     lat, lon = geo.local_ned_to_global(n, e, lt.lat_deg, lt.lon_deg)
     return ground_snap(
         t,
@@ -445,7 +445,30 @@ def test_px4_land_logs_rl_then_rtl_at_second_waypoint(cfg):
     assert not sm.takeover.active and not sm.rl_in_control and not sm.ready_for_rl
     assert not any(isinstance(a, ForwardSetpoint) for a in acts)
     assert SetOffboardStream(True) not in acts
-    acts = sm.step(_on_centreline(cfg, d2, 30.0, 40.0))
+    # 20 m short of waypoint 2 is outside the 15 m trigger, and not yet past it.
+    sm.step(_on_centreline(cfg, d2 + 20.0, 30.0, 30.0))
+    assert sm.state == S.APPROACH
+    acts = sm.step(_on_centreline(cfg, d2 + 10.0, 30.0, 40.0))
     assert sm.state == S.FAILSAFE_RTL and sm.detail == "WP2_REACHED"
     assert commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
     assert not sm._on_leg
+
+
+def test_px4_land_rtl_when_past_wp2_or_mission_advances(cfg):
+    cfg = _px4_land(cfg)
+    sm, snap = to_loiter(cfg)
+    sm.step(replace(snap, now_s=12.0))
+    d1 = cfg.px4_land.wp1_distance_m
+    d2 = cfg.px4_land.wp2_distance_m
+    sm.step(_on_centreline(cfg, d1, 40.0, 20.0))
+    # 40 m off the centreline and 5 m past the along-track: outside 15 m, but passed.
+    past = _on_centreline(cfg, d2 - 5.0, 30.0, 30.0, cross_m=40.0)
+    acts = sm.step(past)
+    assert sm.state == S.FAILSAFE_RTL and commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
+
+    sm, snap = to_loiter(cfg)
+    sm.step(replace(snap, now_s=12.0))
+    sm.step(_on_centreline(cfg, d1, 40.0, 20.0))
+    early = _on_centreline(cfg, d2 + 40.0, 32.0, 30.0)
+    acts = sm.step(replace(early, mission_seq=2))
+    assert sm.state == S.FAILSAFE_RTL and commands(acts, CMD_NAV_RETURN_TO_LAUNCH)

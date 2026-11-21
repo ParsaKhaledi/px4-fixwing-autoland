@@ -32,7 +32,8 @@ the mission service exits with code 2.
 | `px4_land.enabled` | false | baseline profile: no RL. The e2e sets `MISSION_CFG__PX4_LAND__ENABLED=true` |
 | `px4_land.loiter_hold_s` | 10 | seconds of captured loiter before the mission starts |
 | `px4_land.wp1_alt_agl_m` / `wp1_distance_m` | 40 / 700 | first centreline point, about 700 m before the landing point |
-| `px4_land.wp2_alt_agl_m` / `wp2_distance_m` | 30 / 320 | second centreline point, about 320 m before the landing point. RTL starts here |
+| `px4_land.wp2_alt_agl_m` / `wp2_distance_m` | 30 / 320 | second centreline point, about 320 m before the landing point |
+| `px4_land.wp2_reach_m` | 15 | RTL when this close to waypoint 2, or once the aircraft has passed it. Not overridden onto `NAV_ACC_RAD` |
 | `handover_gate.*` | 80 m along, 25 m cross, 12 m height, 20°, 12–20 m/s | gate box |
 | `rl_interface.observation_rate_hz` / `status_rate_hz` | 20 / 2 | |
 | `rl_interface.min_command_rate_hz` | 10 | documented minimum rate for the RL |

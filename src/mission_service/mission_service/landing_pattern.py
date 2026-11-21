@@ -41,11 +41,9 @@ class MissionItem:
     frame: int = MAV_FRAME_GLOBAL_INT
 
 
-# Horizontal acceptance PX4 uses to sequence to the next item. Wider on the
-# first point because the aircraft is still turning off the north loiter.
-# The grader's 30 m check is separate and is not this radius.
-WP1_ACCEPT_M = 80.0
-WP2_ACCEPT_M = 40.0
+# Fixed-wing Navigator ignores a mission item's acceptance radius (param2).
+# mission_block.cpp applies it only for rotary wing. The radius that matters
+# is NAV_ACC_RAD, widened by the NPFG switch distance when that topic is fresh.
 
 
 def build_px4_land_mission(
@@ -64,15 +62,16 @@ def build_px4_land_mission(
     once the second waypoint is reached. It does not fly the landing itself.
     """
 
-    def _wp(seq: int, dist_m: float, alt_agl_m: float, accept_m: float) -> MissionItem:
+    def _wp(seq: int, dist_m: float, alt_agl_m: float) -> MissionItem:
         n, e = geo.runway_point_to_ned(dist_m, 0.0, lt.runway_heading_rad)
         lat, lon = geo.local_ned_to_global(n, e, lt.lat_deg, lt.lon_deg)
-        return MissionItem(seq, MAV_CMD_NAV_WAYPOINT, lat, lon, touchdown_alt_amsl_m + alt_agl_m, param2=accept_m)
+        # param2 left at 0: fixed-wing does not read it.
+        return MissionItem(seq, MAV_CMD_NAV_WAYPOINT, lat, lon, touchdown_alt_amsl_m + alt_agl_m)
 
     pattern = build_landing_pattern(lt, touchdown_alt_amsl_m)
     items = [
-        _wp(0, wp1_dist_m, wp1_alt_m, WP1_ACCEPT_M),
-        _wp(1, wp2_dist_m, wp2_alt_m, WP2_ACCEPT_M),
+        _wp(0, wp1_dist_m, wp1_alt_m),
+        _wp(1, wp2_dist_m, wp2_alt_m),
     ]
     for item in pattern:
         items.append(
@@ -99,8 +98,8 @@ def build_landing_pattern(lt: LandingTargetCfg, touchdown_alt_amsl_m: float) -> 
     gate_alt = touchdown_alt_amsl_m + lt.gate_height_m
     return [
         MissionItem(0, MAV_CMD_DO_LAND_START, gate_lat, gate_lon, gate_alt, param4=0.0, frame=MAV_FRAME_MISSION),
-        # param2 = acceptance radius [m]; param4 (yaw) unused by fixed-wing.
-        MissionItem(1, MAV_CMD_NAV_WAYPOINT, gate_lat, gate_lon, gate_alt, param2=30.0),
+        # param2 (acceptance) is unused for fixed-wing. param4 (yaw) is unused too.
+        MissionItem(1, MAV_CMD_NAV_WAYPOINT, gate_lat, gate_lon, gate_alt),
         # NAV_LAND param1 = abort altitude (0 = default), param4 = yaw (NaN = unchanged).
         MissionItem(2, MAV_CMD_NAV_LAND, lt.lat_deg, lt.lon_deg, touchdown_alt_amsl_m),
     ]

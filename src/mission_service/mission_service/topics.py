@@ -30,6 +30,10 @@ HOME_POSITION = _fmu("out/home_position_v1")
 AIRSPEED_VALIDATED = _fmu("out/airspeed_validated_v1")
 WIND = _fmu("out/wind")
 VEHICLE_COMMAND_ACK = _fmu("out/vehicle_command_ack")
+# Not in the default uXRCE topic list of this PX4 build. Subscribed anyway so a
+# build that does publish them is logged. Neither message is versioned in px4_msgs v1.17.
+MISSION_RESULT = _fmu("out/mission_result")
+POSITION_CONTROLLER_STATUS = _fmu("out/position_controller_status")
 
 # ---- mission service -> PX4 ----
 VEHICLE_COMMAND = _fmu("in/vehicle_command")

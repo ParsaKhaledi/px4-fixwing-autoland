@@ -23,12 +23,17 @@ Done on this host, with the limits in [validation_report.md](validation_report.m
    `dropout` took over, then lost the link. `garbage` was still in `FAILSAFE_RTL`
    at the timeout (grader exit 0 because that state is a safe end; it did not land).
 6. `FW_LND_USETER` 0, `FW_LND_ABORT` 0 and `PX4_HOME_ALT` 0 are in place. The
-   touchdown limits stay at 30 m. The rollout is still longer than that.
+   grader's touchdown limit stays at 30 m. The rollout is still longer than
+   that. Parsa accepts the baseline stop of about 55 m. The landing was not
+   tuned.
 7. A Gazebo camera recording was not made (the view stays inside the terrain).
-   `docs/media/demo.mp4` is an animated plot of the real nominal ulog. The
-   kinematic GIF stays labelled illustrative. `RUN_SITL_E2E` was not enabled on
-   GitHub; the workflow only runs the SITL job when that variable is `true`.
-   `px4_land` enabled was not flown.
+   `docs/media/demo.mp4` is an animated plot of the `px4_land` ulog
+   `20261121T185816Z`. The kinematic GIF stays labelled illustrative.
+   `RUN_SITL_E2E` was not enabled on GitHub; the workflow only runs the SITL
+   job when that variable is `true`. `px4_land` flew and landed via RTL.
+   Waypoint errors were 1.41 m and 2.16 m. Touchdown was −54.6 m along and
+   −2.1 m cross. Parsa accepts that stop. The grader's 30 m check still
+   fails and was not changed.
 
 ## Phase 2: RL integration
 1. Train or plug in the RL service against `docs/rl_interface.md` (start from the minimal client).

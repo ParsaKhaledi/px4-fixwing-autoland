@@ -70,11 +70,11 @@ class LandingTargetCfg:
 
 @dataclass(frozen=True)
 class Px4LandCfg:
-    """Baseline landing: loiter, two centreline waypoints, then PX4 NAV_LAND.
+    """Baseline: loiter, two centreline waypoints, then RTL.
 
     Distances are metres before the touchdown, on the runway centreline.
-    ``wp2`` sits on ``glide_slope_deg``. ``wp1`` is further out so the aircraft
-    can align before the landing slope. See mission.yaml.
+    ``wp2_reach_m`` is how close we have to be before sending RTL. Passing the
+    point also sends RTL. See mission.yaml.
     """
 
     enabled: bool
@@ -83,6 +83,7 @@ class Px4LandCfg:
     wp1_distance_m: float
     wp2_alt_agl_m: float
     wp2_distance_m: float
+    wp2_reach_m: float
 
 
 @dataclass(frozen=True)
@@ -311,6 +312,7 @@ def validate(cfg: MissionConfig) -> list[str]:
     )
     _check(pl.wp1_alt_agl_m < lo.alt_agl_m, "px4_land.wp1_alt_agl_m must be below the loiter altitude", e)
     _check(pl.wp2_distance_m >= 100.0, "px4_land.wp2_distance_m must be >= 100 m", e)
+    _check(5.0 <= pl.wp2_reach_m <= 40.0, "px4_land.wp2_reach_m must be 5 to 40 m", e)
     _check(
         pl.wp1_distance_m >= pl.wp2_distance_m + 150.0,
         "px4_land.wp1_distance_m must be at least 150 m further out than wp2",

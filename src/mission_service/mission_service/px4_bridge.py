@@ -131,3 +131,11 @@ def apply_airspeed(snap: VehicleSnapshot, msg: Any) -> None:
 
 def apply_wind(snap: VehicleSnapshot, msg: Any) -> None:
     snap.wind_ne_mps = (float(msg.windspeed_north), float(msg.windspeed_east))
+
+
+def apply_mission_result(snap: VehicleSnapshot, msg: Any) -> None:
+    snap.mission_seq = int(msg.seq_current)
+
+
+def apply_position_controller_status(snap: VehicleSnapshot, msg: Any) -> None:
+    snap.npfg_acceptance_m = float(msg.acceptance_radius)

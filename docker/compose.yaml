@@ -122,6 +122,8 @@ services:
       LOG_LEVEL_STATE_MACHINE: ${LOG_LEVEL_STATE_MACHINE:-}
       LOG_LEVEL_RL_GATE: ${LOG_LEVEL_RL_GATE:-}
       MISSION_CFG__LANDING_TARGET__FINAL_MODE: ${MISSION_FINAL_MODE:-px4_mission_landing}
+      # The px4_land e2e sets this. The yaml default stays false.
+      MISSION_CFG__PX4_LAND__ENABLED: ${MISSION_CFG__PX4_LAND__ENABLED:-false}
     healthcheck:
       test: ["CMD", "python3", "/usr/local/bin/ros_healthcheck.py"]
       interval: 5s

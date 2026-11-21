@@ -108,6 +108,10 @@ class MissionStateMachine:
         self._rl_leg_n = 0
         self._rl_last: RlCommandIn | None = None
         self._state_log_s = NAN
+        self._acc_n = 0
+        self._acc_min = NAN
+        self._acc_max = NAN
+        self._acc_last = NAN
         self._session_factory = session_factory or (lambda: uuid.uuid4().hex[:12])
         self.transitions: list[tuple[float, str, str, str]] = []  # (t, from, to, reason)
         self._loiter_lat = NAN
@@ -138,6 +142,10 @@ class MissionStateMachine:
             self._rl_leg_n = 0
             self._rl_last = None
             self._state_log_s = NAN
+            self._acc_n = 0
+            self._acc_min = NAN
+            self._acc_max = NAN
+            self._acc_last = NAN
         self._cmd_attempts = 0
         self._cmd_last_s = NAN
 
@@ -539,6 +547,10 @@ class MissionStateMachine:
         """Count, rate and the last values seen on the waypoint leg. Often zero."""
         dt = 0.0 if math.isnan(self._leg_t0) else max(0.0, now - self._leg_t0)
         last = self._rl_last
+
+        def _m(v: float) -> float | None:
+            return None if not math.isfinite(v) else round(v, 2)
+
         event(
             rl_log,
             "px4_land_rl_summary",
@@ -549,6 +561,10 @@ class MissionStateMachine:
             last_course_rad=None if last is None else last.course_rad,
             last_altitude_m=None if last is None else last.altitude_m,
             last_eas_mps=None if last is None else last.equivalent_airspeed_mps,
+            npfg_acceptance_n=self._acc_n,
+            npfg_acceptance_min_m=_m(self._acc_min),
+            npfg_acceptance_max_m=_m(self._acc_max),
+            npfg_acceptance_last_m=_m(self._acc_last),
         )
 
     def _start_px4_mission(self, out: list[Action]) -> None:
@@ -693,9 +709,22 @@ class MissionStateMachine:
         pl = self.cfg.px4_land
         rc = self.runway_coords(snap)
         near1 = math.hypot(rc.along_m - pl.wp1_distance_m, rc.cross_m) < 150.0
-        near2 = math.hypot(rc.along_m - pl.wp2_distance_m, rc.cross_m) < 80.0
+        dist2 = math.hypot(rc.along_m - pl.wp2_distance_m, rc.cross_m)
+        # Passed the point along the centreline (PX4's passed_curr_wp on this leg).
+        passed2 = rc.along_m <= pl.wp2_distance_m
+        # Item 0 is waypoint 1, item 1 is waypoint 2. A higher seq means PX4 moved on.
+        seq_past2 = snap.mission_seq > 1
+        # Whichever comes first. The accepted flight switched at 80 m and was
+        # not re-flown after wp2_reach_m became 15.
+        near2 = dist2 < pl.wp2_reach_m or passed2 or seq_past2
         if near1:
             self._saw_wp1 = True
+        if self._on_leg and math.isfinite(snap.npfg_acceptance_m):
+            acc = snap.npfg_acceptance_m
+            self._acc_last = acc
+            self._acc_n += 1
+            self._acc_min = acc if not math.isfinite(self._acc_min) else min(self._acc_min, acc)
+            self._acc_max = acc if not math.isfinite(self._acc_max) else max(self._acc_max, acc)
         if self._saw_wp1 and not near2:
             if not self._on_leg:
                 self._on_leg = True
@@ -717,6 +746,11 @@ class MissionStateMachine:
                     height_m=round(rc.height_m, 1),
                     nav_state=snap.nav_state,
                     rl_cmds=self._rl_leg_n,
+                    dist_wp2_m=round(dist2, 1),
+                    mission_seq=snap.mission_seq,
+                    npfg_acceptance_m=None
+                    if not math.isfinite(snap.npfg_acceptance_m)
+                    else round(snap.npfg_acceptance_m, 2),
                 )
         if self._saw_wp1 and near2:
             self._log_rl_summary(now)

@@ -46,6 +46,8 @@ def test_px4_land_waypoints_then_nav_land(cfg):
     ]
     assert items[2].frame == MAV_FRAME_MISSION
     assert [i.seq for i in items] == [0, 1, 2, 3, 4]
+    # Fixed-wing ignores param2. Leaving it at 0 avoids implying a radius.
+    assert items[0].param2 == items[1].param2 == items[3].param2 == 0.0
 
     def along_alt(item):
         n, e = geo.global_to_local_ned(item.lat_deg, item.lon_deg, lt.lat_deg, lt.lon_deg)

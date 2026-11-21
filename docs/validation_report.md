@@ -7,8 +7,8 @@ out without a pass. Ulog numbers are computed separately from
 `vehicle_local_position` and are not a second grade.
 
 The animated demo is [docs/media/demo.mp4](media/demo.mp4) and
-[docs/media/demo.gif](media/demo.gif). Both are a plot of the ulog from
-`20261121T175145Z-nominal-nominal`, not a Gazebo or QGroundControl view.
+[docs/media/demo.gif](media/demo.gif). Both are a plot of the `px4_land` ulog
+from `20261121T185816Z-px4_land-px4_land`, not a Gazebo or QGroundControl view.
 
 ## Status
 
@@ -21,7 +21,84 @@ The animated demo is [docs/media/demo.mp4](media/demo.mp4) and
 | Failure `silent` | `20261121T180127Z-failure-silent` | exit 0 | `TAKEOFF > LOITER_WAIT_RL > FAILSAFE_RTL > LANDED > DISARMED` |
 | Failure `garbage` | `20261121T180724Z-failure-garbage` | exit 0, `timed_out` true | Entered `FAILSAFE_RTL` after `RL_TAKEOVER_TIMEOUT` and was still there at the 900 s timeout. No touchdown. PX4 logged "Returning to launch", "RTL Mission land: climb to 101 m", then repeated "Preflight Fail: Attitude failure" |
 | Failure `stale` | `20261121T183743Z-failure-stale` | exit 0 | Stale commands never took over (`RL_TAKEOVER_TIMEOUT`), then `FAILSAFE_RTL > LANDED > DISARMED`. Two earlier attempts (`182329Z`, `182413Z`) exited in preflight: the running image rejected the `px4_land` config section |
-| `px4_land` mode | `20261121T183113Z-px4_land-px4_land` | no grade | Did not fly. Compose lost the network (`network fwrl_simnet not found`) and the runner reported `e2e_grader_missing` |
+| `px4_land` baseline | `20261121T185816Z-px4_land-px4_land` | exit 1 | Landed and disarmed via RTL. WP1 1.41 m, WP2 2.16 m. Touchdown along −54.6 m, cross −2.1 m, total 54.6 m. Parsa accepts this touchdown. The 30 m grader check was not loosened. No offboard. RL command count on the leg was 0 |
+
+## `px4_land` metrics (grader)
+
+Run `20261121T185816Z-px4_land-px4_land`, file `grade_px4_land.json`. Exit code 1.
+`passed` is false. `timed_out` is false. Final state `DISARMED`. 4924
+observations, 498 status samples. This is the main demo flight.
+
+The profile took off, held the captured loiter for 9.5 s (the check allows
+2 s under the 10 s setting), flew the two centreline waypoints in
+`AUTO.MISSION`, then sent `NAV_RETURN_TO_LAUNCH`. `RTL_TYPE` was 1. PX4 logged
+"RTL Mission land: climb to 101 m", then "Mission finished, landed", then
+"Disarmed by landing". `ready_for_rl` stayed false and `nav_state` never
+entered Offboard (14). `fake_rl` was not started. On the leg the mission
+service logged `px4_land_rl_summary` with count 0, rate 0 Hz, duration 32.15 s.
+
+| Check | Value |
+|---|---|
+| sequence | `TAKEOFF > LOITER_WAIT_RL > APPROACH > FAILSAFE_RTL > LANDED > DISARMED` |
+| `loiter_hold_s` | 9.50 (minimum 8) |
+| `wp1_pos_err_m` / `wp1_alt_err_m` | 1.41 / −0.23 (limit 30) |
+| `wp2_pos_err_m` / `wp2_alt_err_m` | 2.16 / 0.82 (limit 30) |
+| `touchdown_along_m` | −54.57 (grader limit 30; Parsa accepts this stop) |
+| `touchdown_cross_m` | −2.12 (limit 30) |
+| `touchdown_total_m` | 54.61 (grader limit 30; Parsa accepts this stop) |
+| `obs_delay_max_s` | 0.107 (limit 0.5) |
+| `no_offboard` | true |
+
+Waypoint 1 is 40 m AGL, 700 m before the touchdown. Waypoint 2 is 30 m AGL,
+320 m before it. Parsa accepts the −54.6 m along / −2.1 m cross stop. The
+landing was not tuned, the 30 m grader check was not changed, and the flight
+was not rerun.
+
+RTL was sent by the mission service. At the last AUTO.MISSION sample
+(`vehicle_local_position`, runway frame, heading 90°) the aircraft was at
+along 399.1 m, cross +0.5 m, height 30.8 m, 79.1 m short of the 320 m point.
+The first AUTO.RTL sample, 12 ms later, was 78.9 m short. That is the
+service's 80 m threshold on the image that flew. The grader's 2.16 m waypoint 2
+error is a later sample on the RTL path (nav state 5, along 319.4 m, cross
+−2.1 m, height 30.8 m). During AUTO.MISSION the closest approach to waypoint 2
+was 79.1 m. Waypoint 1's closest approach, 1.44 m, was during AUTO.MISSION.
+
+The last `mission_result` before the switch is 23 s earlier (`seq_current` 1,
+setpoint `acceptance_radius` 40 m). The next sample, at the switch, is
+`seq_current` 2 and `acceptance_radius` 15 m. Fixed-wing `mission_block.cpp`
+ignores the item's param2 and uses
+`max(NAV_ACC_RAD, position_controller_status.acceptance_radius)`, and also
+accepts a waypoint once `passed_curr_wp` is set. Altitude acceptance on that
+build is `NAV_FW_ALT_RAD` 10 m and `NAV_FW_ALTL_RAD` 5 m. The ulog's initial
+`NAV_ACC_RAD` was 15.0. The v1.17 source default is 10 m. An explicit
+`NAV_ACC_RAD 15` line was added to the params files and removed again because
+that edit was never flown. The params files do not set `NAV_ACC_RAD`.
+
+`position_controller_status` is not in this PX4 build's uXRCE topic list and
+was not in the ulog, so the NPFG acceptance radius was not measured on the
+leg. What the ulog does contain, on `position_setpoint_triplet.current`, is
+`acceptance_radius` 15, 30, 40 and 80 m: the uploaded item param2 (80 m on
+waypoint 1, 40 m on waypoint 2, 30 m on the landing gate) or `NAV_ACC_RAD`
+when param2 is 0. `fixed_wing_lateral_guidance_status.track_error_bound` times
+`NPFG_SW_DST_MLT` 0.32 was 1.3 m to 67.9 m (median 37.3 m) over the whole log.
+That product is not the logged controller acceptance radius. The source now
+RTLs at 15 m, or when the aircraft has passed waypoint 2, or when the mission
+index moves past it. That change was not flown.
+
+Two earlier starts are not this grade. `20261121T183113Z` died in about 1 s
+because another compose removed `fwrl_simnet`. A start at 18:55 UTC
+(22:25 Asia/Tehran) armed and loitered on the RL path: compose was not
+forwarding `MISSION_CFG__PX4_LAND__ENABLED` into the container, so the
+uploaded mission was the 3-item landing pattern and a session was opened.
+That stack was stopped in the loiter, before the 10 s hold would have
+mattered, and the flag was added to `docker/compose.yaml`. The 18:58 UTC
+flight above uploaded 5 items and opened no session.
+
+Ulog `18_58_33.ulg` spans 260.2 s. From takeoff mode (sim 19.0 s, wall
+18:58:47 UTC) to the landed flag (sim 262.3 s, wall 19:02:50 UTC) is 243 s
+of sim time and 243 s of wall time, so the real-time factor on this run is
+about 1.0. The runner, including startup and `compose down`, was 18:58:16 to
+19:03:17 UTC (22:28 to 22:33 Asia/Tehran), 301 s.
 
 ## Nominal metrics (grader)
 
@@ -91,7 +168,7 @@ The stale attempts before the image rebuild (`182329Z`, `182413Z`) stopped in
 The section is accepted with `enabled: false`, and the image was rebuilt before
 `183743Z`.
 
-## Ulog metrics (not the grader)
+## Nominal ulog metrics (not the grader)
 
 From `artifacts/20261121T175145Z-nominal-nominal/ulog/2026-11-21/17_52_02.ulg`
 via `scripts/render_ulog_demo.py`. Local position: x north, y east, origin at
@@ -119,6 +196,10 @@ latched `altitude_reference` near 0 and commanded max sink. Those ulogs
 (`/tmp/flight.ulg` and the 17:32 log under `artifacts/20261121T173143Z-nominal-nominal`)
 are the failure evidence, not a pass.
 
+The pictures are the `px4_land` ulog `18_58_33.ulg`, which is also the demo.
+They are an animated-plot still, not a Gazebo view. The table above is the
+earlier nominal ulog and is not what the pictures show.
+
 ![Ground track](media/flight_track.png)
 
 ![Height](media/altitude.png)
@@ -145,13 +226,20 @@ are the failure evidence, not a pass.
   raises the delay to at least 30 s; the grader returns before that takeover.
 - The PX4 image has the Qt Quick modules `gz sim -g` needs, `gz-transport13-cli`,
   and the dartsim plugins. OpenCV is not installed.
-- `px4_land` in `mission.yaml` stays `enabled: false` on these RL runs. The ROS
-  image was rebuilt so that section loads. Enabling it is a different mission
-  and was not flown.
+- `px4_land` in `mission.yaml` stays `enabled: false`. The e2e sets
+  `MISSION_CFG__PX4_LAND__ENABLED=true`, and compose forwards that variable.
+  Without the forward, the container flew the RL loiter.
+- The baseline uploads the two waypoints in front of the normal landing
+  pattern, flies them, logs any RL command on that leg without forwarding it,
+  and sends RTL at waypoint 2. `RTL_TYPE` 1 uses the pattern to land at the
+  target.
 
 ## Commands
 
 ```bash
+# baseline: takeoff, 10 s loiter, two waypoints, RTL. One compose project only.
+GZ_VERBOSE=0 E2E_MAX_RETRIES=0 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
+
 # nominal with the 80 s loiter hold and 30 m touchdown limits (runner sets both)
 GZ_VERBOSE=0 E2E_MAX_RETRIES=0 E2E_TIMEOUT_S=900 python3 scripts/e2e_runner.py --mode nominal
 
@@ -163,7 +251,7 @@ python3 scripts/e2e_runner.py --mode failure --scenario stale --retries 0 --time
 python3 scripts/e2e_runner.py --mode integration --retries 0 --timeout 900
 
 python3 scripts/render_ulog_demo.py \
-  artifacts/20261121T175145Z-nominal-nominal/ulog/2026-11-21/17_52_02.ulg
+  artifacts/20261121T185816Z-px4_land-px4_land/ulog/2026-11-21/18_58_33.ulg
 python3 scripts/build_validation_report.py
 ```
 
@@ -175,8 +263,9 @@ flight.
 
 | Path | What it is |
 |---|---|
-| `artifacts/20261121T175145Z-nominal-nominal/grade_nominal.json` | grader exit 1, metrics above |
-| `artifacts/20261121T175145Z-nominal-nominal/ulog/2026-11-21/17_52_02.ulg` | source of the demo |
+| `artifacts/20261121T185816Z-px4_land-px4_land/grade_px4_land.json` | baseline grader exit 1, metrics above |
+| `artifacts/20261121T185816Z-px4_land-px4_land/ulog/2026-11-21/18_58_33.ulg` | source of the demo |
+| `artifacts/20261121T175145Z-nominal-nominal/grade_nominal.json` | nominal grader exit 1 |
 | `artifacts/20261121T174206Z-nominal-nominal/` | earlier nominal, `loiter_samples` fail |
 | `artifacts/20261121T184526Z-integration-silent/grade_integration.json` | integration pass, loiter only |
 | `artifacts/20261121T183149Z-failure-dropout/grade_failure.json` | dropout exit 0, landed |
@@ -187,11 +276,45 @@ flight.
 | `/tmp/e2e_nominal.log` | runner log of the 80 s nominal |
 | `/tmp/e2e_final.log` | dropout and stale runner log; the integration attempt it started was the one removed at 18:31 |
 
+## Resource use
+
+Host: 4 CPUs, Intel Xeon, 1 thread per core, `MemTotal` 16387328 kB (15.63 GiB).
+Docker stats were sampled on the `px4_land` run only, from container start
+until `compose down`. The sampler slept 2 s after each `docker stats` call, so
+the gap between samples is about 3 s. CPU is one core, as Docker reports it.
+`fake_rl` was not running. The GUI profile was not measured. The earlier
+nominal flight was not sampled.
+
+| Container | Samples | CPU average | CPU peak | RAM average | RAM peak |
+|---|---|---|---|---|---|
+| `px4_sitl` | 69 | 36.7% | 96.2% | 128.5 MiB | 132.9 MiB |
+| `mission_service` | 64 | 10.9% | 32.1% | 84.0 MiB | 84.1 MiB |
+| `e2e_grader` | 61 | 2.0% | 58.5% | 58.2 MiB | 59.2 MiB |
+| `micro_xrce_agent` | 74 | 1.9% | 4.0% | 12.0 MiB | 13.1 MiB |
+
+Image sizes after the `ros_apps` rebuild that contains this baseline
+(`docker image inspect` `Size`):
+
+| Image | Size |
+|---|---|
+| `fwrl/px4_sitl:0.1.0` | 2.53 GB, 595,405,976 bytes |
+| `fwrl/px4_sitl:gui-qml` | 2.63 GB, not used by the flights |
+| `fwrl/qgc:0.1.0` | 1.56 GB, 429,996,380 bytes |
+| `fwrl/ros_apps:0.1.0` | 1.53 GB, 334,750,249 bytes |
+| `fwrl/micro_xrce_agent:0.1.0` | 160 MB, 38,808,219 bytes |
+
+No image from before OpenCV was removed is still on this host, so there is no
+measured before/after size delta. The `ros_apps` rebuild for this baseline
+spent about 3 min 20 s in `colcon` (mostly `px4_msgs`) and the compose build
+exited 0.
+
 ## Not run, or not a pass
 
 - A nominal grade of pass. The 30 m along-track check failed and was not loosened.
+- A `px4_land` grader pass. Waypoints passed. Touchdown along −54.6 m and total 54.6 m are outside the 30 m check. Parsa accepts that stop. The check was not loosened and the landing was not rerun.
+- A flight of the 15 m waypoint reach now in the source. The accepted flight used the 80 m trigger.
 - Garbage did not touch down. The exit code 0 is the timeout-safe-end rule.
-- `px4_land` with that section enabled. The only start died on the docker network.
+- CPU and RAM of the earlier nominal flight. The resource table is the `px4_land` run.
 - Gazebo camera recording. The window opens and the view stays inside the terrain.
 - QGroundControl. The image has no `/opt/qgc/usr/bin`. A QGC container exited 1.
 - GitHub Actions. The workflow YAML parses, and the `sitl` job is gated on

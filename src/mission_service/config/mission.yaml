@@ -62,6 +62,9 @@ px4_land:
   # 30 m, about 320 m before the touchdown. Then RTL.
   wp2_alt_agl_m: 30.0
   wp2_distance_m: 320.0
+  # RTL once this close to waypoint 2, or once the aircraft has passed it.
+  # Same number as NAV_ACC_RAD. Fixed-wing ignores the mission item radius.
+  wp2_reach_m: 15.0
 
 handover_gate:
   # The RL is handed over to PX4 landing only when ALL of these hold.

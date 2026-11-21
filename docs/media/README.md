@@ -1,8 +1,7 @@
 # docs/media
 
-Flight-track demo rendered from the RL nominal ulog
-`artifacts/20261121T175145Z-nominal-nominal` (`scripts/render_ulog_demo.py`).
-The `px4_land` baseline has not been flown, so these files are not that scenario.
+Flight-track demo rendered from the `px4_land` ulog
+`artifacts/20261121T185816Z-px4_land-px4_land` (`scripts/render_ulog_demo.py`).
 
 | File | What it is |
 |---|---|

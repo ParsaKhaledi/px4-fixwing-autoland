@@ -21,7 +21,9 @@ from px4_msgs.msg import (  # type: ignore[import-not-found]
     FixedWingLateralSetpoint,
     FixedWingLongitudinalSetpoint,
     HomePosition,
+    MissionResult,
     OffboardControlMode,
+    PositionControllerStatus,
     VehicleAttitude,
     VehicleCommand,
     VehicleCommandAck,
@@ -142,6 +144,13 @@ class MissionNode(Node):  # type: ignore[misc]
         sub(HomePosition, topics.HOME_POSITION, lambda m: bridge.apply_home(self.snap, m), PX4_QOS)
         sub(AirspeedValidated, topics.AIRSPEED_VALIDATED, lambda m: bridge.apply_airspeed(self.snap, m), PX4_QOS)
         sub(Wind, topics.WIND, lambda m: bridge.apply_wind(self.snap, m), PX4_QOS)
+        sub(MissionResult, topics.MISSION_RESULT, lambda m: bridge.apply_mission_result(self.snap, m), PX4_QOS)
+        sub(
+            PositionControllerStatus,
+            topics.POSITION_CONTROLLER_STATUS,
+            lambda m: bridge.apply_position_controller_status(self.snap, m),
+            PX4_QOS,
+        )
         sub(VehicleCommandAck, topics.VEHICLE_COMMAND_ACK, self._on_ack, PX4_QOS)
         sub(RlCommand, topics.RL_COMMAND, self._on_rl_command, RL_QOS)
         sub(RlRequest, topics.RL_REQUEST, self._on_rl_request, RL_QOS)

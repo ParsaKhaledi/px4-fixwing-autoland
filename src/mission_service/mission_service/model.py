@@ -114,6 +114,10 @@ class VehicleSnapshot:
     # None = still running, True = ok, False = failed.
     ground_setup_ok: bool | None = None
     ground_setup_detail: str = ""
+    # -1 until mission_result arrives. Item 0 is waypoint 1, item 1 is waypoint 2.
+    mission_seq: int = -1
+    # position_controller_status.acceptance_radius (NPFG switch distance). NaN if unpublished.
+    npfg_acceptance_m: float = NAN
 
     @property
     def position_ok(self) -> bool:

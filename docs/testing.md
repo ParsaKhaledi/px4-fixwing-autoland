@@ -66,11 +66,14 @@ The tolerances can be overridden per job with the `E2E_*` variables.
 
 ## What was run on this host
 
-Unit and contract tests: 166 passed, 3 deselected, 98% line coverage
-(`scripts/ci_unit.sh`). The nominal SITL grade did not pass the 30 m
-along-track limit (stop −51.5 m). Integration `20261121T184526Z` passed on the
-loiter checks only. `silent`, `dropout`, and `stale` passed the safe-fallback
-grade and disarmed after RTL. `garbage` exited 0 while still in `FAILSAFE_RTL`
-at the timeout and did not touch down. `px4_land` was not flown. Run-by-run
-numbers are in [validation_report.md](validation_report.md). The README
-verification table matches that report.
+Unit and contract tests: 167 passed, 3 deselected. Coverage was last measured
+at 98% before the later `px4_land` tests and was not remeasured. The nominal
+SITL grade did not pass the 30 m along-track limit (stop −51.5 m). Integration
+`20261121T184526Z` passed on the loiter checks only. `silent`, `dropout`, and
+`stale` passed the safe-fallback grade and disarmed after RTL. `garbage`
+exited 0 while still in `FAILSAFE_RTL` at the timeout and did not touch down.
+`px4_land` `20261121T185816Z` landed via RTL. Waypoint errors were 1.41 m and
+2.16 m. Touchdown was −54.6 m along and −2.1 m cross. Parsa accepts that
+stop; the grader's 30 m check was not changed. Run-by-run numbers are in
+[validation_report.md](validation_report.md). The README verification table
+matches that report.

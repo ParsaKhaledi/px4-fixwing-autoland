@@ -2,155 +2,203 @@
 
 [![ci](https://github.com/ParsaKhaledi/px4_fw_rl_landing_sim/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 
-A dockerized PX4 v1.17 SITL simulation of a fixed-wing plane (Gazebo Harmonic
-`rc_cessna`) that navigates with **GPS only**. It contains:
+A dockerized PX4 v1.17 SITL of a fixed-wing Cessna (`gz_rc_cessna`, Gazebo
+Harmonic) that navigates with GPS only. The mission service takes the aircraft
+off, flies a short baseline, and can hand the approach to an external RL
+service. The RL itself is not in this repository. A fake RL covers the tests.
 
-- A **mission service** that takes off, loiters, and waits for an external **RL
-  service** to guide the plane to a runway-style landing at a given point.
-- The **RL interface**, defined and fully documented. The RL itself is *not* in this repo.
-- A **fake RL** for tests, including the failure cases.
+The main scenario is the `px4_land` baseline: no offboard, no handover. RL
+commands that arrive between the two waypoints are logged and not flown.
 
 ![flight plot](docs/media/demo.gif)
 
-*Animated plot of a real PX4 ulog (run `20261121T175145Z`), not a Gazebo view:
-loiter on the commanded circle, fake-RL approach, PX4 landing. The aircraft
-stops past the red target. Video: [docs/media/demo.mp4](docs/media/demo.mp4).*
+*Animated plot of the accepted `px4_land` ulog (`20261121T185816Z`), not a
+Gazebo view. Takeoff, 10 s loiter, two centreline waypoints, then RTL. The
+aircraft stops past the red target. Video:
+[docs/media/demo.mp4](docs/media/demo.mp4).*
 
-![demo](docs/assets/demo.gif)
+## Baseline flight
 
-*Illustrative animation of the offline closed-loop harness (kinematic mock, not
-Gazebo and not the flight above): takeoff → loiter → RL-guided approach → PX4 landing at the red ×.*
+1. Take off to the loiter (120 m radius, 80 m).
+2. Hold the captured loiter for 10 s.
+3. Fly waypoint 1: about 700 m before the landing point, 40 m altitude.
+4. Fly waypoint 2: about 320 m before it, 30 m altitude. On this leg the
+   mission service logs state and any RL command (count, rate, values) and
+   does not act on them.
+5. After waypoint 2, send RTL. `RTL_TYPE` 1 lands through the uploaded mission
+   pattern at the target. PX4 flies the landing and disarms.
+
+The accepted run is `20261121T185816Z`. It switched to RTL on an 80 m
+threshold, 79 m short of waypoint 2, while still tracking the centreline.
+The source now sends RTL at 15 m, or when the aircraft has passed waypoint 2,
+or when PX4's mission index moves past it. That later trigger was not flown.
+`NAV_ACC_RAD` is not set in the params files. The v1.17 source default is
+10 m. The accepted ulog already read 15.0, and an explicit override of 15 was
+removed because it was never flown.
+
+## Results
+
+Parsa accepts the baseline touchdown. The grader's 30 m check was not
+loosened, so `grade_px4_land.json` is still exit 1. Numbers are from that file.
+
+| | WP1 | WP2 | Touchdown |
+|---|---|---|---|
+| Position error | 1.41 m | 2.16 m | along −54.6 m, cross −2.1 m, total 54.6 m |
+| Altitude error | −0.23 m | 0.82 m | |
+| Verdict | inside 30 m | inside 30 m | accepted |
+
+The 2.16 m waypoint 2 figure is the closest sample in the log. It was taken
+after RTL had started. While the mission was still flying, the closest
+approach to waypoint 2 was 79 m, which is where the 80 m trigger fired.
+Waypoint 1's 1.41 m was during the mission.
+
+No RL commands arrived on the leg (`fake_rl` was not started): count 0,
+rate 0. The state sequence was
+`TAKEOFF > LOITER_WAIT_RL > APPROACH > FAILSAFE_RTL > LANDED > DISARMED`.
+Offboard was not used.
+
+The RL-guided nominal run (`20261121T175145Z`) did fly Offboard and then the
+PX4 landing. Its stop was −51.5 m along and 0.27 m cross. That grade fails
+the 30 m check and was not retuned. Failure cases `silent`, `dropout`, and
+`stale` disarmed after RTL. `garbage` was still in RTL at the timeout.
+Details are in [docs/validation_report.md](docs/validation_report.md).
+
+## Architecture
 
 ![architecture](docs/assets/architecture.png)
 
-## How a flight goes
-
-1. **Preflight.** PX4 boots with `includes/px4_params/gps_only_fw.params`. The
-   mission service then:
-   - reads every parameter back over MAVLink,
-   - uploads a straight landing pattern ending at the target, and
-   - waits for a good GPS fix.
-2. **Arm and take off.** `NAV_TAKEOFF` towards the loiter point; PX4 then loiters
-   there (120 m radius, 80 m).
-3. **Wait for the RL.** Status says `ready_for_rl`. The RL sends `TAKEOVER` and
-   streams commands (course, height, airspeed). After 10 valid commands the
-   mission switches PX4 to Offboard.
-4. **RL-guided approach.** Commands are validated and clamped, then sent to PX4
-   as fixed-wing lateral/longitudinal setpoints.
-5. **Handover gate.** At 400 m before touchdown, on the centreline at ≈35 m, the
-   mission sends `DO_LAND_START`. PX4 flies the final approach and flare, then disarms.
-6. **Anything goes wrong** (RL silent, stale, aborts, PX4 leaves Offboard,
-   geofence): the plane loiters, the RL may try again once, and otherwise it
-   returns via RTL along the same landing pattern.
+PX4 SITL and Gazebo sit behind the Micro XRCE-DDS agent. The mission service
+is the only component that commands PX4. It publishes observations and status
+for an RL service and accepts requests and commands on the topics below. The
+fake RL and the grader run only in the `test` profile.
 
 ## Quick start
 
-Requirements: Docker Engine 24+ with Compose v2, Linux x86_64. No GPU needed.
+Docker Engine 24+ with Compose v2, Linux x86_64. The first PX4 image build
+compiles the firmware.
 
 ```bash
 cp .env.example .env
-scripts/ci_build.sh                     # first build compiles PX4 (~30-60 min)
+scripts/ci_build.sh
 
-# headless (default; the same profile CI uses)
-docker compose --profile cpu up         # or: scripts/run.sh cpu
+# cpu: headless PX4, Gazebo, the agent, and the mission service
+docker compose --profile cpu up
 
-# headless + fake RL + grader (a complete landing without a real RL)
+# test: add the fake RL and the grader (headless landing)
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
+
+# the accepted baseline, one flight at a time
+python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
 ```
 
-### Local GUI: Gazebo GUI + QGroundControl over X11 (software rendering)
+### GUI
+
+Gazebo and QGroundControl on a local X11 display, software GL. Not used by
+CI. On this host the Gazebo camera stays inside the terrain, and the QGC
+image has no runnable binary.
 
 ```bash
-sudo apt install x11-xserver-utils      # for xhost (once)
-docker compose --profile gui build      # once
 xhost +local:docker
 export DISPLAY=${DISPLAY:-:0} HOST_UID=$(id -u) HOST_GID=$(id -g)
-docker compose --profile gui up         # add "--profile test" for the fake RL
-# afterwards: docker compose --profile gui down && xhost -local:docker
+docker compose --profile gui up
 ```
 
-`scripts/gui_up.sh` does the same in one step. Software GL
-(`LIBGL_ALWAYS_SOFTWARE=1`) is the default. If Gazebo is slow, set
-`GZ_GUI_RENDER_ENGINE=ogre`. Details: [docs/gui.md](docs/gui.md). The GUI is
-never used by CI or by any test.
+`scripts/gui_up.sh` does the same. See [docs/gui.md](docs/gui.md).
 
-| Profile | Services | Use |
-|---|---|---|
-| `cpu` | agent, px4_sitl (headless), mission_service | default, CI |
-| `gui` | cpu services + gz_gui + qgc (X11, software GL) | local desktop |
-| `gpu` | cpu services + gz_gui_gpu (NVIDIA) + qgc | optional, untested |
-| `test` | fake_rl + e2e_grader (add to any profile) | tests, demos |
-
-Each run writes to `artifacts/<RUN_ID>/`:
-- `mission_service.log` (JSON lines: state transitions, RL accept/reject),
-- `transitions.json`, `ground_setup.json`, `grade_*.json`,
-- the PX4 ulogs.
-
-## Connecting your RL
-
-Read **[docs/rl_interface.md](docs/rl_interface.md)**. It covers topics, units,
-frames, rates, QoS, the handshake, reject reasons, failure behaviour and a minimal
-rclpy client. Build on `fwrl/ros_apps`, join the `fwrl_simnet` network (or use the
-same `ROS_DOMAIN_ID` on the host), and don't start the `test` profile.
-
-## Repository layout
-
-| Path | Content |
+| Profile | What starts |
 |---|---|
-| `compose.yaml` | root compose file (includes `docker/compose.yaml`) |
-| `docker/` | Dockerfiles, entrypoints, healthchecks, compose file |
-| `includes/` | PX4 params files (GPS-only EKF2), Gazebo placeholder |
-| `src/` | ROS 2 packages: `mission_service`, `rl_landing_interfaces`, `fake_rl` |
-| `scripts/` | run, CI, e2e runner, cleanup, demo GIF, PDF guide |
-| `tests/` | unit, contract, integration, e2e |
-| `docs/` | architecture, RL interface, design decisions, config, testing, coverage, roadmap |
-| `.github/workflows/ci.yml` | lint → unit → (gated) build → headless SITL |
+| `cpu` | XRCE agent, headless PX4/Gazebo, mission service |
+| `gui` | the cpu services, plus Gazebo GUI and QGroundControl |
+| `gpu` | the cpu services, plus a NVIDIA Gazebo GUI and QGroundControl (not tested) |
+| `test` | fake RL and the grader, added to another profile |
 
-Every folder has its own README.
+A second `docker compose` on this project removes the network of the first.
+Run one flight at a time.
 
-## Configuration
+## RL interface
 
-- `src/mission_service/config/mission.yaml`: geometry, limits, timeouts.
-- `.env`: profiles, versions, logging, simulation, tests.
-- `includes/px4_params/*.params`: PX4 parameters.
+The contract is [docs/rl_interface.md](docs/rl_interface.md). The RL never
+talks to PX4. Units are metres, m/s, and radians. `along` is metres before
+the touchdown, `cross` is metres right of the centreline.
 
-Any mission key can be overridden as `MISSION_CFG__SECTION__KEY`. The config is
-validated at startup and fails fast. See [docs/config_reference.md](docs/config_reference.md).
+| Topic | Direction | Rate |
+|---|---|---|
+| `/rl_landing/landing_target` | mission → RL | latched |
+| `/rl_landing/status` | mission → RL | 2 Hz |
+| `/rl_landing/observation` | mission → RL | 20 Hz |
+| `/rl_landing/request` | RL → mission | events (`TAKEOVER`, `RELEASE`, `ABORT`) |
+| `/rl_landing/command` | RL → mission | 10–20 Hz while in control (course, height, airspeed) |
+
+On the baseline those commands are logged and dropped. On the RL-guided
+scenario the mission service checks the handshake, then forwards clamped
+fixed-wing lateral and longitudinal setpoints and switches PX4 to Offboard.
+
+## Resource use
+
+Sampled on the accepted headless baseline, about every 3 s (a `docker stats`
+call plus a 2 s sleep). Host: 4 CPUs, one thread per core, Intel Xeon,
+`MemTotal` 15.63 GiB. CPU is one core, as Docker reports it. `fake_rl` was
+not running. The GUI profile was not measured. Wall clock for the runner,
+including startup and teardown, was 301 s (18:58:16–19:03:17 UTC, 22:28–22:33
+Asia/Tehran). The logged span was 260 s at a real-time factor of about 1.0.
+
+| Container | CPU average | CPU peak | RAM average | RAM peak |
+|---|---|---|---|---|
+| `px4_sitl` | 36.7% | 96.2% | 129 MiB | 133 MiB |
+| `mission_service` | 10.9% | 32.1% | 84 MiB | 84 MiB |
+| `e2e_grader` | 2.0% | 58.5% | 58 MiB | 59 MiB |
+| `micro_xrce_agent` | 1.9% | 4.0% | 12 MiB | 13 MiB |
+
+| Image | Size |
+|---|---|
+| `fwrl/px4_sitl:0.1.0` | 2.53 GB |
+| `fwrl/ros_apps:0.1.0` | 1.53 GB |
+| `fwrl/qgc:0.1.0` | 1.56 GB |
+| `fwrl/micro_xrce_agent:0.1.0` | 160 MB |
+
+## Known limitations
+
+- The baseline stops about 55 m past the target. That rollout is accepted and
+  was not tuned.
+- The nominal RL landing stops about 51 m past the target. Its grader result
+  is a fail against 30 m.
+- The Gazebo camera view stays in the terrain. The demo above is a plot of
+  the ulog, not a Gazebo recording.
+- QGroundControl in `fwrl/qgc:0.1.0` does not start (`AppRun` finds no binary).
+- `position_controller_status` is not published on DDS by this PX4 build, so
+  the NPFG switch distance was not logged live on the accepted flight.
+- The `gpu` profile was not run. GitHub Actions was not executed here. The
+  SITL job runs only when the repository variable `RUN_SITL_E2E` is `true`.
 
 ## Tests
 
 ```bash
-pip install pytest pytest-cov pyyaml
-scripts/ci_unit.sh            # unit + contract (offline closed loop with fake RL), ~20 s
-scripts/ci_lint.sh            # ruff, mypy, shellcheck, hadolint, yamllint, README/coverage checks
-scripts/ci_e2e.sh px4_land   # baseline PX4 landing, no RL (not yet flown here)
-scripts/ci_e2e.sh nominal     # RL-guided SITL, needs Docker + built images
+scripts/ci_lint.sh
+scripts/ci_unit.sh
+scripts/ci_e2e.sh px4_land
+scripts/ci_e2e.sh nominal
 ```
 
-See [docs/testing.md](docs/testing.md) and [docs/coverage.md](docs/coverage.md).
+Unit and contract tests: 167 passed, 3 deselected. Coverage was last measured
+at 98% before the later baseline tests and was not remeasured. See
+[docs/testing.md](docs/testing.md) and
+[docs/validation_report.md](docs/validation_report.md).
 
-## Verification status (be honest about what ran)
+## Layout
 
-| Check | Status |
+| Path | Content |
 |---|---|
-| Unit + contract tests (offline) | **166 passed**, 3 deselected, 98% line coverage (1623 statements, 38 missed, `scripts/ci_unit.sh`) |
-| ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README/coverage checks | **passing** (`scripts/ci_lint.sh` on this tree) |
-| Docker image builds | **built** `fwrl/*:0.1.0`. Gazebo Harmonic runtime libraries only (no OpenCV, no `gz-harmonic` metapackage). Headless compose flights were run |
-| Nominal SITL grade | **exit 1** on `20261121T175145Z`. Loiter radius error 0.53 m, altitude error 1.72 m, touchdown cross-track 0.27 m. Touchdown along-track **−51.5 m fails the 30 m limit**. Full state sequence, including Offboard |
-| Integration SITL grade | **pass** on `20261121T184526Z` (loiter only). Radius error 16.49 m, altitude error 1.88 m. Earlier attempts were removed by another compose before a grade |
-| `failure silent`, `dropout`, `stale` | **exit 0**. Each reached `FAILSAFE_RTL`, then `LANDED`, then `DISARMED`. Dropout run `20261121T183149Z` took over first; silent and stale never took over |
-| `failure garbage` | **exit 0 with `timed_out` true**. Still in `FAILSAFE_RTL` at 900 s, no touchdown. Attitude preflight failures during the RTL climb |
-| `px4_land` baseline | **not flown**. The only attempt lost the docker network before arming. No touchdown number |
-| FW lateral/longitudinal offboard in PX4 v1.17 | **flown** (`nav_state` 14) on the nominal run above, then `DO_LAND_START` and the mission landing |
-| GitHub Actions workflow | valid YAML. The `sitl` job runs only when the repository variable `RUN_SITL_E2E` is `true`. Not executed on GitHub from this host. `act` was not run |
-| GUI profile | Gazebo window opens and the camera stays inside the terrain. The QGC image has no `/opt/qgc/usr/bin`. Not a verified GUI session |
+| `compose.yaml` | includes `docker/compose.yaml` |
+| `docker/` | images, entrypoints, compose |
+| `includes/px4_params/` | GPS-only EKF2 parameters |
+| `src/` | `mission_service`, `rl_landing_interfaces`, `fake_rl` |
+| `scripts/` | build, lint, e2e, the ulog demo, the report PDF |
+| `docs/` | design, the RL contract, the validation report |
+| `docs/media/` | the accepted-flight plot, MP4, and GIF |
 
-## Pinned versions
+Every folder has a README.
 
-PX4 `v1.17.0` · px4_msgs `v1.17.0` · ROS 2 Jazzy (`ros:jazzy-ros-base-noble`) ·
-Gazebo Harmonic · Micro XRCE-DDS Agent `v2.4.3` · QGroundControl `v5.1.5` ·
-pymavlink `2.4.50`
+Pinned: PX4 `v1.17.0`, px4_msgs `v1.17.0`, ROS 2 Jazzy, Gazebo Harmonic,
+Micro XRCE-DDS Agent `v2.4.3`, QGroundControl `v5.1.5`, pymavlink `2.4.50`.
 
-## Troubleshooting
-
-See [docs/troubleshooting.md](docs/troubleshooting.md).
+Troubleshooting: [docs/troubleshooting.md](docs/troubleshooting.md).
