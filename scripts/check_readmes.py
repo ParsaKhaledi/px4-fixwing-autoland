@@ -16,6 +16,9 @@ def missing_readmes(root: Path = ROOT) -> list[Path]:
         rel = d.relative_to(root)
         if any(part in SKIP or part.endswith(".egg-info") for part in rel.parts):
             continue
+        # graphify's AST cache is regenerated and is not a documented folder.
+        if "graphify-out" in rel.parts and "cache" in rel.parts:
+            continue
         if not (d / "README.md").is_file():
             out.append(rel)
     return out

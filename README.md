@@ -72,6 +72,10 @@ is the only component that commands PX4. It publishes observations and status
 for an RL service and accepts requests and commands on the topics below. The
 fake RL and the grader run only in the `test` profile.
 
+A code knowledge graph for agents is in [graphify-out/](graphify-out/README.md):
+`GRAPH_REPORT.md`, `graph.json`, and `graph.html`. Rebuild it with
+`graphify update .` after code changes. See [AGENTS.md](AGENTS.md).
+
 ## Quick start
 
 Docker Engine 24+ with Compose v2, Linux x86_64. The first PX4 image build
@@ -195,6 +199,7 @@ at 98% before the later baseline tests and was not remeasured. See
 | `scripts/` | build, lint, e2e, the ulog demo, the report PDF |
 | `docs/` | design, the RL contract, the validation report |
 | `docs/media/` | the accepted-flight plot, MP4, and GIF |
+| `graphify-out/` | code knowledge graph, report, and HTML view |
 
 Every folder has a README.
 

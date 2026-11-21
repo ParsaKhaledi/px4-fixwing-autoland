@@ -12,3 +12,4 @@ install/
 log/
 docs/guide/build/
 docs/guide/*.pdf
+graphify-out/cache/
