@@ -25,7 +25,20 @@ for p in "${profile_names[@]}"; do
   fi
 done
 
-[[ -f .env ]] || cp .env.example .env
+# Same ids as ci_e2e.sh. A copied .env that still says 1000 leaves the ROS
+# containers unable to write ./artifacts when this user is not uid 1000.
+if [[ -z "${HOST_UID:-}" ]]; then
+  HOST_UID="$(id -u)"
+fi
+if [[ -z "${HOST_GID:-}" ]]; then
+  HOST_GID="$(id -g)"
+fi
+export HOST_UID HOST_GID
+if [[ ! -f .env ]]; then
+  sed -e "s/^HOST_UID=.*/HOST_UID=${HOST_UID}/" \
+      -e "s/^HOST_GID=.*/HOST_GID=${HOST_GID}/" \
+      .env.example > .env
+fi
 export RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM}"
 mkdir -p artifacts
 echo "RUN_ID=${RUN_ID} (artifacts in artifacts/${RUN_ID})"

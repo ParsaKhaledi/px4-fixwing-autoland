@@ -20,7 +20,7 @@
 | File | Purpose |
 |---|---|
 | `Dockerfile` | the image |
-| `entrypoint.sh` | turns `/px4_params/$PX4_PARAMS_NAME` into `PX4_PARAM_*` env vars (applied by `rcS`); resolves the agent's IP into `UXRCE_DDS_AG_IP`; starts `px4 -d` from `rootfs/` (so `gz_env.sh` is found) with airframe 4003 `gz_rc_cessna` headless; copies ulogs to `artifacts/$RUN_ID/ulog` on exit |
+| `entrypoint.sh` | turns `/px4_params/$PX4_PARAMS_NAME` into `PX4_PARAM_*` env vars (applied by `rcS`); resolves the agent's IP into `UXRCE_DDS_AG_IP`; starts `px4 -d` from `rootfs/` (so `gz_env.sh` is found) with airframe 4003 `gz_rc_cessna` headless; copies ulogs to `artifacts/$RUN_ID/ulog` on exit (best-effort: the process stays the image uid, and a host-owned directory must not abort SITL) |
 | `healthcheck.sh` | healthy when `gz sim` runs, `vehicle_status` is published and the uXRCE client is "Running, connected" |
 | `gz_gui.sh` | `gz sim -g` GUI client for the `gui` profile (needs `DISPLAY`) |
 

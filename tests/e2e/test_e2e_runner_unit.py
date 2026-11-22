@@ -18,9 +18,11 @@ class FakeCompose:
         self.up_rc = up_rc
         self.up_timeout = up_timeout
         self.calls: list[tuple[str, ...]] = []
+        self.envs: list[dict[str, str]] = []
 
     def __call__(self, *args, env, timeout=None, capture=False):
         self.calls.append(args)
+        self.envs.append(env)
         if args[0] == "up" and self.up_timeout:
             raise subprocess.TimeoutExpired("docker", timeout)
         out = self.ps_output if args[0] == "ps" else ""
@@ -68,3 +70,50 @@ def test_main_returns_grader_result(monkeypatch, tmp_path):
     monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
     monkeypatch.setattr(e2e_runner, "compose", FakeCompose(ps(e2e_grader=1), up_rc=1))
     assert e2e_runner.main(["--mode", "nominal", "--retries", "0"]) == 1
+
+
+def test_generated_env_and_compose_use_current_uid(monkeypatch, tmp_path):
+    # 1001 is the GitHub-hosted runner. The example file still says 1000.
+    (tmp_path / ".env.example").write_text("HOST_UID=1000\nHOST_GID=1000\nKEEP=1\n")
+    monkeypatch.delenv("HOST_UID", raising=False)
+    monkeypatch.delenv("HOST_GID", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(e2e_runner, "current_ids", lambda: ("1001", "1001"))
+    fake = FakeCompose(ps(e2e_grader=0))
+    monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_runner, "compose", fake)
+    assert e2e_runner.main(["--mode", "nominal", "--retries", "0", "--timeout", "1"]) == 0
+    text = (tmp_path / ".env").read_text()
+    assert text == "HOST_UID=1001\nHOST_GID=1001\nKEEP=1\n"
+    up_env = next(env for args, env in zip(fake.calls, fake.envs, strict=True) if args[0] == "up")
+    assert up_env["HOST_UID"] == "1001"
+    assert up_env["HOST_GID"] == "1001"
+    # Off Actions the run directory keeps the process umask. A sibling
+    # created here has that mode; 0777 is the CI safety net only.
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    child = next((tmp_path / "artifacts").iterdir())
+    assert (child.stat().st_mode & 0o777) == (sibling.stat().st_mode & 0o777)
+
+
+def test_explicit_host_uid_is_not_replaced(monkeypatch, tmp_path):
+    (tmp_path / ".env.example").write_text("HOST_UID=1000\nHOST_GID=1000\n")
+    monkeypatch.setenv("HOST_UID", "7")
+    monkeypatch.setenv("HOST_GID", "8")
+    monkeypatch.setattr(e2e_runner, "current_ids", lambda: ("1001", "1001"))
+    fake = FakeCompose(ps(e2e_grader=0))
+    monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_runner, "compose", fake)
+    assert e2e_runner.main(["--mode", "nominal", "--retries", "0", "--timeout", "1"]) == 0
+    assert (tmp_path / ".env").read_text().startswith("HOST_UID=7\nHOST_GID=8\n")
+    up_env = next(env for args, env in zip(fake.calls, fake.envs, strict=True) if args[0] == "up")
+    assert up_env["HOST_UID"] == "7" and up_env["HOST_GID"] == "8"
+
+
+def test_actions_run_dir_is_world_writable(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_runner, "compose", FakeCompose(ps(e2e_grader=0)))
+    attempt = e2e_runner.run_attempt("nominal", "nominal", 10, {})
+    mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o777
+    assert mode == 0o777

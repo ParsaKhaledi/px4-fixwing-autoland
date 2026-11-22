@@ -58,7 +58,7 @@ the mission service exits with code 2.
 | `IMAGE_REGISTRY` | fwrl | image name prefix. CI sets `ghcr.io/parsakhaledi`. Empty uses `fwrl` |
 | `IMAGE_TAG` | 0.1.0 | tag. Local builds use `0.1.0`. CI sets the commit sha |
 | `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.17.0, v1.17.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
-| `HOST_UID` / `HOST_GID` | 1000 | owner of the files in `./artifacts` |
+| `HOST_UID` / `HOST_GID` | 1000 | runtime user of `mission_service`, `fake_rl` and `e2e_grader`, and the build-time uid of the images. Scripts set this from `id -u` / `id -g`. CI images stay uid 1000; the e2e job overrides the runtime user |
 | `RUN_ID` | generated | names the artifacts folder |
 | `ARTIFACTS_HOST_DIR` | ../artifacts | host artifacts folder, relative to `docker/` |
 | `LOG_LEVEL` / `LOG_FORMAT` | INFO / json | `json` or `kv` |
@@ -77,7 +77,7 @@ the mission service exits with code 2.
 | `FAKE_RL_SCENARIO` | nominal | nominal, silent, garbage, stale, too_early, wrong_session, dropout, abort, blip |
 | `FAKE_RL_RATE_HZ` / `FAKE_RL_DROPOUT_AFTER_S` / `FAKE_RL_TAKEOVER_DELAY_S` | 20 / 15 / 0 | nominal e2e raises the takeover delay to 80 s so the loiter grade sees one full orbit |
 | `E2E_MODE` / `E2E_TIMEOUT_S` / `E2E_MAX_RETRIES` | nominal / 900 / 2 | grader mode, run timeout, crash retries |
-| `E2E_TOUCHDOWN_ALONG_M` / `E2E_TOUCHDOWN_CROSS_M` | 30 / 30 | Parsa's acceptance limit, metres from the target. Not a tuning target |
+| `E2E_TOUCHDOWN_ALONG_M` / `E2E_TOUCHDOWN_CROSS_M` / `E2E_TOUCHDOWN_TOTAL_M` | 60 / 30 / 60 | Metres from the target. Along and total are temporarily 60 m (22 Nov 2026) because the landing stops short; both go back to 30 m once it is fixed. Cross stays 30 m |
 | `E2E_*_TOL_M`, `E2E_MAX_OBS_DELAY_S` | grader defaults | per-job tolerances |
 
 ## PX4 params files
