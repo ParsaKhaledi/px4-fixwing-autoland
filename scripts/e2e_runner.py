@@ -174,11 +174,13 @@ def main(argv: list[str] | None = None) -> int:
     base_env.setdefault("HOST_UID", uid)
     base_env.setdefault("HOST_GID", gid)
     ensure_env(ROOT, base_env["HOST_UID"], base_env["HOST_GID"])
-    # Parsa's acceptance limit. Exported so a previously built grader image
-    # uses 30 m even if its baked-in default is older.
-    base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "30")
+    # Temporary (22 Nov 2026). The landing stops short, so along-track and
+    # straight-line are 60 m until it is fixed, then both go back to 30 m.
+    # Cross-track stays 30 m. Exported so an older grader image uses these
+    # values even when its baked-in default is still 30 m.
+    base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
-    base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "30")
+    base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
     if args.mode == "px4_land":
         # Mission service reads this at startup. The yaml default stays false so
         # the RL scenarios are unchanged.

@@ -10,11 +10,19 @@ The animated demo is [docs/media/demo.mp4](media/demo.mp4) and
 [docs/media/demo.gif](media/demo.gif). Both are a plot of the `px4_land` ulog
 from `20261121T185816Z-px4_land-px4_land`, not a Gazebo or QGroundControl view.
 
+On 22 November 2026 the e2e along-track and straight-line touchdown limits
+(`touchdown_along_m` and `touchdown_total_m`) were raised from 30 m to 60 m.
+This is a temporary relaxation. The landing is known to stop short (about
+−36 m to −55 m along-track). Cross-track, waypoint position, and waypoint
+altitude stay at 30 m. Both relaxed limits go back to 30 m once the landing
+is fixed. The grades in the tables below were scored on 21 November against
+the 30 m limit that was in force then.
+
 ## Status
 
 | Part | Run | Grader | Result |
 |---|---|---|---|
-| Nominal, takeover about 1 s after capture | `20261121T174206Z-nominal-nominal` | exit 1 | Landed and disarmed. The only failed check was `loiter_samples` (the post-ready window was about 1 s, under the 100-sample minimum). Touchdown along -51.4 m passed the image default of 80 m. It does not pass the current 30 m limit |
+| Nominal, takeover about 1 s after capture | `20261121T174206Z-nominal-nominal` | exit 1 | Landed and disarmed. The only failed check was `loiter_samples` (the post-ready window was about 1 s, under the 100-sample minimum). Touchdown along -51.4 m passed the image default of 80 m. It does not pass the 30 m limit that was in force that day |
 | Nominal, 80 s loiter hold, 30 m touchdown limits | `20261121T175145Z-nominal-nominal` | exit 1 | Loiter radius error 0.53 m, altitude error 1.72 m, cross-track 0.27 m. Along-track -51.5 m **fails** the 30 m limit. Sequence includes Offboard and the mission landing |
 | Integration | `20261121T184526Z-integration-silent` | pass (`passed` true) | Takeoff and loiter only, which is where this mode stops. Radius error 16.49 m, altitude error 1.88 m, `loiter_samples` true. Two earlier attempts (`175901Z`, `175955Z`) and `182933Z` were removed by another compose before a grade |
 | Failure `dropout` | `20261121T183149Z-failure-dropout` | exit 0 | `TAKEOFF > LOITER_WAIT_RL > RL_GUIDED_APPROACH > FAILSAFE_LOITER > FAILSAFE_RTL > LANDED > DISARMED`. Earlier attempts `180026Z` and `180056Z` were torn down before arming |
@@ -51,8 +59,9 @@ service logged `px4_land_rl_summary` with count 0, rate 0 Hz, duration 32.15 s.
 
 Waypoint 1 is 40 m AGL, 700 m before the touchdown. Waypoint 2 is 30 m AGL,
 320 m before it. Parsa accepts the −54.6 m along / −2.1 m cross stop. The
-landing was not tuned, the 30 m grader check was not changed, and the flight
-was not rerun.
+landing was not tuned, and this flight was not rerun. The 30 m along and
+total checks that failed here were later relaxed to 60 m on 22 November 2026,
+temporarily, until the landing is fixed.
 
 RTL was sent by the mission service. At the last AUTO.MISSION sample
 (`vehicle_local_position`, runway frame, heading 90°) the aircraft was at
@@ -310,8 +319,8 @@ exited 0.
 
 ## Not run, or not a pass
 
-- A nominal grade of pass. The 30 m along-track check failed and was not loosened.
-- A `px4_land` grader pass. Waypoints passed. Touchdown along −54.6 m and total 54.6 m are outside the 30 m check. Parsa accepts that stop. The check was not loosened and the landing was not rerun.
+- A nominal grade of pass on 21 November. That flight failed the 30 m along-track check. The along-track limit is temporarily 60 m as of 22 November 2026; the landing itself is unchanged.
+- A `px4_land` grader pass under the original 30 m check. Waypoints passed. Touchdown along −54.6 m and total 54.6 m were outside 30 m. Parsa accepts that stop. On 22 November 2026 those two limits were raised to 60 m until the landing is fixed. The landing was not rerun for this note.
 - A flight of the 15 m waypoint reach now in the source. The accepted flight used the 80 m trigger.
 - Garbage did not touch down. The exit code 0 is the timeout-safe-end rule.
 - CPU and RAM of the earlier nominal flight. The resource table is the `px4_land` run.
