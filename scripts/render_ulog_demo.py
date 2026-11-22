@@ -2,7 +2,7 @@
 """Animate a real PX4 ulog as a flight-track plot.
 
 This is not a Gazebo or QGroundControl view. On this host the Gazebo camera
-stays inside the terrain, and the QGC image has no usable binary, so the
+stays inside the terrain, and QGC was not used for the demo frames, so the
 demo is the logged track.
 
 Writes docs/media/demo.mp4 (about one minute), docs/media/demo.gif,

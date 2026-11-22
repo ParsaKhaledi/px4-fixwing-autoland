@@ -1,11 +1,17 @@
 # includes/gz
 
-Empty on purpose. The stock PX4 `default` world and the `rc_cessna` model, with
-its stock sensors, are used as shipped in PX4 v1.17.0.
+Custom Gazebo Harmonic worlds mounted into `px4_sitl`.
 
-To add a world (for example one with wind):
-1. put the `.sdf` here and mount it into `px4_sitl` at
-   `/px4/Tools/simulation/gz/worlds/`,
-2. set `PX4_GZ_WORLD`.
+| File | `PX4_GZ_WORLD` | What it is |
+|---|---|---|
+| (stock in image) | `default` | Grey plane. **cpu / CI default.** |
+| (stock in image) | `baylands` | PX4 baylands SDF + Fuel terrain. **gui / gpu default** (`scripts/gui_up.sh`). |
+| `runway.sdf` | `runway` | Optional green field + 300 m × 30 m asphalt strip. |
 
-Sensors always belong in the vehicle model, never in the world.
+Compose bind-mounts `runway.sdf` at
+`/px4/Tools/simulation/gz/worlds/runway.sdf` when you want it. The image also
+copies it in. First GUI start of `baylands` needs outbound HTTPS to
+`fuel.gazebosim.org` (compose clears the broken host `127.0.0.1` proxy on
+`px4_sitl`).
+
+Sensors belong in the vehicle model, never in the world.

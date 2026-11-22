@@ -16,4 +16,4 @@ The same GIF is at the top of the repository README.
 
 The title on the video says it is an animated plot of the logged track. It is
 not a Gazebo or QGroundControl recording: the Gazebo camera on this host stays
-inside the terrain, and the QGC image does not contain a runnable binary.
+inside the terrain, so the demo uses the ulog track instead.

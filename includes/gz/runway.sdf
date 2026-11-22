@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Custom FW landing world for this repo (not in stock PX4-gazebo-models).
+     Green field + asphalt strip aligned with mission.yaml: heading 90° (east,
+     +X ENU), ~300 m x 30 m, centred near the default touchdown (~100 m east of
+     home). Collision stays on the infinite ground plane; the runway mesh is
+     visual-only so it does not change touchdown physics. -->
+<sdf version="1.9">
+  <world name="runway">
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
+    </physics>
+    <gravity>0 0 -9.8</gravity>
+    <magnetic_field>6e-06 2.3e-05 -4.2e-05</magnetic_field>
+    <atmosphere type="adiabatic"/>
+    <scene>
+      <grid>false</grid>
+      <ambient>0.45 0.5 0.45 1</ambient>
+      <background>0.55 0.7 0.9 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>1 1</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode/>
+            </friction>
+            <bounce/>
+            <contact/>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>800 800</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.25 0.42 0.22 1</ambient>
+            <diffuse>0.28 0.48 0.24 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+        <pose>0 0 0 0 0 0</pose>
+      </link>
+      <pose>0 0 0 0 0 0</pose>
+    </model>
+
+    <!-- Asphalt: 300 m along east (+X), 30 m wide. Centre at x=100 so the strip
+         covers approach through rollout around the mission touchdown. -->
+    <model name="runway_asphalt">
+      <static>true</static>
+      <pose>100 0 0.02 0 0 0</pose>
+      <link name="link">
+        <visual name="deck">
+          <geometry>
+            <box>
+              <size>300 30 0.04</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.18 0.18 0.2 1</ambient>
+            <diffuse>0.22 0.22 0.24 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="runway_edge_south">
+      <static>true</static>
+      <pose>100 -14.5 0.04 0 0 0</pose>
+      <link name="link">
+        <visual name="stripe">
+          <geometry>
+            <box>
+              <size>300 0.4 0.02</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="runway_edge_north">
+      <static>true</static>
+      <pose>100 14.5 0.04 0 0 0</pose>
+      <link name="link">
+        <visual name="stripe">
+          <geometry>
+            <box>
+              <size>300 0.4 0.02</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Centreline dashes (approx every 30 m). -->
+    <model name="runway_centerline">
+      <static>true</static>
+      <pose>100 0 0.045 0 0 0</pose>
+      <link name="link">
+        <visual name="d0"><pose>-135 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d1"><pose>-105 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d2"><pose>-75 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d3"><pose>-45 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d4"><pose>-15 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d5"><pose>15 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d6"><pose>45 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d7"><pose>75 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d8"><pose>105 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="d9"><pose>135 0 0 0 0 0</pose><geometry><box><size>12 0.35 0.015</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Threshold bars at the western (approach) end. -->
+    <model name="runway_threshold">
+      <static>true</static>
+      <pose>-45 0 0.05 0 0 0</pose>
+      <link name="link">
+        <visual name="t0"><pose>0 -10 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="t1"><pose>0 -6 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="t2"><pose>0 -2 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="t3"><pose>0 2 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="t4"><pose>0 6 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+        <visual name="t5"><pose>0 10 0 0 0 0</pose><geometry><box><size>8 1.2 0.02</size></box></geometry><material><ambient>0.95 0.95 0.95 1</ambient><diffuse>1 1 1 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <light name="sunUTC" type="directional">
+      <pose>0 0 500 0 0 0</pose>
+      <cast_shadows>true</cast_shadows>
+      <intensity>1</intensity>
+      <direction>0.001 0.625 -0.78</direction>
+      <diffuse>0.904 0.904 0.904 1</diffuse>
+      <specular>0.271 0.271 0.271 1</specular>
+      <attenuation>
+        <range>2000</range>
+        <linear>0</linear>
+        <constant>1</constant>
+        <quadratic>0</quadratic>
+      </attenuation>
+    </light>
+
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.397971057728974</latitude_deg>
+      <longitude_deg>8.546163739800146</longitude_deg>
+      <elevation>0</elevation>
+    </spherical_coordinates>
+  </world>
+</sdf>
