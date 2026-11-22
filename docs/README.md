@@ -31,6 +31,7 @@ the grader tables are in [validation_report.md](validation_report.md).
 | [troubleshooting.md](troubleshooting.md) | Failures seen on this stack |
 | [roadmap.md](roadmap.md) | What is done and what is left |
 | [validation_report.md](validation_report.md) | Graded SITL runs. [PDF](validation_report.pdf) |
+| [plans/](plans/README.md) | Implementation plans not yet built, such as the offline Baylands world |
 
 `assets/` holds the architecture figures and the kinematic mock GIF.
 `media/` holds the real-flight plot. `guide/` is the source of the longer PDF.
