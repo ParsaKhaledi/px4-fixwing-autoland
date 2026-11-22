@@ -55,7 +55,8 @@ the mission service exits with code 2.
 | Variable | Default | Meaning |
 |---|---|---|
 | `COMPOSE_PROFILES` | cpu | `cpu`, `gui`, `gpu`, with `,test` optional |
-| `IMAGE_TAG` | 0.1.0 | tag for the local `fwrl/*` images |
+| `IMAGE_REGISTRY` | fwrl | image name prefix. CI sets `ghcr.io/parsakhaledi`. Empty uses `fwrl` |
+| `IMAGE_TAG` | 0.1.0 | tag. Local builds use `0.1.0`. CI sets the commit sha |
 | `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.17.0, v1.17.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
 | `HOST_UID` / `HOST_GID` | 1000 | owner of the files in `./artifacts` |
 | `RUN_ID` | generated | names the artifacts folder |
@@ -64,7 +65,7 @@ the mission service exits with code 2.
 | `LOG_MODULES_OFF` | – | e.g. `rl_gate,mavlink` |
 | `LOG_LEVEL_<MODULE>` | – | per-module level, e.g. `LOG_LEVEL_STATE_MACHINE=DEBUG` |
 | `PX4_PARAMS_NAME` | gps_only_fw.params | file in `includes/px4_params` |
-| `PX4_GZ_WORLD` | default | Gazebo world |
+| `PX4_GZ_WORLD` | `default` (cpu/CI); `baylands` via `gui_up.sh` / `run.sh gui` | Gazebo world. `default` = stock grey plane. GUI defaults to PX4 `baylands` (Fuel). Optional: `runway` from `includes/gz/runway.sdf` |
 | `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |
 | `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
 | `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |

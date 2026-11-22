@@ -29,8 +29,10 @@ Done on this host, with the limits in [validation_report.md](validation_report.m
 7. A Gazebo camera recording was not made (the view stays inside the terrain).
    `docs/media/demo.mp4` is an animated plot of the `px4_land` ulog
    `20261121T185816Z`. The kinematic GIF stays labelled illustrative.
-   `RUN_SITL_E2E` was not enabled on GitHub; the workflow only runs the SITL
-   job when that variable is `true`. `px4_land` flew and landed via RTL.
+   Those flights were on this host. GitHub Actions had not run them. The
+   `RUN_SITL_E2E` gate has since been removed; the workflow now builds and
+   flies `px4_land` on every push and pull request ([ci.md](ci.md)).
+   `px4_land` flew and landed via RTL.
    Waypoint errors were 1.41 m and 2.16 m. Touchdown was −54.6 m along and
    −2.1 m cross. Parsa accepts that stop. The grader's 30 m check still
    fails and was not changed.

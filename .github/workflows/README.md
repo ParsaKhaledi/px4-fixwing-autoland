@@ -1,15 +1,26 @@
 # CI workflow
 
-`ci.yml` runs these jobs:
+`.github/` itself has no README on purpose. GitHub would show that file on the
+repository front page instead of the root README. This file is the workflow
+doc.
 
-| Job | When | What |
+`ci.yml` is one workflow so each job can use the images from the job before it.
+A pull request builds and flies without pushing. A push to `main` pushes the
+images, flies those exact tags, then keeps only that build in GHCR.
+
+| Job | Needs | What |
 |---|---|---|
-| `lint` | every push and PR | `scripts/ci_lint.sh` (ruff, mypy, shellcheck, hadolint, yamllint, README and coverage checks) |
-| `unit` | every push and PR | `scripts/ci_unit.sh` (unit + contract tests, JUnit + coverage uploaded) |
-| `build` | needs lint+unit, and repo variable `RUN_SITL_E2E == 'true'` | builds the cpu/test images with the GitHub Actions layer cache |
-| `sitl` (matrix) | needs build, same gate | headless SITL: integration, nominal e2e, failure e2e (RL dropout); artifacts uploaded |
+| `lint` | — | `scripts/ci_lint.sh` (ruff, format, mypy, shellcheck, hadolint, yamllint, README-per-folder, coverage table) |
+| `unit` | — | `scripts/ci_unit.sh` (unit + contract). JUnit and coverage uploaded as `unit-results` |
+| `build` | lint and unit | Buildx builds `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc` for `linux/amd64`, with the Actions layer cache (`mode=max`, one scope per image). On `main`, push `ghcr.io/parsakhaledi/<image>:<sha>`. On every other ref, save the three flight images and upload them for `e2e` |
+| `e2e` | build | Headless `cpu` + `test` flight via `scripts/ci_e2e.sh`. Default mode is `px4_land`. `workflow_dispatch` can pass another mode and scenario. On `main` the job pulls the sha tags the build job pushed. Elsewhere it loads the uploaded archives. `./artifacts` is uploaded |
+| `retain` | e2e, and only on `main` | `scripts/ghcr_retain.py` points the `latest` tag at the same digest as the sha, then deletes older versions and untagged manifests. Index children and attestations of the kept digest stay |
 
-- CI uses only the headless `cpu` + `test` profiles. The GUI profiles are never started.
-- The SITL jobs are gated, not removed, because a PX4 + Gazebo build takes a long
-  time on free runners. Turn them on with *Settings → Variables → `RUN_SITL_E2E` = `true`*.
-- Not run yet: this workflow has never run on GitHub.
+Timeouts: lint and unit 15 min, build 150 min, e2e 90 min, retain 20 min.
+The flight itself is capped at `E2E_TIMEOUT_S` 900 with two retries.
+
+The GUI and GPU profiles are never selected. The `qgc` image is built so the
+Dockerfile stays compiling; QGroundControl is not started.
+
+Details, the registry override, and the repository settings this needs are in
+[docs/ci.md](../../docs/ci.md).

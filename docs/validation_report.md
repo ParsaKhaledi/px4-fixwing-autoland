@@ -316,7 +316,9 @@ exited 0.
 - Garbage did not touch down. The exit code 0 is the timeout-safe-end rule.
 - CPU and RAM of the earlier nominal flight. The resource table is the `px4_land` run.
 - Gazebo camera recording. The window opens and the view stays inside the terrain.
-- QGroundControl. The image has no `/opt/qgc/usr/bin`. A QGC container exited 1.
+- QGroundControl on the validation host. Extracted AppImage dirs were mode
+  `0700`, so AppRun reported no `/opt/qgc/usr/bin` and the container exited 1.
+  Fixed later by widening those permissions in `docker/qgc/Dockerfile`.
 - GitHub Actions. The workflow YAML parses, and the `sitl` job is gated on
   `vars.RUN_SITL_E2E == 'true'`. It was not executed on GitHub. `act` was not run.
 - The GPU profile.

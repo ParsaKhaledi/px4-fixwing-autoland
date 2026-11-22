@@ -11,6 +11,11 @@ Run Compose from the repository root so `.env` is read.
 | `fwrl/ros_apps:0.1.0` | ROS 2 Jazzy, `mission_service`, `fake_rl`, and the grader |
 | `fwrl/qgc:0.1.0` | QGroundControl v5.1.5 |
 
+Those names are the local default:
+`${IMAGE_REGISTRY:-fwrl}/<image>:${IMAGE_TAG:-0.1.0}`. CI publishes the same
+four images as `ghcr.io/parsakhaledi/<image>:<commit sha>` and, after a green
+flight on `main`, also tags that digest `latest`. See [ci.md](ci.md).
+
 | Service | Profile | Role |
 |---|---|---|
 | `micro_xrce_agent` | cpu, gui, gpu | DDS bridge between PX4 and ROS 2 |
@@ -31,4 +36,5 @@ so the home altitude is left at 0 m. The GUI profile is documented in
 [gui.md](gui.md). On the host used for the accepted flight, the Gazebo camera
 stays in the terrain and the QGC image has no runnable binary.
 
-Build the cpu and test images with `scripts/ci_build.sh`.
+Build the cpu and test images with `scripts/ci_build.sh`. CI builds those and
+`qgc` with Buildx ([ci.md](ci.md)).

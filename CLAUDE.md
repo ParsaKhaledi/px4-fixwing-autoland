@@ -8,4 +8,5 @@ run `graphify update .` from the repository root. Install with
 `pip install graphifyy` if the command is missing. Humans: [docs/graphify.md](docs/graphify.md).
 
 The MVP flow is `src/mission_service/mission_service/state_machine.py`. The
-RL I/O contract is `docs/rl_interface.md`.
+RL I/O contract is `docs/rl_interface.md`. Mission/SITL changes:
+`.cursor/rules/px4-upstream-docs.mdc` (`/search-web` → PX4 / px4_msgs docs).

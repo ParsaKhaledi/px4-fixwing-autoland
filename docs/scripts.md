@@ -12,6 +12,7 @@ a log that already exists.
 | `ci_unit.sh` | unit and contract tests |
 | `ci_build.sh` | build the cpu and test images |
 | `ci_e2e.sh` | one headless SITL mode |
+| `ghcr_retain.py` | on a green `main` run, keep only that GHCR build |
 | `e2e_runner.py` | timeout, crash detection, retries, artifact collection |
 | `render_ulog_demo.py` | turn a ulog into the flight MP4, GIF, and stills |
 | `make_demo_gif.py` | kinematic mock GIF in `docs/assets/`. Not a flight |

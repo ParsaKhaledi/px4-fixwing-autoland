@@ -15,4 +15,8 @@ else
 fi
 export DISPLAY HOST_UID="${HOST_UID:-$(id -u)}" HOST_GID="${HOST_GID:-$(id -g)}"
 export LIBGL_ALWAYS_SOFTWARE=1
+# GUI world: stock PX4 baylands (Fuel terrain). cpu/CI keep PX4_GZ_WORLD=default.
+export PX4_GZ_WORLD="${PX4_GZ_WORLD:-baylands}"
+# QGC HOME bind: settings land in ./.qground on the host (see docker/compose.yaml).
+mkdir -p .qground
 exec scripts/run.sh gui "$@"

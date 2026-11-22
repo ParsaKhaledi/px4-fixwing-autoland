@@ -18,3 +18,7 @@ Rules every Dockerfile follows (checked by `tests/unit/test_repo_hygiene.py` and
 
 Profiles: `cpu` (headless, CI), `gui` (local X11, software GL), `gpu` (NVIDIA,
 untested), `test` (fake RL + grader). See [../docs/architecture.md](../docs/architecture.md).
+
+The image prefix is `${IMAGE_REGISTRY:-fwrl}` and the tag is `${IMAGE_TAG:-0.1.0}`.
+Local builds stay on `fwrl/<name>:0.1.0`. CI can point both at GHCR without
+changing these Dockerfiles ([../docs/ci.md](../docs/ci.md)).

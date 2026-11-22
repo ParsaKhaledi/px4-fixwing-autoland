@@ -4,10 +4,14 @@
 |---|---|---|---|---|
 | Unit | `unit` | Python 3.12 + pytest, pyyaml | `pytest -m unit` | always |
 | Contract | `contract` | same | `pytest -m contract` | always |
-| SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | when `RUN_SITL_E2E=true` |
-| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh px4_land` (main), `nominal`, `failure dropout` | when `RUN_SITL_E2E=true` |
+| SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | `workflow_dispatch` (`e2e_mode=integration`), or locally |
+| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh px4_land` (main), `nominal`, `failure dropout` | `px4_land` on every push and pull request; other modes by `workflow_dispatch` |
 
 All SITL tests use the **headless cpu profile** plus the `test` profile. No test needs the GUI.
+
+GitHub Actions runs `px4_land` after the image build. The other SITL modes stay
+local commands, or a `workflow_dispatch` of `.github/workflows/ci.yml`. The
+old `RUN_SITL_E2E` variable is not read. See [ci.md](ci.md).
 
 ## Offline (no Docker, no ROS)
 

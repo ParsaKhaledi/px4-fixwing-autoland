@@ -1,0 +1,47 @@
+---
+description: Use official PX4 / ROS 2 / px4_msgs docs via /search-web before changing mission or SITL code
+globs: src/mission_service/**/*,src/fake_rl/**/*,src/rl_landing_interfaces/**/*,includes/px4_params/**/*,docker/px4_sitl/**/*,docker/micro_xrce_agent/**/*,docs/rl_interface.md,docs/px4_and_mission.md,docs/architecture.md
+alwaysApply: false
+---
+
+# PX4 upstream docs (mission + simulation)
+
+This stack pins **PX4 `v1.17.0`** and **px4_msgs `v1.17.0`** (see `.env.example`). Do not invent flight-mode, MAVLink, uORB, DDS topic, or message-field behavior from memory.
+
+## Before coding
+
+1. Run **`/search-web`** (Context.dev `web-search`) with a focused query and
+   `site:docs.px4.io` and/or `site:github.com/PX4`. Prefer official hits over blogs.
+2. Open the matching guide or msg page (scrape/fetch if needed). Prefer
+   **https://docs.px4.io/v1.17/en/** (this pin); fall back to `main` and note drift.
+3. For ROS 2 topic names/QoS, confirm the topic is in `dds_topics.yaml` / the
+   DDS topics doc — only those uORB messages are on the ROS 2 graph.
+4. For field layouts, prefer `px4_msgs` `.msg` on the release branch that matches
+   the pin, plus the PX4 uORB msg doc page.
+
+Put the same `/search-web` step in any subagent prompt that changes mission or SITL behavior.
+
+## Canonical starting points (re-find with /search-web if links move)
+
+| Need | Search / page |
+|---|---|
+| PX4 v1.17 home | https://docs.px4.io/v1.17/en/ |
+| ROS 2 + uXRCE-DDS | `.../ros2/user_guide` · `.../middleware/uxrce_dds` |
+| Topics on the wire | `.../middleware/dds_topics` |
+| FW mission / land / RTL | `.../flight_modes_fw/mission` · `land` · `return` |
+| Gazebo SITL vehicles | `.../sim_gazebo_gz/vehicles` (`gz_rc_cessna`) |
+| uORB msg reference | `.../msg_docs/` (e.g. `VehicleCommand`) |
+| px4_msgs definitions | https://github.com/PX4/px4_msgs (`release/1.17` or tag `v1.17.0`) · `msg/` |
+| Release notes | https://docs.px4.io/main/en/releases/1.17 |
+
+Example `/search-web` queries:
+
+- `site:docs.px4.io fixed-wing mission landing FW_LND_ANG`
+- `site:docs.px4.io dds_topics VehicleCommand OffboardControlMode`
+- `site:github.com/PX4/px4_msgs VehicleLocalPosition release/1.17`
+
+## Repo-local contract (after upstream docs)
+
+Mission MVP and RL I/O still follow this repo: `state_machine.py`,
+`landing_pattern.py`, `mission.yaml`, `docs/rl_interface.md`. Upstream docs
+explain PX4; they do not override the RL handshake or the shipped yaml defaults.

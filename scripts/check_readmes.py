@@ -7,7 +7,18 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP = {".git", "artifacts", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "resource"}
+# .qground is QGC's runtime home (gui profile). It is not a project folder.
+SKIP = {
+    ".git",
+    ".qground",
+    "artifacts",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "build",
+    "resource",
+}
 
 
 def missing_readmes(root: Path = ROOT) -> list[Path]:

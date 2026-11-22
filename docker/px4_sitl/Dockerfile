@@ -106,6 +106,8 @@ COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
 # Re-apply PX4_PARAM_* after the airframe's param set-default. See the file.
 COPY docker/px4_sitl/4003_gz_rc_cessna.post \
      /px4/build/px4_sitl_default/etc/init.d-posix/airframes/4003_gz_rc_cessna.post
+# Custom FW runway world (also bind-mounted from includes/gz for live edits).
+COPY includes/gz/runway.sdf /px4/Tools/simulation/gz/worlds/runway.sdf
 
 # Non-root user (uid/gid 1000 by default, overridable at build time).
 ARG APP_UID=1000

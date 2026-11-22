@@ -30,3 +30,8 @@ read `GRAPH_REPORT.md` anyway, then open the files it names.
 - RL I/O contract: `docs/rl_interface.md`. Messages:
   `src/rl_landing_interfaces/msg/`. Fake RL and grader: `src/fake_rl/`.
 - Commands and snapshots: `src/mission_service/mission_service/model.py`.
+
+When changing mission or SITL behavior, follow
+`.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against
+`docs.px4.io` (prefer the v1.17 guide) and `PX4/px4_msgs` before inventing
+modes, topics, or message fields.
