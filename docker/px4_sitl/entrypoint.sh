@@ -46,6 +46,8 @@ export PX4_PARAM_UXRCE_DDS_AG_IP="${ip_int}"
 log "uXRCE-DDS agent ${AGENT_HOST}=${agent_ip} (UXRCE_DDS_AG_IP=${ip_int})"
 
 # --- 3. run PX4 ----------------------------------------------------------------------
+# Best-effort. This image stays at its build uid (1000 in CI) while the host
+# directory may belong to someone else. A failed mkdir must not abort SITL.
 mkdir -p "${ART_DIR}" 2>/dev/null || true
 copy_logs() {
   if [[ -d "${BUILD_DIR}/rootfs/log" ]] && mkdir -p "${ART_DIR}/ulog"; then

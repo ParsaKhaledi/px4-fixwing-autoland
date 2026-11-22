@@ -45,6 +45,18 @@ with the runner's extra 300 s compose grace, still fit, plus the image pull.
 `./artifacts` is uploaded as `e2e-<sha>` (14 days). Unit JUnit and coverage
 are `unit-results`.
 
+The flight images are built as uid 1000. A GitHub-hosted runner is uid 1001
+and creates `./artifacts/<RUN_ID>` as itself (mode 0755). The e2e job exports
+`HOST_UID` and `HOST_GID` from `id -u` and `id -g` before `scripts/ci_e2e.sh`.
+`mission_service`, `fake_rl` and `e2e_grader` run as that user, so they can
+write the directory. `fake_rl` does not write a file there; the grader writes
+`grade_<mode>.json` and the mission service writes its log.
+`px4_sitl` keeps the image user, because `/px4` is owned by uid 1000.
+`scripts/e2e_runner.py` opens the run directory (`0777`) when `GITHUB_ACTIONS`
+is set, so the ulog copy still lands. `scripts/ci_e2e.sh`, `scripts/run.sh`
+and `scripts/ci_build.sh` write the same ids into a newly created `.env`,
+which is what a local user who is not uid 1000 needs.
+
 GUI and GPU profiles are not selected. The `qgc` image is built and, on
 `main`, pushed, so a broken Dockerfile fails CI. The QGroundControl process
 is not started.

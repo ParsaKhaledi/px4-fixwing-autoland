@@ -2,12 +2,12 @@
 
 | Script | Purpose |
 |---|---|
-| `run.sh <profiles…>` | start the stack with a fresh `RUN_ID` (`scripts/run.sh cpu`, `scripts/run.sh cpu test`) |
+| `run.sh <profiles…>` | start the stack with a fresh `RUN_ID` (`scripts/run.sh cpu`, `scripts/run.sh cpu test`). Sets `HOST_UID`/`HOST_GID` from `id` when creating `.env` |
 | `gui_up.sh` | local GUI: `xhost +local:docker`, `DISPLAY` check, software GL, then `run.sh gui` |
 | `ci_lint.sh` | all static checks |
 | `ci_unit.sh` | unit + contract tests with JUnit and coverage |
-| `ci_build.sh` | build the cpu + test images |
-| `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py` |
+| `ci_build.sh` | build the cpu + test images. Writes this user's uid into a new `.env` so the image user matches |
+| `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py`. Sets `HOST_UID`/`HOST_GID` from `id` before compose |
 | `ghcr_retain.py` | point GHCR `latest` at a commit sha and delete older versions |
 | `e2e_runner.py` | world reset, timeout, crash detection, bounded retries, artifact collection |
 | `make_demo_gif.py` | renders `docs/assets/demo.gif` from the kinematic mock (illustrative, not a flight) |

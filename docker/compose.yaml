@@ -23,6 +23,10 @@ x-common-env: &common-env
 
 x-ros-app: &ros-app
   image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+  # Runtime user, not the image's baked-in uid. Published images are uid 1000.
+  # The process that creates ./artifacts/<RUN_ID> may not be (GitHub-hosted
+  # runners are uid 1001), and a 0755 directory then rejects mission_service.log.
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   build:
     context: ..
     dockerfile: docker/ros_apps/Dockerfile
@@ -79,6 +83,9 @@ services:
         PX4_TAG: ${PX4_TAG:-v1.17.0}
         APP_UID: ${HOST_UID:-1000}
         APP_GID: ${HOST_GID:-1000}
+    # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
+    # Remapping the process would make SITL unable to write its rootfs.
+    # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.
     depends_on:
       micro_xrce_agent:
         condition: service_healthy

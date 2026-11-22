@@ -22,3 +22,7 @@ untested), `test` (fake RL + grader). See [../docs/architecture.md](../docs/arch
 The image prefix is `${IMAGE_REGISTRY:-fwrl}` and the tag is `${IMAGE_TAG:-0.1.0}`.
 Local builds stay on `fwrl/<name>:0.1.0`. CI can point both at GHCR without
 changing these Dockerfiles ([../docs/ci.md](../docs/ci.md)).
+
+`mission_service`, `fake_rl` and `e2e_grader` run as `${HOST_UID}:${HOST_GID}`
+so they can write `./artifacts`. `px4_sitl` keeps the uid baked into the image.
+CI builds that uid as 1000; the e2e job passes the runner's uid at start.

@@ -281,6 +281,13 @@ jobs:
       - name: Headless flight
         run: |
           set -euo pipefail
+          # Images are built as uid 1000. ubuntu-24.04 runners are uid 1001 and
+          # create ./artifacts/<RUN_ID> as themselves. ROS services run as
+          # HOST_UID (docker/compose.yaml). px4_sitl stays uid 1000; the runner
+          # opens that directory (GITHUB_ACTIONS) so the ulog copy still works.
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
           for name in px4_sitl micro_xrce_agent ros_apps; do
             docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
           done

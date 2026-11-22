@@ -105,6 +105,14 @@ def test_ci_publishes_commit_images_from_main(root):
         assert image in wf
 
 
+def test_ros_apps_run_as_the_host_user(compose):
+    expected = "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    for name in ("mission_service", "fake_rl", "e2e_grader"):
+        assert compose["services"][name]["user"] == expected
+    # /px4 is owned by the image uid. Remapping that process breaks SITL.
+    assert "user" not in compose["services"]["px4_sitl"]
+
+
 def test_compose_image_registry_override(compose):
     for name, svc in compose["services"].items():
         image = svc["image"]

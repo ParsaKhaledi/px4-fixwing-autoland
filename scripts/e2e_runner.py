@@ -4,7 +4,9 @@
 For each attempt (bounded by E2E_MAX_RETRIES):
   1. ``docker compose down -v`` -> fresh Gazebo world and PX4 state (world reset).
   2. ``docker compose --profile cpu --profile test up --exit-code-from e2e_grader``
-     with a new RUN_ID and a wall-clock timeout.
+     with a new RUN_ID and a wall-clock timeout. ROS apps run as HOST_UID
+     (this user). On GitHub Actions the run directory is mode 0777 so the
+     PX4 image, built as uid 1000, can still copy ulogs.
   3. Collect ``docker compose logs`` and container exit codes into the run folder.
   4. If the grader passed/failed cleanly -> stop and return its code.
      If PX4/Gazebo/agent crashed or the run hung -> retry (bounded).
@@ -19,6 +21,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -47,6 +50,43 @@ class Attempt:
     grader_rc: int | None
     crashed: list[str]
     timed_out: bool
+
+
+def current_ids() -> tuple[str, str]:
+    """Uid and gid of this process, as strings for Compose."""
+    return str(os.getuid()), str(os.getgid())
+
+
+def render_env(example: str, uid: str, gid: str) -> str:
+    """Replace the example file's HOST_UID/HOST_GID with this user's ids.
+
+    ``.env.example`` ships 1000. That is the published image uid, not the
+    GitHub-hosted runner (1001), and not every laptop.
+    """
+    text = re.sub(r"(?m)^HOST_UID=.*$", f"HOST_UID={uid}", example)
+    return re.sub(r"(?m)^HOST_GID=.*$", f"HOST_GID={gid}", text)
+
+
+def ensure_env(root: Path, uid: str, gid: str) -> None:
+    """Create ``.env`` from the example once, with this user's ids filled in."""
+    env_path = root / ".env"
+    if env_path.exists():
+        return
+    example = root / ".env.example"
+    env_path.write_text(render_env(example.read_text(), uid, gid))
+
+
+def prepare_run_dir(run_dir: Path) -> None:
+    """Create the host artifact folder before ``compose up``.
+
+    The directory is owned by this process. ROS containers run as the same
+    uid, so they can write it. ``px4_sitl`` does not: its image user stays
+    1000. On a GitHub-hosted runner, open the directory so that copy works.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # GITHUB_ACTIONS is set by the runner itself. Local runs keep the umask.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        run_dir.chmod(0o777)
 
 
 def log(msg: str, **fields: object) -> None:
@@ -93,7 +133,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
         "E2E_TIMEOUT_S": str(int(timeout_s)),
     }
     run_dir = ROOT / "artifacts" / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    prepare_run_dir(run_dir)
     compose("down", "-v", "--remove-orphans", env=env)  # world reset between runs
     log("attempt_start", run_id=run_id, mode=mode, scenario=scenario)
     timed_out = False
@@ -127,6 +167,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     scenario = args.scenario or DEFAULT_SCENARIO[args.mode]
     base_env = dict(os.environ)
+    # This process creates artifacts/<RUN_ID>. Compose prefers the process
+    # environment over .env, so a copied example that still says 1000 cannot
+    # leave the ROS containers on the wrong uid.
+    uid, gid = current_ids()
+    base_env.setdefault("HOST_UID", uid)
+    base_env.setdefault("HOST_GID", gid)
+    ensure_env(ROOT, base_env["HOST_UID"], base_env["HOST_GID"])
     # Parsa's acceptance limit. Exported so a previously built grader image
     # uses 30 m even if its baked-in default is older.
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "30")
@@ -147,8 +194,6 @@ def main(argv: list[str] | None = None) -> int:
             already = 0.0
         if already < min_delay:
             base_env["FAKE_RL_TAKEOVER_DELAY_S"] = str(int(min_delay))
-    if not (ROOT / ".env").exists():
-        (ROOT / ".env").write_text((ROOT / ".env.example").read_text())
     for attempt in range(1, args.retries + 2):
         res = run_attempt(args.mode, scenario, args.timeout, base_env)
         infra_problem = res.timed_out or bool(res.crashed) or res.grader_rc in (None, 3)

@@ -16,4 +16,6 @@ Run (inside `fwrl/ros_apps`): `ros2 run mission_service mission_node`
 | `LOG_*`, `RUN_ID`, `ARTIFACTS_DIR` | | see docs/config_reference.md |
 
 Outputs in `artifacts/<run_id>/`: `mission_service.log` (JSON lines),
-`ground_setup.json`, `transitions.json`.
+`ground_setup.json`, `transitions.json`. If the log file cannot be opened
+the node warns on stderr and keeps running. `ground_setup.json` and
+`transitions.json` already ignore a failed write.

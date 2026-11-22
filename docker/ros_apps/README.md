@@ -7,7 +7,7 @@ One image for all ROS 2 Python apps (`mission_service`, `fake_rl`, `e2e_grader`)
 
 **Runtime stage**:
 - the install space, `python3-yaml` and `pymavlink==2.4.50`
-- a non-root user
+- a non-root user. Compose also sets `user:` to `HOST_UID:HOST_GID` at start, so a prebuilt image (uid 1000) still writes `./artifacts` as the host user
 - `FASTDDS_BUILTIN_TRANSPORTS=UDPv4`, because shared memory doesn't work between containers
 
 | File | Purpose |
