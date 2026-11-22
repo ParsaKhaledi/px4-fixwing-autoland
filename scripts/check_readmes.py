@@ -19,6 +19,11 @@ def missing_readmes(root: Path = ROOT) -> list[Path]:
         # graphify's AST cache is regenerated and is not a documented folder.
         if "graphify-out" in rel.parts and "cache" in rel.parts:
             continue
+        # .github/ is exempt on purpose: GitHub shows .github/README.md on the
+        # repo front page instead of the root README. .github/workflows/README.md
+        # documents the CI config instead.
+        if rel == Path(".github"):
+            continue
         if not (d / "README.md").is_file():
             out.append(rel)
     return out
