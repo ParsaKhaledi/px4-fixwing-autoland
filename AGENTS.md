@@ -1,5 +1,8 @@
 # Agents
 
+This applies in a local clone as well as in CI. Install the graph tool once
+with `pip install graphifyy`. The human-facing notes are `docs/graphify.md`.
+
 Read `graphify-out/GRAPH_REPORT.md` before exploring this repository. Then
 query `graphify-out/graph.json` before grepping:
 
@@ -14,7 +17,8 @@ After code changes, regenerate from the repository root with `graphify update .`
 `graphify cluster-only . --no-label`, then
 `graphify export html --graph graphify-out/graph.json`.
 
-The graph is code only. Docs are not nodes.
+The graph is code only. Docs are not nodes. If `graphify` is not installed,
+read `GRAPH_REPORT.md` anyway, then open the files it names.
 
 - MVP flow: `src/mission_service/mission_service/state_machine.py`. Take off,
   loiter 10 s, waypoint 1 (~700 m, 40 m), waypoint 2 (~320 m, 30 m), log RL
@@ -22,7 +26,7 @@ The graph is code only. Docs are not nodes.
   The accepted flight (`20261121T185816Z`) used an 80 m trigger. The source
   `wp2_reach_m` of 15 m was not re-flown.
 - Landing items: `landing_pattern.py` and `src/mission_service/config/mission.yaml`.
-- ROS node: `src/mission_service/mission_service/node.py`.
+- ROS node and the RL listener: `src/mission_service/mission_service/node.py`.
 - RL I/O contract: `docs/rl_interface.md`. Messages:
   `src/rl_landing_interfaces/msg/`. Fake RL and grader: `src/fake_rl/`.
 - Commands and snapshots: `src/mission_service/mission_service/model.py`.

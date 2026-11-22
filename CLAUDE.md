@@ -1,10 +1,11 @@
 # Claude
 
-Same instructions as [AGENTS.md](AGENTS.md).
+Same instructions as [AGENTS.md](AGENTS.md). They apply in a local clone.
 
 Read `graphify-out/GRAPH_REPORT.md` first. Query the graph before grepping
 (`graphify query`, `graphify path`, `graphify explain`). After code changes
-run `graphify update .` from the repository root.
+run `graphify update .` from the repository root. Install with
+`pip install graphifyy` if the command is missing. Humans: [docs/graphify.md](docs/graphify.md).
 
 The MVP flow is `src/mission_service/mission_service/state_machine.py`. The
 RL I/O contract is `docs/rl_interface.md`.

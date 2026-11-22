@@ -1,0 +1,25 @@
+# Scripts
+
+[scripts/](../scripts/README.md) is the operator entry point. Nothing here
+changes the flight laws. The scripts start the stack, grade a run, or render
+a log that already exists.
+
+| Script | Use |
+|---|---|
+| `run.sh` | Compose up with a fresh `RUN_ID` |
+| `gui_up.sh` | X11 display, then the gui profile |
+| `ci_lint.sh` | ruff, mypy, shellcheck, hadolint, yamllint, README and coverage checks |
+| `ci_unit.sh` | unit and contract tests |
+| `ci_build.sh` | build the cpu and test images |
+| `ci_e2e.sh` | one headless SITL mode |
+| `e2e_runner.py` | timeout, crash detection, retries, artifact collection |
+| `render_ulog_demo.py` | turn a ulog into the flight MP4, GIF, and stills |
+| `make_demo_gif.py` | kinematic mock GIF in `docs/assets/`. Not a flight |
+| `build_validation_report.py` | `docs/validation_report.md` to PDF |
+| `build_guide.py` | the longer guide PDF |
+| `check_readmes.py` | every folder has a README |
+| `cleanup/` | prune old artifact directories and unused Docker data |
+
+`e2e_runner.py --mode px4_land` sets `MISSION_CFG__PX4_LAND__ENABLED=true`
+and scales `fake_rl` to 0. Other modes are `nominal`, `integration`, and the
+failure scenarios `silent`, `dropout`, `stale`, and `garbage`.

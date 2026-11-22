@@ -1,5 +1,27 @@
 # Architecture
 
+The stack is PX4 SITL and Gazebo behind the Micro XRCE-DDS agent. The mission
+service is the only component that commands PX4. The RL, when one is running,
+talks only to the mission service.
+
+```mermaid
+flowchart LR
+  subgraph sim [PX4 and Gazebo]
+    PX4[PX4 v1.17 SITL]
+    GZ[Gazebo gz_rc_cessna]
+    PX4 --- GZ
+  end
+  AGENT[Micro XRCE-DDS agent]
+  MS[mission_service]
+  RL[RL or fake_rl]
+  GR[e2e grader]
+  PX4 <-->|uXRCE-DDS UDP 8888| AGENT
+  AGENT <-->|ROS 2 topics| MS
+  MS -->|MAVLink UDP 14580 params and mission| PX4
+  RL <-->|/rl_landing/*| MS
+  MS -->|status and observation| GR
+```
+
 ![Architecture](assets/architecture.png)
 
 ## Containers (docker/compose.yaml)

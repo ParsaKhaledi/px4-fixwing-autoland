@@ -1,17 +1,35 @@
-# docs/
+# Documentation
 
-| File | Content |
+Start with the [repository README](../README.md). The accepted flight and
+the grader tables are in [validation_report.md](validation_report.md).
+
+## Project parts
+
+| Doc | Covers |
 |---|---|
-| `architecture.md` | containers, data paths, state machine |
-| `rl_interface.md` | **RL inputs and outputs**: topics, fields, units, frames, QoS, handshake, reject reasons, failure behaviour, minimal client |
-| `design_decisions.md` | FW offboard choice, landing, GPS-only EKF2, with PX4 source citations |
-| `config_reference.md` | mission.yaml, .env, params files |
-| `gui.md` | local GUI workflow (X11, software GL) |
-| `testing.md` | test levels and how to run them |
-| `coverage.md` | component → test map (checked in CI) |
-| `roadmap.md` | sim → RL integration → hardware |
-| `troubleshooting.md` | common problems |
-| `validation_report.md` | SITL runs, grader numbers, and the ulog plots |
-| `assets/` | diagrams (Mermaid sources + PNG) and the illustrative kinematic GIF |
-| `media/` | animated plot of a real ulog (mp4, gif, stills) |
-| `guide/` | source of the PDF guide |
+| [architecture.md](architecture.md) | Containers, DDS, MAVLink, and the state machine, with a diagram |
+| [docker.md](docker.md) | Images and Compose services |
+| [px4_and_mission.md](px4_and_mission.md) | GPS-only parameters and the waypoint mission |
+| [ros_nodes.md](ros_nodes.md) | ROS 2 nodes and the RL command listener |
+| [rl_interface.md](rl_interface.md) | RL topics, fields, units, and the handshake |
+| [scripts.md](scripts.md) | Build, lint, e2e, and plot scripts |
+| [e2e.md](e2e.md) | Unit, integration, and end-to-end tests |
+| [analysis.md](analysis.md) | How the flight plots and ulog numbers are made |
+| [media.md](media.md) | The flight GIF, MP4, and stills |
+| [graphify.md](graphify.md) | The code knowledge graph |
+
+## Design and operations
+
+| Doc | Covers |
+|---|---|
+| [design_decisions.md](design_decisions.md) | Why the landing, the EKF, and Offboard are set up this way |
+| [config_reference.md](config_reference.md) | `mission.yaml`, `.env`, and parameter keys |
+| [gui.md](gui.md) | Local Gazebo and QGroundControl |
+| [testing.md](testing.md) | How to run the tests, and what was run |
+| [coverage.md](coverage.md) | Component to test map |
+| [troubleshooting.md](troubleshooting.md) | Failures seen on this stack |
+| [roadmap.md](roadmap.md) | What is done and what is left |
+| [validation_report.md](validation_report.md) | Graded SITL runs. [PDF](validation_report.pdf) |
+
+`assets/` holds the architecture figures and the kinematic mock GIF.
+`media/` holds the real-flight plot. `guide/` is the source of the longer PDF.
