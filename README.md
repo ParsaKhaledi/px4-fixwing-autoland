@@ -60,22 +60,88 @@ The full table, the other runs, and the resource numbers are in
 
 ## Quick start
 
-Docker Engine 24+ with Compose v2, Linux x86_64. The first PX4 image build
-compiles the firmware.
+Requirements: Linux x86_64, Docker Engine 24+ with Compose v2. The first PX4
+image build compiles the firmware, so it takes a while.
+
+### 1. Create the default `.env`
 
 ```bash
 cp .env.example .env
+```
+
+Every value has a safe default, and CI uses the same defaults. These are the
+ones you are most likely to touch (all keys are in
+[docs/config_reference.md](docs/config_reference.md)):
+
+```dotenv
+COMPOSE_PROFILES=cpu          # cpu (headless) | gui (X11) | gpu (NVIDIA, untested)
+IMAGE_TAG=0.1.0
+PX4_TAG=v1.17.0
+ROS_TAG=jazzy-ros-base-noble
+XRCE_AGENT_TAG=v2.4.3
+QGC_VERSION=v5.1.5
+HOST_UID=1000                 # set to `id -u` so ./artifacts files are yours
+HOST_GID=1000                 # set to `id -g`
+PX4_HOME_LAT=47.397742
+PX4_HOME_LON=8.545594
+PX4_HOME_ALT=0                # keep 0, see the note in .env.example
+MISSION_FINAL_MODE=px4_mission_landing
+MISSION_CFG__PX4_LAND__ENABLED=false   # baseline MVP; the e2e sets true
+LOG_LEVEL=INFO
+DISPLAY=:0                    # gui profile only
+```
+
+### 2. Build the images
+
+```bash
+# all images used by the cpu and test profiles (what CI builds)
 scripts/ci_build.sh
+# same thing with plain Compose
+docker compose --profile cpu --profile test build
 
-# headless PX4, Gazebo, the agent, and the mission service
+# GUI images too (adds QGroundControl)
+docker compose --profile gui build
+
+# one image at a time
+docker compose build px4_sitl
+docker compose build micro_xrce_agent
+docker compose build mission_service
+docker compose --profile gui build qgc
+```
+
+Images are tagged `fwrl/<name>:${IMAGE_TAG}` (`px4_sitl`, `micro_xrce_agent`,
+`ros_apps`, `qgc`).
+
+### 3. Run with Docker Compose
+
+```bash
+# headless: XRCE agent, PX4 SITL + Gazebo, mission service
 docker compose --profile cpu up
+# or with a fresh RUN_ID and artifacts folder
+scripts/run.sh cpu
 
-# add the fake RL and the grader
+# with Gazebo GUI and QGroundControl (local desktop)
+xhost +local:docker
+docker compose --profile gui up
+# or: scripts/gui_up.sh
+
+# add the fake RL and the grader, exit with the grader's result
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 
-# the accepted baseline, one flight at a time
+# the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
 ```
+
+### 4. Watch, stop and clean up
+
+```bash
+docker compose ps
+docker compose logs -f mission_service
+docker compose --profile cpu --profile test --profile gui down
+xhost -local:docker           # if you opened X access for the gui profile
+```
+
+Flight logs and results land in `./artifacts/<RUN_ID>/`.
 
 | Profile | What starts |
 |---|---|
