@@ -60,3 +60,19 @@ def test_bad_level_falls_back_and_generated_run_id(capsys):
     run_id, _ = setup_logging("svc", {"LOG_LEVEL": "LOUD"})
     assert len(run_id) > 10
     assert make_run_id() != make_run_id()
+
+
+def test_unwritable_artifact_dir_warns_and_continues(capsys, tmp_path):
+    # The CI failure: the run directory exists, but this uid cannot create the log.
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    blocked.chmod(0o555)
+    try:
+        run_id, log_file = setup_logging("mission_service", {"RUN_ID": "blocked", "ARTIFACTS_DIR": str(tmp_path)})
+        assert run_id == "blocked" and log_file is None
+        event(get_logger("state_machine"), "still_logged")
+        captured = capsys.readouterr()
+        assert "fwrl warning" in captured.err and "Permission denied" in captured.err
+        assert "still_logged" in captured.out
+    finally:
+        blocked.chmod(0o755)

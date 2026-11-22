@@ -145,8 +145,14 @@ def main() -> int:
         "obs_count": len(node.obs),
         "status_count": len(node.statuses),
     }
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / f"grade_{mode}.json").write_text(json.dumps(out, indent=2, default=str))
+    grade_path = run_dir / f"grade_{mode}.json"
+    try:
+        # Same host directory as the mission log. A permission error must not
+        # discard a finished grade; the JSON is printed on stdout either way.
+        run_dir.mkdir(parents=True, exist_ok=True)
+        grade_path.write_text(json.dumps(out, indent=2, default=str))
+    except OSError as exc:
+        print(f"e2e_grader warning: cannot write {grade_path}: {exc}", file=sys.stderr)
     print(json.dumps(out, default=str))
     node.destroy_node()
     rclpy.shutdown()

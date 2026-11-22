@@ -23,6 +23,10 @@ x-common-env: &common-env
 
 x-ros-app: &ros-app
   image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+  # Runtime user, not the image's baked-in uid. Published images are uid 1000.
+  # The process that creates ./artifacts/<RUN_ID> may not be (GitHub-hosted
+  # runners are uid 1001), and a 0755 directory then rejects mission_service.log.
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   build:
     context: ..
     dockerfile: docker/ros_apps/Dockerfile
@@ -79,6 +83,9 @@ services:
         PX4_TAG: ${PX4_TAG:-v1.17.0}
         APP_UID: ${HOST_UID:-1000}
         APP_GID: ${HOST_GID:-1000}
+    # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
+    # Remapping the process would make SITL unable to write its rootfs.
+    # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.
     depends_on:
       micro_xrce_agent:
         condition: service_healthy
@@ -129,6 +136,9 @@ services:
     command: ["ros2", "run", "mission_service", "mission_node"]
     environment:
       <<: *common-env
+      # Numeric HOST_UID has no passwd entry. rclpy aborts creating //.ros/log
+      # unless HOME is writable. fake_rl and e2e_grader set the same value.
+      HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
       PX4_MAVLINK_URL: udpout:px4_sitl:14580
@@ -156,6 +166,7 @@ services:
     command: ["ros2", "run", "fake_rl", "fake_rl_node"]
     environment:
       <<: *common-env
+      HOME: /tmp
       FAKE_RL_SCENARIO: ${FAKE_RL_SCENARIO:-nominal}
       FAKE_RL_RATE_HZ: ${FAKE_RL_RATE_HZ:-20}
       FAKE_RL_DROPOUT_AFTER_S: ${FAKE_RL_DROPOUT_AFTER_S:-15}
@@ -170,6 +181,7 @@ services:
     command: ["ros2", "run", "fake_rl", "e2e_grader"]
     environment:
       <<: *common-env
+      HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       E2E_MODE: ${E2E_MODE:-nominal}
       E2E_TIMEOUT_S: ${E2E_TIMEOUT_S:-900}

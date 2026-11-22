@@ -107,6 +107,10 @@ def setup_logging(service: str, env: Mapping[str, str] | None = None) -> tuple[s
     """Configure the ``fwrl`` logger tree. Returns ``(run_id, log_file_or_None)``.
 
     Idempotent: calling it twice replaces the handlers instead of duplicating them.
+
+    A log file that cannot be created is a warning on stderr, not a crash.
+    stdout logging still works. The node used to die here on a CI runner whose
+    uid did not own ``$ARTIFACTS_DIR/$RUN_ID``.
     """
     env = os.environ if env is None else env
     run_id = env.get("RUN_ID") or make_run_id()
@@ -127,9 +131,15 @@ def setup_logging(service: str, env: Mapping[str, str] | None = None) -> tuple[s
     artifacts = env.get("ARTIFACTS_DIR")
     if artifacts:
         run_dir = Path(artifacts) / run_id
-        run_dir.mkdir(parents=True, exist_ok=True)
         log_file = run_dir / f"{service}.log"
-        handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+        try:
+            # Host-owned 0755 directory (CI runner uid 1001, image uid 1000).
+            # Opening the file must not take down the node.
+            run_dir.mkdir(parents=True, exist_ok=True)
+            handlers.append(logging.FileHandler(log_file, encoding="utf-8"))
+        except OSError as exc:
+            print(f"fwrl warning: cannot open log file {log_file}: {exc}", file=sys.stderr)
+            log_file = None
 
     for h in handlers:
         h.setLevel(logging.getLevelName(level_name))
