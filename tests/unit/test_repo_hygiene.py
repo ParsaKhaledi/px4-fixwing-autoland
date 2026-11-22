@@ -15,6 +15,12 @@ def test_every_folder_has_a_readme():
     assert missing_readmes() == []
 
 
+def test_qground_runtime_dir_is_not_a_project_folder(tmp_path):
+    (tmp_path / "README.md").write_text("root\n")
+    (tmp_path / ".qground" / "cache").mkdir(parents=True)
+    assert missing_readmes(tmp_path) == []
+
+
 def test_coverage_table_complete():
     assert check_coverage() == []
 
@@ -82,8 +88,28 @@ def test_ci_is_headless_cpu_only(root):
     wf = (root / ".github/workflows/ci.yml").read_text()
     assert "--profile gui" not in wf and "--profile gpu" not in wf
     assert "ci_e2e.sh" in wf and "timeout-minutes" in wf
+    assert "workflow_dispatch" in wf
+    assert "RUN_SITL_E2E" not in wf
     runner = (root / "scripts/e2e_runner.py").read_text()
     assert '"--profile", "cpu", "--profile", "test"' in runner and "gui" not in runner
+
+
+def test_ci_publishes_commit_images_from_main(root):
+    wf = (root / ".github/workflows/ci.yml").read_text()
+    assert "ghcr.io/parsakhaledi" in wf
+    assert "packages: write" in wf
+    assert "refs/heads/main" in wf
+    assert "scripts/ghcr_retain.py" in wf
+    assert "type=gha" in wf
+    for image in ("px4_sitl", "micro_xrce_agent", "ros_apps", "qgc"):
+        assert image in wf
+
+
+def test_compose_image_registry_override(compose):
+    for name, svc in compose["services"].items():
+        image = svc["image"]
+        assert image.startswith("${IMAGE_REGISTRY:-fwrl}/"), name
+        assert image.endswith(":${IMAGE_TAG:-0.1.0}"), name
 
 
 def test_every_python_module_has_a_docstring(root):

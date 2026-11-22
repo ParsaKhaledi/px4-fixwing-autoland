@@ -11,6 +11,9 @@ tests is [coverage.md](coverage.md).
 | `tests/e2e/` | `e2e` | Docker and `RUN_SITL=1` |
 | `tests/support/` | none | kinematic PX4 mock used by the unit tests |
 
+GitHub Actions runs `px4_land` on the images built in that workflow. Other
+modes are local, or a `workflow_dispatch`. See [ci.md](ci.md).
+
 The e2e runner is [scripts/e2e_runner.py](../scripts/e2e_runner.py). It brings
 up the cpu and test profiles, waits for the grader, and stores the grade
 under `artifacts/<run_id>/`. Exit 0 is a pass, 1 is a failed grade, 3 is a

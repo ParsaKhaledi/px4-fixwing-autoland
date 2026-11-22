@@ -55,7 +55,8 @@ the mission service exits with code 2.
 | Variable | Default | Meaning |
 |---|---|---|
 | `COMPOSE_PROFILES` | cpu | `cpu`, `gui`, `gpu`, with `,test` optional |
-| `IMAGE_TAG` | 0.1.0 | tag for the local `fwrl/*` images |
+| `IMAGE_REGISTRY` | fwrl | image name prefix. CI sets `ghcr.io/parsakhaledi`. Empty uses `fwrl` |
+| `IMAGE_TAG` | 0.1.0 | tag. Local builds use `0.1.0`. CI sets the commit sha |
 | `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.17.0, v1.17.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
 | `HOST_UID` / `HOST_GID` | 1000 | owner of the files in `./artifacts` |
 | `RUN_ID` | generated | names the artifacts folder |

@@ -1,0 +1,166 @@
+# Continuous integration
+
+GitHub Actions workflow: [.github/workflows/ci.yml](../.github/workflows/ci.yml).
+The job-by-job table is also in
+[.github/workflows/README.md](../.github/workflows/README.md). `.github/` has
+no README of its own, because GitHub would use that file as the repository
+front page.
+
+The workflow runs on every pull request, on every push to `main`, and from
+the Actions tab (`workflow_dispatch`).
+
+## Order
+
+`lint` and `unit` run together. `build` waits for both. `e2e` waits for
+`build` and flies the images that job produced. `retain` runs only after a
+green flight on `main`.
+
+| Stage | Script | Workflow job |
+|---|---|---|
+| Lint | `scripts/ci_lint.sh` | `lint` |
+| Unit and contract | `scripts/ci_unit.sh` | `unit` |
+| Image build | `scripts/ci_build.sh`, plus the `qgc` image | `build` (Buildx, not the shell script) |
+| Headless flight | `scripts/ci_e2e.sh` / `scripts/e2e_runner.py` | `e2e` |
+| Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
+
+`scripts/ci_build.sh` is the local command for the cpu and test images. The
+workflow does not call it. Buildx is what can push to GHCR and reuse the
+Actions layer cache. The images and the build-args are the same ones Compose
+uses, and the workflow also builds `qgc`.
+
+## What the flight runs
+
+The default flight is `px4_land` (cpu profile + test profile, `fake_rl`
+scaled to 0 by the runner). `workflow_dispatch` inputs:
+
+| Input | Default | Values |
+|---|---|---|
+| `e2e_mode` | `px4_land` | `px4_land`, `integration`, `nominal`, `failure` |
+| `e2e_scenario` | empty (the mode's default) | a `fake_rl` scenario name |
+
+`E2E_TIMEOUT_S` is 900. `E2E_MAX_RETRIES` is 2, and a retry happens only after
+a crash or a timeout. The job timeout is 90 minutes so three attempts, each
+with the runner's extra 300 s compose grace, still fit, plus the image pull.
+
+`./artifacts` is uploaded as `e2e-<sha>` (14 days). Unit JUnit and coverage
+are `unit-results`.
+
+GUI and GPU profiles are not selected. The `qgc` image is built and, on
+`main`, pushed, so a broken Dockerfile fails CI. The QGroundControl process
+is not started.
+
+## Images
+
+| Image | Tag on `main` | Used by the flight |
+|---|---|---|
+| `ghcr.io/parsakhaledi/px4_sitl` | `<sha>`, and `latest` after the flight passes | yes |
+| `ghcr.io/parsakhaledi/micro_xrce_agent` | same | yes |
+| `ghcr.io/parsakhaledi/ros_apps` | same | yes (`mission_service`, `fake_rl`, `e2e_grader`) |
+| `ghcr.io/parsakhaledi/qgc` | same | no |
+
+Pull requests do not push. The build job loads `px4_sitl`,
+`micro_xrce_agent`, and `ros_apps`, uploads them, and the flight job loads
+those archives. The tags are still
+`ghcr.io/parsakhaledi/<image>:<sha>`, so Compose sees the same names it sees
+on `main`. `qgc` is built on the pull request and not uploaded.
+
+A push to `main` logs in with `GITHUB_TOKEN` (`packages: write`), pushes the
+sha tag only, and the flight job pulls that tag. `latest` is not moved until
+the flight passes. A failed flight leaves the previous `latest` tag where it
+was. The sha tag of the failed build stays until a later green `main` run
+deletes it.
+
+The build uses Buildx with `cache-from` / `cache-to` `type=gha`, one scope
+per image, `mode=max`, so the PX4 compile stage is cached and not only the
+final layer. `ignore-error=true` is set because the Actions cache limit is
+10 GB and a full PX4 cache can exceed it. A cache miss rebuilds. The build
+still succeeds. Provenance (`mode=min`) is on only when the image is pushed.
+Loading an image into the local docker engine cannot carry attestations, so
+pull-request builds turn provenance off.
+
+Build-args are the pinned versions from `.env.example`: PX4 `v1.17.0`,
+px4_msgs `v1.17.0`, ROS `jazzy-ros-base-noble`, Micro XRCE-DDS Agent `v2.4.3`,
+QGroundControl `v5.1.5`, pymavlink `2.4.50`, Ubuntu `24.04`.
+
+## Using the images locally
+
+Compose image names are `${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG:-0.1.0}`.
+With the values in `.env.example`, a local `docker compose build` still
+produces `fwrl/<name>:0.1.0`. Nothing in the Dockerfiles changed.
+
+To run a published build:
+
+```bash
+export IMAGE_REGISTRY=ghcr.io/parsakhaledi
+export IMAGE_TAG=<40-character sha>   # or the latest tag, after a green main run
+docker compose --profile cpu pull
+docker compose --profile cpu up
+```
+
+`latest` here is a moving tag on GHCR. It is not a base image. The Dockerfiles
+do not use it.
+
+## Retention
+
+`scripts/ghcr_retain.py` runs after a successful `e2e` on `main`:
+
+1. Resolve `<image>:<sha>` from GHCR and remember that digest.
+2. Walk the manifest. An OCI index or Docker manifest list contributes every
+   child (one per architecture, plus attestation manifests). The OCI
+   referrers API contributes anything that points at those digests.
+3. PUT the same manifest bytes to the `latest` tag and read it back. If the
+   digest differs, the script exits and deletes nothing.
+4. List package versions. Delete every version whose digest is not in the
+   keep set and whose tags do not include this sha.
+
+Untagged manifests that the registry could not classify are not deleted. That
+is the case when the tag points at a single image manifest and the referrers
+API is missing: an attestation can sit beside the image with no tag, and
+deleting it is not required for a pull, but the script leaves it rather than
+guess. When the tag points at an index, the children are known, so older
+untagged manifests are deleted.
+
+A cancelled run can stop midway through the deletes. The next green `main`
+run is idempotent and finishes the cleanup.
+
+## Timeouts
+
+| Job | Limit | Why |
+|---|---|---|
+| `lint`, `unit` | 15 min | static checks and pytest |
+| `build` | 150 min | cold PX4 compile, plus saving the image on a pull request |
+| `e2e` | 90 min | pull or load, then up to three 900 s flights |
+| `retain` | 20 min | a few registry and API calls per image |
+
+A new push to the same ref cancels the run already in progress.
+
+## Repository settings
+
+The workflow asks for `packages: write` and `actions: write` on the jobs that
+need them. GitHub still caps the token at the repository's workflow
+permission. These are the settings that have to match. No extra Actions
+secret is used.
+
+1. **Workflow permissions** (required for the push, the layer cache, and the
+   delete). Settings → Actions → General → Workflow permissions → **Read and
+   write permissions** → Save.
+   If this stays on "Read repository contents and packages permissions", the
+   push and the retain job fail with HTTP 403.
+
+2. **Package visibility** (optional). The first `main` push creates
+   `https://github.com/users/ParsaKhaledi/packages/container/package/<name>`
+   for `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc`.
+   Packages created by `GITHUB_TOKEN` are **private**. This repository's
+   Actions can pull them. To make one public: open the package → Package
+   settings → Change visibility → Public. Leave them private if only CI
+   should pull.
+
+3. **Actions access on the package** (only if retain returns 403 after step 1).
+   Open the package → Package settings → Manage Actions access → add
+   `ParsaKhaledi/px4-fixwing-autoland` with **Write**. Packages pushed by
+   `GITHUB_TOKEN` from this workflow are linked by the
+   `org.opencontainers.image.source` label; this step is the fallback when
+   that link did not grant delete.
+
+The old repository variable `RUN_SITL_E2E` is not read anymore. Do not set it
+for this workflow.

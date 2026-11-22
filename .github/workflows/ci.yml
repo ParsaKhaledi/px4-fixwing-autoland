@@ -1,6 +1,20 @@
-# CI: lint -> unit/contract -> build images -> headless SITL (cpu profile only).
-# The GUI profiles are never used here. Expensive SITL jobs are gated by the repo
-# variable RUN_SITL_E2E ("true" to enable) instead of being deleted.
+# CI for the PX4 fixed-wing SITL stack.
+#
+# Order: lint and unit together, then image build, then one headless flight,
+# then (main only) GHCR retention. GUI and GPU profiles are never selected.
+# QGroundControl is built and, on main, pushed. It is not started.
+#
+# Images: ghcr.io/parsakhaledi/<name>:<commit sha>
+#   px4_sitl, micro_xrce_agent, ros_apps, qgc
+# Push happens only when github.ref is refs/heads/main. Pull requests build
+# and fly the same tags from a job artifact, without publishing them.
+# After the flight passes on main, scripts/ghcr_retain.py points the latest
+# tag at that sha and deletes every older version. Index children and
+# attestation manifests of the kept digest stay.
+#
+# Compose reads IMAGE_REGISTRY and IMAGE_TAG. This workflow sets both. A
+# local build leaves them at fwrl and 0.1.0 (see .env.example).
+
 name: ci
 
 on:
@@ -8,107 +22,307 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      e2e_mode:
+        description: Headless mode passed to scripts/ci_e2e.sh
+        type: choice
+        options:
+          - px4_land
+          - integration
+          - nominal
+          - failure
+        default: px4_land
+      e2e_scenario:
+        description: fake_rl scenario; empty uses the mode default
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGE_REGISTRY: ghcr.io/parsakhaledi
+  PYTHON_VERSION: "3.12"
+
 jobs:
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup Python
+        # actions/setup-python v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Install linters
         run: |
-          pip install ruff==0.8.6 mypy==1.14.1 types-PyYAML yamllint==1.35.1 pyyaml pytest
-          sudo apt-get update && sudo apt-get install -y shellcheck
-          sudo wget -qO /usr/local/bin/hadolint \
+          set -euo pipefail
+          python3 -m pip install \
+            ruff==0.8.6 \
+            mypy==1.14.1 \
+            types-PyYAML==6.0.12.20261113 \
+            yamllint==1.35.1 \
+            pyyaml==6.0.4 \
+            pytest==9.2.0
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          sudo curl -fsSL -o /usr/local/bin/hadolint \
             https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64
           sudo chmod +x /usr/local/bin/hadolint
-      - run: scripts/ci_lint.sh
+      - name: Static checks
+        run: scripts/ci_lint.sh
 
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: "3.12"
-      - run: pip install pytest pytest-cov pyyaml
-      - run: scripts/ci_unit.sh
-      - uses: actions/upload-artifact@v4
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install test dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install pytest==9.2.0 pytest-cov==7.1.0 pyyaml==6.0.4
+      - name: Unit and contract tests
+        run: scripts/ci_unit.sh
+      - name: Upload unit results
         if: always()
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: unit-results
           path: artifacts/unit
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
 
   build:
     needs: [lint, unit]
-    if: vars.RUN_SITL_E2E == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Build images (cpu + test profiles) with layer cache
-        env:
-          # Services sit behind the cpu profile. Bake omits profiled services
-          # unless the profile is active, and then the named targets are missing.
-          COMPOSE_PROFILES: cpu
-        run: |
-          cp .env.example .env
-          docker buildx bake --file compose.yaml --set '*.cache-from=type=gha' \
-            --set '*.cache-to=type=gha,mode=max' --load \
-            micro_xrce_agent px4_sitl mission_service
-      - name: Save images for the SITL jobs
-        run: docker save fwrl/micro_xrce_agent:0.1.0 fwrl/px4_sitl:0.1.0 fwrl/ros_apps:0.1.0 | gzip > images.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: images
-          path: images.tar.gz
-          retention-days: 1
-
-  sitl:
-    needs: build
-    if: vars.RUN_SITL_E2E == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Cold PX4 compile plus exporting the image. A cache hit finishes sooner.
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+      actions: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - mode: px4_land
-            scenario: px4_land
-          - mode: integration
-            scenario: silent
-          - mode: nominal
-            scenario: nominal
-          - mode: failure
-            scenario: dropout
-          - mode: failure
-            scenario: silent
-          - mode: failure
-            scenario: garbage
-          - mode: failure
-            scenario: stale
+          - image: px4_sitl
+            dockerfile: docker/px4_sitl/Dockerfile
+            build_args: |
+              UBUNTU_TAG=24.04
+              PX4_TAG=v1.17.0
+              APP_UID=1000
+              APP_GID=1000
+          - image: micro_xrce_agent
+            dockerfile: docker/micro_xrce_agent/Dockerfile
+            build_args: |
+              UBUNTU_TAG=24.04
+              XRCE_AGENT_TAG=v2.4.3
+              APP_UID=1000
+              APP_GID=1000
+          - image: ros_apps
+            dockerfile: docker/ros_apps/Dockerfile
+            build_args: |
+              ROS_TAG=jazzy-ros-base-noble
+              PX4_MSGS_TAG=v1.17.0
+              PYMAVLINK_VERSION=2.4.50
+              APP_UID=1000
+              APP_GID=1000
+          - image: qgc
+            dockerfile: docker/qgc/Dockerfile
+            build_args: |
+              UBUNTU_TAG=24.04
+              QGC_VERSION=v5.1.5
+              APP_UID=1000
+              APP_GID=1000
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Free disk for the PX4 compile
+        if: matrix.image == 'px4_sitl'
+        run: |
+          set -euo pipefail
+          # Hosted runners fill the disk with SDKs this image never uses.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        # docker/login-action v4.8.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
-          name: images
-      - run: gunzip -c images.tar.gz | docker load
-      - name: Headless SITL run (cpu profile, bounded retry on crash)
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Setup Buildx
+        # docker/setup-buildx-action v4.4.1
+        # The container driver can push an attestation index. The docker driver cannot.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Build image
+        # docker/build-push-action v7.4.0
+        # mode=max keeps the PX4 compile stage, not only the final layer.
+        # ignore-error: the Actions cache cap is 10 GB; a full PX4 cache can miss it.
+        # Provenance is off unless we are pushing. The docker exporter cannot load attestations.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          load: ${{ github.ref != 'refs/heads/main' }}
+          provenance: ${{ github.ref == 'refs/heads/main' && 'mode=min' || 'false' }}
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}:${{ github.sha }}
+          build-args: ${{ matrix.build_args }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=${{ matrix.image }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max,ignore-error=true
+      - name: Save the image for the flight job
+        if: github.ref != 'refs/heads/main' && matrix.image != 'qgc'
         env:
-          E2E_MAX_RETRIES: "2"
-          E2E_TIMEOUT_S: "1200"
-        run: scripts/ci_e2e.sh ${{ matrix.mode }} ${{ matrix.scenario }}
-      - uses: actions/upload-artifact@v4
-        if: always()
+          IMAGE_NAME: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          # The flight job is another runner. Drop the builder cache first so
+          # `docker save` has room for the loaded image.
+          docker buildx prune -af
+          docker save "${IMAGE_REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}" -o image.tar
+          df -h
+      - name: Upload the image
+        if: github.ref != 'refs/heads/main' && matrix.image != 'qgc'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: sitl-${{ matrix.mode }}-${{ matrix.scenario }}
+          name: image-${{ matrix.image }}
+          path: image.tar
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-24.04
+    # Three attempts of E2E_TIMEOUT_S (900) plus the runner's 300 s grace, plus the pull.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      E2E_TIMEOUT_S: "900"
+      E2E_MAX_RETRIES: "2"
+      E2E_MODE: ${{ github.event.inputs.e2e_mode || 'px4_land' }}
+      E2E_SCENARIO: ${{ github.event.inputs.e2e_scenario || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the images this commit pushed
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker pull "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}"
+          done
+      - name: Download images built on this run
+        if: github.ref != 'refs/heads/main'
+        # actions/download-artifact v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: image-*
+          merge-multiple: false
+      - name: Load images built on this run
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(image-*/image.tar)
+          if [ "${#archives[@]}" -ne 3 ]; then
+            echo "expected px4_sitl, micro_xrce_agent and ros_apps archives, found ${#archives[@]}" >&2
+            exit 1
+          fi
+          for archive in "${archives[@]}"; do
+            docker load -i "${archive}"
+          done
+      - name: Headless flight
+        run: |
+          set -euo pipefail
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
+          done
+          if [ -n "${E2E_SCENARIO}" ]; then
+            scripts/ci_e2e.sh "${E2E_MODE}" "${E2E_SCENARIO}"
+          else
+            scripts/ci_e2e.sh "${E2E_MODE}"
+          fi
+      - name: Upload flight artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-${{ github.sha }}
           path: artifacts
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+
+  retain:
+    needs: e2e
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Tag latest and delete older GHCR versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          KEEP_SHA: ${{ github.sha }}
+          PACKAGE_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ghcr_retain.py \
+            --owner "${PACKAGE_OWNER}" \
+            --actor "${GITHUB_ACTOR}" \
+            --sha "${KEEP_SHA}"

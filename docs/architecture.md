@@ -37,6 +37,9 @@ flowchart LR
 | `qgc` | `fwrl/qgc` | gui, gpu | QGroundControl v5.1.5 (AppImage, extracted), shares `px4_sitl`'s network namespace |
 | `gz_gui_gpu` | `fwrl/px4_sitl` | gpu | Gazebo GUI with an NVIDIA device reservation (untested) |
 
+The `fwrl/` prefix is `${IMAGE_REGISTRY:-fwrl}`. A local build leaves it
+unset. CI sets `ghcr.io/parsakhaledi` and sets the tag to the commit sha.
+
 - One named network: `fwrl_simnet`.
 - Start order is driven by healthchecks: agent healthy → px4 healthy (gz running,
   `vehicle_status` published, uXRCE client "Running, connected") → mission healthy

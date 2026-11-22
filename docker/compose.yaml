@@ -5,6 +5,10 @@
 #   docker compose --profile gpu up                       # + GUI with NVIDIA GPU (not tested here)
 #   docker compose --profile cpu --profile test up        # + fake RL + grader (CI e2e)
 # Configuration: .env (copy from .env.example). Paths below are relative to docker/.
+# Image names are ${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG:-0.1.0}.
+# Unset, that is the local fwrl/<name>:0.1.0 tag. CI sets IMAGE_REGISTRY to
+# ghcr.io/parsakhaledi and IMAGE_TAG to the commit sha. A local build does
+# not need either variable.
 
 x-common-env: &common-env
   RUN_ID: ${RUN_ID:-manual}
@@ -18,7 +22,7 @@ x-common-env: &common-env
   RMW_IMPLEMENTATION: rmw_fastrtps_cpp
 
 x-ros-app: &ros-app
-  image: fwrl/ros_apps:${IMAGE_TAG:-0.1.0}
+  image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
   build:
     context: ..
     dockerfile: docker/ros_apps/Dockerfile
@@ -47,7 +51,7 @@ services:
   # ------------------------------------------------------------------ core (cpu/gpu/gui)
   micro_xrce_agent:
     profiles: [cpu, gpu, gui]
-    image: fwrl/micro_xrce_agent:${IMAGE_TAG:-0.1.0}
+    image: "${IMAGE_REGISTRY:-fwrl}/micro_xrce_agent:${IMAGE_TAG:-0.1.0}"
     build:
       context: ..
       dockerfile: docker/micro_xrce_agent/Dockerfile
@@ -67,7 +71,7 @@ services:
 
   px4_sitl:
     profiles: [cpu, gpu, gui]
-    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    image: "${IMAGE_REGISTRY:-fwrl}/px4_sitl:${IMAGE_TAG:-0.1.0}"
     build:
       context: ..
       dockerfile: docker/px4_sitl/Dockerfile
@@ -169,7 +173,7 @@ services:
   # ------------------------------------------------------------------ gui profile (local only)
   gz_gui:
     profiles: [gui]
-    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    image: "${IMAGE_REGISTRY:-fwrl}/px4_sitl:${IMAGE_TAG:-0.1.0}"
     depends_on:
       px4_sitl:
         condition: service_healthy
@@ -186,7 +190,7 @@ services:
 
   qgc:
     profiles: [gui, gpu]
-    image: fwrl/qgc:${IMAGE_TAG:-0.1.0}
+    image: "${IMAGE_REGISTRY:-fwrl}/qgc:${IMAGE_TAG:-0.1.0}"
     build:
       context: ..
       dockerfile: docker/qgc/Dockerfile
@@ -209,7 +213,7 @@ services:
   # ------------------------------------------------------------------ gpu profile (untested)
   gz_gui_gpu:
     profiles: [gpu]
-    image: fwrl/px4_sitl:${IMAGE_TAG:-0.1.0}
+    image: "${IMAGE_REGISTRY:-fwrl}/px4_sitl:${IMAGE_TAG:-0.1.0}"
     depends_on:
       px4_sitl:
         condition: service_healthy

@@ -94,7 +94,7 @@ DISPLAY=:0                    # gui profile only
 ### 2. Build the images
 
 ```bash
-# all images used by the cpu and test profiles (what CI builds)
+# cpu and test images. CI builds these and also builds the qgc image.
 scripts/ci_build.sh
 # same thing with plain Compose
 docker compose --profile cpu --profile test build
@@ -109,8 +109,9 @@ docker compose build mission_service
 docker compose --profile gui build qgc
 ```
 
-Images are tagged `fwrl/<name>:${IMAGE_TAG}` (`px4_sitl`, `micro_xrce_agent`,
-`ros_apps`, `qgc`).
+Images are named `${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG}` (`px4_sitl`,
+`micro_xrce_agent`, `ros_apps`, `qgc`). Unset, that is `fwrl/<name>:0.1.0`.
+CI sets the registry to `ghcr.io/parsakhaledi` and the tag to the commit sha.
 
 ### 3. Run with Docker Compose
 
@@ -153,11 +154,30 @@ Flight logs and results land in `./artifacts/<RUN_ID>/`.
 Run one Compose project at a time. A second `up` removes the network of the
 first. GUI notes are in [docs/gui.md](docs/gui.md).
 
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests, on pushes
+to `main`, and from `workflow_dispatch`.
+
+| Job | What |
+|---|---|
+| `lint` | `scripts/ci_lint.sh` |
+| `unit` | `scripts/ci_unit.sh` |
+| `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
+| `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
+
+Images are pushed to `ghcr.io/parsakhaledi/<name>:<sha>` only from `main`.
+Pull requests build and fly without pushing. The flight on `main` pulls the
+sha the build job pushed. Details, retention, and the repository settings
+this needs are in [docs/ci.md](docs/ci.md).
+
 ## Layout
 
 | Path | What it is |
 |---|---|
 | [docs/](docs/README.md) | Index of the design, the RL contract, and the validation report |
+| [docs/ci.md](docs/ci.md) | GitHub Actions, GHCR tags, and retention |
 | [docs/architecture.md](docs/architecture.md) | Containers, data paths, and the state machine |
 | [docs/rl_interface.md](docs/rl_interface.md) | RL topics, units, and the handshake |
 | [docs/validation_report.md](docs/validation_report.md) | Every graded SITL run |
