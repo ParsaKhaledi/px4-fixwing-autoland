@@ -13,5 +13,6 @@
 | `Holding at N m above landing waypoint` and the mode flips between Mission and Loiter | landing abort. `FW_LND_USETER` must be 0 and `FW_LND_ABORT` 0 on this rangefinder-less vehicle; the firmware defaults (1 and 3) abort when `dist_bottom` is never valid. |
 | Container restarts | `PX4_MAX_RESTARTS` bounds it. The mission resets to IDLE, at most `retries.command_attempts` times. |
 | GUI problems | see [gui.md](gui.md). |
+| Missing model, or a Fuel download / timeout while loading `baylands` | The world must use `model://baylands` and `model://coast_water`, and `/opt/gz_models` must contain both (image built with `GZ_BAYLANDS=1`). `GZ_FUEL_CACHE_PATH` (`/tmp/gz_fuel`) staying empty means nothing was fetched. Rebuild `px4_sitl` if that directory is missing. |
 | GHCR push or delete returns 403 | Settings → Actions → General → Workflow permissions → Read and write. If it still fails, the package's Manage Actions access must grant this repository Write. See [ci.md](ci.md). |
 | Cleanup | `python3 -m scripts.cleanup --down --artifacts 5 --dry-run` (drop `--dry-run` to act; it only touches this project's resources). |

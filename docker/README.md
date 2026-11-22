@@ -22,3 +22,7 @@ untested), `test` (fake RL + grader). See [../docs/architecture.md](../docs/arch
 The image prefix is `${IMAGE_REGISTRY:-fwrl}` and the tag is `${IMAGE_TAG:-0.1.0}`.
 Local builds stay on `fwrl/<name>:0.1.0`. CI can point both at GHCR without
 changing these Dockerfiles ([../docs/ci.md](../docs/ci.md)).
+
+`compose.offline.yaml` sets `simnet` `internal: true` for an offline check
+(containers still reach each other). Merge it with the root compose file.
+See [../docs/docker.md](../docs/docker.md).

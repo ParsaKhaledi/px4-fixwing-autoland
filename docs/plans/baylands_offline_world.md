@@ -1,7 +1,8 @@
 # Plan: bake the Baylands world into the px4_sitl image (offline)
 
-Status: **plan only**. Nothing in this file is implemented yet. Written
-2026-11-22 for a separate build run. Branch `feat/baylands-offline-world`.
+Status: **implemented** on `feat/baylands-offline-world` (2026-11-22). The
+steps below are the design the code follows. Measurements from the build run
+are in the last section.
 
 ## Verdict
 
@@ -313,3 +314,42 @@ or the CI permission work on `fix/ci-artifacts-uid`.
   indication of changes. `ATTRIBUTION.md` in the image and in `docs/docker.md`
   covers this. PX4-gazebo-models is BSD-3, so keep its notice in the copied
   world.
+
+## Build run results (2026-11-22)
+
+`unzip` does not create missing parent directories, so the `gz_assets` stage
+runs `mkdir -p` before extracting. Park z stayed at `-0.58`.
+
+| Measurement | Result |
+|---|---|
+| Image `Size` without the models (`GZ_BAYLANDS=0`, tag `nobaylands`) | 595,406,313 bytes |
+| Image `Size` with the models (`fwrl/px4_sitl:0.1.0`) | 746,909,471 bytes |
+| Stored increase | 151,503,158 bytes (145 MB) |
+| `/opt/gz_models` in the container (`du -sh`) | 407 MB |
+| `docker history` layer for `COPY /opt/gz_models` | 426 MB |
+
+The stored increase is smaller than the files because this Docker stores the
+layer compressed. The files themselves are the 407 MB.
+
+Offline `docker run --network none` (`gz sim -s -r -v 3 --iterations 50` on
+`baylands.sdf`): the world initialized (`World [baylands] initialized`), the
+run exited 0 in about 6 s, `GZ_FUEL_CACHE_PATH` had no files, and the log had
+no Fuel, download, missing-model, or `[Err]` lines. Collada `COLOR` inputs
+warn and are unused. `GZ_SIM_RESOURCE_PATH` after `gz_env.sh` is
+`/opt/gz_models:/px4/Tools/simulation/gz/models:/px4/Tools/simulation/gz/worlds`.
+
+Cessna on the internal compose network, `gz model -m rc_cessna_0 -p`, steady
+across 3 s: xyz `0.041 0.002 0.093` m, rpy `-0.014 0.049 -0.017` rad. z is
+inside the 0 to 0.1 m band, so the include pose replaces the model's own
+`-1.3` m pose. Fuel cache still empty. HTTPS to `fuel.gazebosim.org` failed
+with "Could not resolve host".
+
+Real-time factor while the cessna sat on the ground (`/world/baylands/stats`,
+four samples around iteration 34500): 0.9999 to 1.0007.
+
+Not verified: the mission service and the e2e flight. `dockerd` here was
+started without systemd and logged `Deleting nftables IPv4 rules` / IPv6
+errors. UDP from `px4_sitl` to the agent did not arrive on the internal
+network or on a normal bridge (`uxrce_dds_client` stayed `Running,
+disconnected`, TCP connect to the agent timed out). That is this daemon, not
+the world. CI stays on `default`. No workflow file was changed.

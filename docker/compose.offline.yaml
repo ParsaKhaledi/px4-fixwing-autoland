@@ -1,0 +1,9 @@
+# Overlay for an offline stack check. Merge with the root compose file:
+#   PX4_GZ_WORLD=baylands docker compose -f compose.yaml -f docker/compose.offline.yaml --profile cpu up
+# simnet stays a bridge the containers can use, and internal stops egress.
+# px4_sitl cannot use --network none: entrypoint.sh resolves micro_xrce_agent.
+networks:
+  simnet:
+    name: fwrl_simnet
+    driver: bridge
+    internal: true

@@ -36,5 +36,49 @@ so the home altitude is left at 0 m. The GUI profile is documented in
 [gui.md](gui.md). On the host used for the accepted flight, the Gazebo camera
 stays in the terrain and the QGC image has no runnable binary.
 
+## Offline Gazebo assets
+
+`PX4_GZ_WORLD=baylands` uses `includes/gz/baylands.sdf`. That file includes
+`model://baylands` and `model://coast_water`. The `gz_assets` stage of
+`docker/px4_sitl/Dockerfile` downloads both from Gazebo Fuel at build time:
+
+| Model | Fuel version | SHA-256 of the zip |
+|---|---|---|
+| OpenRobotics/baylands | 3 | `a6576c36823b61566b408a8cee2df97e9c926c3a004f1be6855680ace67f8f9b` |
+| OpenRobotics/Coast Water | 3 | `41235ac0fec648ef6e31f392c06400daa39177eb5a5e5fa26bc346b93142059d` |
+
+They unpack to `/opt/gz_models`. `GZ_SIM_RESOURCE_PATH=/opt/gz_models`.
+`GZ_FUEL_CACHE_PATH=/tmp/gz_fuel` is empty and stays empty, because no Fuel
+URI remains. Both models are CC-BY-4.0; the image carries
+`/opt/gz_models/ATTRIBUTION.md` (source:
+`docker/px4_sitl/gz_models_ATTRIBUTION.md`). The copied world keeps the
+PX4-gazebo-models BSD-3 notice.
+
+The park mesh is rotated 180° and shifted (`315 -181.7 -0.58 0 0 π`) so the
+cessna, still spawned at world `0 0 0`, sits on a flat strip. Home lat/lon
+are unchanged. On the build host the image grew by 145 MB stored (the models
+are 407 MB in the container; Docker compresses the layer). The cessna rested
+at z 0.093 m. Details are in
+[plans/baylands_offline_world.md](plans/baylands_offline_world.md).
+
+`GZ_BAYLANDS=0` builds the image without the meshes (about 400 MB smaller).
+Baylands then fails to load. CI keeps `PX4_GZ_WORLD=default`.
+
+Offline check (Gazebo alone, no network):
+
+```bash
+docker run --rm --network none --entrypoint bash fwrl/px4_sitl:0.1.0 -c '
+  source /px4/build/px4_sitl_default/rootfs/gz_env.sh
+  export GZ_SIM_SERVER_CONFIG_PATH=$PX4_GZ_SERVER_CONFIG
+  timeout 90 gz sim -s -r -v 4 --iterations 200 $PX4_GZ_WORLDS/baylands.sdf'
+```
+
+Full stack with no egress (the agent must still be reachable by name):
+
+```bash
+PX4_GZ_WORLD=baylands docker compose \
+  -f compose.yaml -f docker/compose.offline.yaml --profile cpu up
+```
+
 Build the cpu and test images with `scripts/ci_build.sh`. CI builds those and
 `qgc` with Buildx ([ci.md](ci.md)).
