@@ -1,17 +1,17 @@
 # Graph Report - workspace  (2026-11-22)
 
 ## Corpus Check
-- 81 files · ~53,942 words
+- 81 files · ~54,111 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: (none) 8, .msg 5, .mmd 3)
 
 ## Summary
-- 1223 nodes · 2605 edges · 77 communities (54 shown, 23 thin omitted)
+- 1223 nodes · 2608 edges · 78 communities (55 shown, 23 thin omitted)
 - Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 223 edges (avg confidence: 0.91)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e6ae0d52`
+- Built from commit: `55431634`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -38,14 +38,14 @@
 - test_e2e_runner_unit.py
 - e2e_grader
 - ghcr_retain.py
-- gz_gui
+- px4_sitl
 - hooks
 - mission.yaml
 - rules
 - gz_gui_gpu
 - services
 - MockPx4
-- environment
+- healthcheck
 - landing_target
 - x-common-env
 - limits
@@ -57,6 +57,7 @@
 - handover_gate
 - with
 - px4_sitl/entrypoint.sh
+- micro_xrce_agent
 - gui_up.sh
 - compose.yaml
 - failsafe
@@ -96,21 +97,21 @@
 10. `FakeRlBrain` - 20 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `main()` --indirect_call--> `log()`  [INFERRED]
-  src/mission_service/mission_service/node.py → scripts/e2e_runner.py
-- `run_closed_loop()` --uses--> `ForwardSetpoint`  [INFERRED]
-  tests/support/harness.py → src/mission_service/mission_service/model.py
 - `run_closed_loop()` --uses--> `Px4Command`  [INFERRED]
   tests/support/harness.py → src/mission_service/mission_service/model.py
 - `MockPx4` --uses--> `Px4Command`  [INFERRED]
   tests/support/kinematic_mock.py → src/mission_service/mission_service/model.py
 - `commands()` --uses--> `Px4Command`  [INFERRED]
   tests/unit/test_state_machine.py → src/mission_service/mission_service/model.py
+- `run_closed_loop()` --uses--> `RequestGroundSetup`  [INFERRED]
+  tests/support/harness.py → src/mission_service/mission_service/model.py
+- `test_idle_to_arm_requests_ground_setup_and_sends_takeoff_then_arm()` --uses--> `RequestGroundSetup`  [INFERRED]
+  tests/unit/test_state_machine.py → src/mission_service/mission_service/model.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (77 total, 23 thin omitted)
+## Communities (78 total, 23 thin omitted)
 
 ### Community 0 - "MissionStateMachine"
 Cohesion: 0.05
@@ -142,7 +143,7 @@ Nodes (35): ForwardSetpoint, RlRequestIn, RlRequestType, cfg_warmup(), commands(
 
 ### Community 8 - "environment"
 Cohesion: 0.05
-Nodes (64): micro_xrce_agent, environment, ARTIFACTS_DIR, E2E_LOITER_ALT_TOL_M, E2E_LOITER_RADIUS_TOL_M, E2E_MAX_OBS_DELAY_S, E2E_MODE, E2E_TIMEOUT_S (+56 more)
+Nodes (62): environment, ALL_PROXY, ARTIFACTS_DIR, DISPLAY, E2E_LOITER_ALT_TOL_M, E2E_LOITER_RADIUS_TOL_M, E2E_MAX_OBS_DELAY_S, E2E_MODE (+54 more)
 
 ### Community 9 - "log"
 Cohesion: 0.06
@@ -196,9 +197,9 @@ Nodes (8): command, image, networks, profiles, restart, user, volumes, e2e_grade
 Cohesion: 0.06
 Nodes (33): absorb_referencing_versions(), child_digests(), GhcrClient, GhcrError, is_index(), main(), media_type(), next_page() (+25 more)
 
-### Community 22 - "gz_gui"
-Cohesion: 0.29
-Nodes (7): entrypoint, image, network_mode, profiles, restart, volumes, gz_gui
+### Community 22 - "px4_sitl"
+Cohesion: 0.22
+Nodes (9): micro_xrce_agent, condition, depends_on, image, networks, profiles, restart, volumes (+1 more)
 
 ### Community 23 - "hooks"
 Cohesion: 0.15
@@ -220,9 +221,9 @@ Nodes (11): resources, deploy, entrypoint, image, network_mode, profiles, restar
 Cohesion: 0.13
 Nodes (14): networks, simnet, services, driver, name, x-gui-env, DISPLAY, QT_X11_NO_MITSHM (+6 more)
 
-### Community 29 - "environment"
-Cohesion: 0.21
-Nodes (14): ALL_PROXY, DISPLAY, GZ_GUI_RENDER_ENGINE, HOME, http_proxy, https_proxy, LIBGL_ALWAYS_SOFTWARE, NVIDIA_DRIVER_CAPABILITIES (+6 more)
+### Community 29 - "healthcheck"
+Cohesion: 0.54
+Nodes (8): interval, retries, start_period, test, timeout, healthcheck, healthcheck, healthcheck
 
 ### Community 30 - "landing_target"
 Cohesion: 0.20
@@ -267,6 +268,10 @@ Nodes (26): with, build-args, cache-from, cache-to, compression-level, context, 
 ### Community 41 - "px4_sitl/entrypoint.sh"
 Cohesion: 0.60
 Nodes (5): copy_logs(), log(), on_term(), PX4_PARAM_UXRCE_DDS_AG_IP, entrypoint.sh script
+
+### Community 42 - "micro_xrce_agent"
+Cohesion: 0.33
+Nodes (6): command, image, networks, profiles, restart, micro_xrce_agent
 
 ### Community 43 - "gui_up.sh"
 Cohesion: 0.33
@@ -329,23 +334,23 @@ Cohesion: 0.33
 Nodes (6): GITHUB_ACTOR, GITHUB_TOKEN, IMAGE_NAME, KEEP_SHA, PACKAGE_OWNER, env
 
 ## Knowledge Gaps
-- **8 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_UID`, `HOST_GID`, `LIBGL_ALWAYS_SOFTWARE`, `PX4_GZ_WORLD` (+3 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 555 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **8 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID`, `LIBGL_ALWAYS_SOFTWARE`, `PX4_GZ_WORLD` (+3 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 554 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **23 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `MissionStateMachine` connect `MissionStateMachine` to `mission_service/node.py`, `state_machine.py`, `test_state_machine.py`, `run_closed_loop`, `RlCommandIn`, `MockPx4`, `math`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+  _High betweenness centrality (0.027) - this node is a cross-community bridge._
 - **Are the 16 inferred relationships involving `MissionStateMachine` (e.g. with `MissionNode` and `MissionConfig`) actually correct?**
   _`MissionStateMachine` has 16 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_UID`, `HOST_GID` to the rest of the system?**
+- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID` to the rest of the system?**
   _8 weakly-connected nodes found - possible missing edges._
 - **Should `MissionStateMachine` be split into smaller, more focused modules?**
   _Cohesion score 0.05448774466584377 - nodes in this community are weakly interconnected._
-- **Why does `ConfigError` connect `config.py` to `mission_service/node.py`, `event`?**
-  _High betweenness centrality (0.018) - this node is a cross-community bridge._
+- **Why does `event()` connect `event` to `MissionStateMachine`, `log`, `state_machine.py`, `mission_service/node.py`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
 - **Are the 17 inferred relationships involving `VehicleSnapshot` (e.g. with `MissionNode` and `build_observation()`) actually correct?**
   _`VehicleSnapshot` has 17 INFERRED edges - model-reasoned connections that need verification._
 - **Should `config.py` be split into smaller, more focused modules?**

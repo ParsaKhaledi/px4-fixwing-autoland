@@ -109,6 +109,8 @@ def test_ros_apps_run_as_the_host_user(compose):
     expected = "${HOST_UID:-1000}:${HOST_GID:-1000}"
     for name in ("mission_service", "fake_rl", "e2e_grader"):
         assert compose["services"][name]["user"] == expected
+        # A numeric uid has no passwd entry. rclpy needs a writable HOME.
+        assert compose["services"][name]["environment"]["HOME"] == "/tmp"
     # /px4 is owned by the image uid. Remapping that process breaks SITL.
     assert "user" not in compose["services"]["px4_sitl"]
 
