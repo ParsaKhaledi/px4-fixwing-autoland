@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The RL landing app</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  html { font-size: 11pt; }
+  body {
+    margin: 0 auto;
+    max-width: 180mm;
+    color: #1c1c1c;
+    font-family: "Liberation Serif", "Nimbus Roman", Georgia, serif;
+    line-height: 1.45;
+  }
+  h1, h2, h3 {
+    font-family: "Liberation Sans", "Nimbus Sans", Arial, sans-serif;
+    line-height: 1.25;
+    page-break-after: avoid;
+  }
+  h1 { font-size: 20pt; font-weight: 700; margin: 0 0 0.3em; }
+  h2 { font-size: 14pt; margin: 1.4em 0 0.4em; border-bottom: 0.4pt solid #bbb; padding-bottom: 0.15em; }
+  h3 { font-size: 12pt; margin: 1.1em 0 0.3em; }
+  p { margin: 0.45em 0; }
+  .meta { color: #444; font-family: "Liberation Sans", Arial, sans-serif; font-size: 9.5pt; margin-bottom: 1.2em; }
+  a { color: #1c1c1c; }
+  code, pre, .path {
+    font-family: "Liberation Mono", "Nimbus Mono PS", monospace;
+    font-size: 9pt;
+  }
+  code { background: #f3f3f3; padding: 0 0.2em; }
+  pre {
+    background: #f6f6f6;
+    border: 0.4pt solid #ddd;
+    padding: 0.6em 0.8em;
+    white-space: pre;
+    overflow-x: auto;
+    page-break-inside: avoid;
+    line-height: 1.35;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0.6em 0 0.9em;
+    font-family: "Liberation Sans", Arial, sans-serif;
+    font-size: 8.6pt;
+    line-height: 1.3;
+    page-break-inside: avoid;
+  }
+  th, td {
+    border: 0.4pt solid #ccc;
+    padding: 3px 5px;
+    vertical-align: top;
+    text-align: left;
+  }
+  th { background: #f0f0f0; font-weight: 600; }
+  figure {
+    margin: 0.8em 0 1em;
+    page-break-inside: avoid;
+  }
+  figcaption {
+    font-family: "Liberation Sans", Arial, sans-serif;
+    font-size: 9pt;
+    color: #333;
+    margin-top: 0.3em;
+  }
+  svg { width: 100%; height: auto; display: block; }
+  .box { fill: #fff; stroke: #222; stroke-width: 1.2; }
+  .arrow { stroke: #222; stroke-width: 1.2; fill: none; marker-end: url(#arrow); }
+  .label { font-family: "Liberation Sans", Arial, sans-serif; font-size: 11px; fill: #111; }
+  .small { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10px; fill: #333; }
+  ul, ol { margin: 0.3em 0 0.6em; padding-left: 1.2em; }
+  li { margin: 0.2em 0; }
+  nav ol { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10pt; }
+</style>
+</head>
+<body>
+
+<h1>The RL landing app</h1>
+<p class="meta">PX4 fixed-wing landing simulation. Contract as of the repository at the time of this PDF. Source of the numbers: <code>docs/rl_interface.md</code>, <code>src/mission_service/config/mission.yaml</code>, and <code>src/rl_landing_interfaces/msg</code>.</p>
+
+<p>Your RL landing app is a separate ROS 2 node. It is not a file in this repository. It reads three topics from the mission service and writes two topics back. The mission service is the only program in this stack that commands the aircraft.</p>
+
+<nav>
+<h2>Contents</h2>
+<ol>
+  <li><a href="#place">Where you run it</a></li>
+  <li><a href="#two">Two flights</a></li>
+  <li><a href="#read">What you read</a></li>
+  <li><a href="#frames">Frames and units</a></li>
+  <li><a href="#write">What you write</a></li>
+  <li><a href="#hand">Handshake</a></li>
+  <li><a href="#forward">What an accepted command becomes</a></li>
+  <li><a href="#reject">Clamps and reject reasons</a></li>
+  <li><a href="#fail">When control comes back</a></li>
+  <li><a href="#why">Why it is built this way</a></li>
+  <li><a href="#not">What you do not publish</a></li>
+  <li><a href="#client">A minimal client</a></li>
+</ol>
+</nav>
+
+<h2 id="place">Where you run it</h2>
+
+<p>Start with the aircraft and the one node that is allowed to command it.</p>
+
+<figure>
+<svg viewBox="0 0 640 120" role="img">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect class="box" x="20" y="30" width="160" height="52" rx="3"/>
+  <text class="label" x="100" y="52" text-anchor="middle">PX4 SITL</text>
+  <text class="small" x="100" y="68" text-anchor="middle">Gazebo, gz_rc_cessna</text>
+  <line class="arrow" x1="180" y1="48" x2="250" y2="48"/>
+  <line class="arrow" x1="250" y1="68" x2="180" y2="68"/>
+  <text class="small" x="215" y="24" text-anchor="middle">uXRCE-DDS</text>
+  <text class="small" x="215" y="100" text-anchor="middle">UDP 8888</text>
+  <rect class="box" x="250" y="30" width="180" height="52" rx="3"/>
+  <text class="label" x="340" y="52" text-anchor="middle">mission service</text>
+  <text class="small" x="340" y="68" text-anchor="middle">mission_node</text>
+  <text class="small" x="500" y="58">MAVLink UDP 14580</text>
+  <text class="small" x="500" y="74">params and mission</text>
+</svg>
+<figcaption>Figure 1. PX4 and the mission service. Flight commands leave the mission service.</figcaption>
+</figure>
+
+<p>The mission service publishes the picture of the flight that your policy is allowed to see.</p>
+
+<figure>
+<svg viewBox="0 0 640 150" role="img">
+  <rect class="box" x="20" y="48" width="160" height="48" rx="3"/>
+  <text class="label" x="100" y="76" text-anchor="middle">mission service</text>
+  <line class="arrow" x1="180" y1="72" x2="300" y2="72"/>
+  <text class="small" x="240" y="40" text-anchor="middle">landing_target</text>
+  <text class="small" x="240" y="56" text-anchor="middle">status, 2 Hz</text>
+  <text class="small" x="240" y="108" text-anchor="middle">observation, 20 Hz</text>
+  <rect class="box" x="300" y="48" width="160" height="48" rx="3"/>
+  <text class="label" x="380" y="76" text-anchor="middle">your RL app</text>
+</svg>
+<figcaption>Figure 2. The same stack, plus the three topics you subscribe to.</figcaption>
+</figure>
+
+<p>You answer on two topics. The mission service checks them. Then it talks to PX4.</p>
+
+<figure>
+<svg viewBox="0 0 640 170" role="img">
+  <rect class="box" x="16" y="58" width="140" height="48" rx="3"/>
+  <text class="label" x="86" y="86" text-anchor="middle">PX4</text>
+  <line class="arrow" x1="156" y1="74" x2="210" y2="74"/>
+  <line class="arrow" x1="210" y1="92" x2="156" y2="92"/>
+  <rect class="box" x="210" y="58" width="150" height="48" rx="3"/>
+  <text class="label" x="285" y="86" text-anchor="middle">mission service</text>
+  <line class="arrow" x1="360" y1="70" x2="450" y2="70"/>
+  <line class="arrow" x1="450" y1="96" x2="360" y2="96"/>
+  <text class="small" x="405" y="48" text-anchor="middle">target, status, observation</text>
+  <text class="small" x="405" y="130" text-anchor="middle">request, command</text>
+  <rect class="box" x="450" y="58" width="150" height="48" rx="3"/>
+  <text class="label" x="525" y="86" text-anchor="middle">your RL app</text>
+</svg>
+<figcaption>Figure 3. Commands come back through the mission service. They do not go to PX4 from your process.</figcaption>
+</figure>
+
+<p>Put the app on the same ROS 2 graph as <code>mission_service</code>. Transport is ROS 2 Jazzy DDS. <code>ROS_DOMAIN_ID</code> defaults to 0. The RMW is <code>rmw_fastrtps_cpp</code>. Containers set <code>FASTDDS_BUILTIN_TRANSPORTS</code> to <code>UDPv4</code>, because shared memory does not cross container boundaries.</p>
+
+<p>The Docker network is the bridge named <code>fwrl_simnet</code>. The image that already builds the messages is <code>fwrl/ros_apps</code>, from <code>docker/ros_apps/Dockerfile</code>. That image builds <code>px4_msgs</code> at v1.17.0 and the package <code>rl_landing_interfaces</code>.</p>
+
+<p>Copy the <code>fake_rl</code> service in <code>docker/compose.yaml</code>. Use your image, or that image with your command. Join <code>simnet</code>. Start after <code>mission_service</code> is healthy. You can also run the node on the host if the domain id matches.</p>
+
+<p><code>fake_rl</code> is the reference client. It lives in the <code>test</code> profile and runs <code>ros2 run fake_rl fake_rl_node</code>. Its scenarios exercise the handshake. They are not a landing policy. The node name in that package is <code>fake_rl</code>.</p>
+
+<h2 id="two">Two flights</h2>
+
+<p>The shipped file <code>src/mission_service/config/mission.yaml</code> sets <code>px4_land.enabled</code> to false. That is the flight where your commands can be flown. The end-to-end runner sets <code>MISSION_CFG__PX4_LAND__ENABLED</code> to true for the baseline demo, and it scales <code>fake_rl</code> to zero.</p>
+
+<table>
+  <thead>
+    <tr><th>Flight</th><th><code>px4_land.enabled</code></th><th>Your process</th><th>What happens to <code>RlCommand</code></th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Baseline demo</td>
+      <td>true, from the runner only</td>
+      <td>not started</td>
+      <td>Logged on the leg from waypoint 1 to waypoint 2. Never forwarded. Offboard is never entered. <code>ready_for_rl</code> stays false.</td>
+    </tr>
+    <tr>
+      <td>RL-guided</td>
+      <td>false, the yaml default</td>
+      <td><code>fake_rl</code>, or your node in its place</td>
+      <td>Checked, clamped, then sent as fixed-wing setpoints after Offboard starts.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>On the baseline, waypoint 1 is 40 m above home and about 700 m before touchdown. Waypoint 2 is 30 m above home and about 320 m before touchdown. The loiter hold is 10 s. Return to launch uses <code>RTL_TYPE</code> 1, so PX4 flies the uploaded landing pattern.</p>
+
+<p>To be flown, leave <code>px4_land.enabled</code> false. Wait until <code>ready_for_rl</code> is true. Then send <code>TAKEOVER</code>.</p>
+
+<h2 id="read">What you read</h2>
+
+<p>Topic names are fixed in <code>src/mission_service/mission_service/topics.py</code>. The mission service publishes the first three. You publish the last two.</p>
+
+<table>
+  <thead>
+    <tr><th>Topic</th><th>Type</th><th>Direction</th><th>Rate</th><th>QoS</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>/rl_landing/landing_target</code></td>
+      <td><code>LandingTarget</code></td>
+      <td>mission to you</td>
+      <td>Once the touchdown altitude is known, and again if that altitude changes</td>
+      <td>reliable, transient local, keep last, depth 1</td>
+    </tr>
+    <tr>
+      <td><code>/rl_landing/status</code></td>
+      <td><code>RlStatus</code></td>
+      <td>mission to you</td>
+      <td>2 Hz, and again on every state change</td>
+      <td>reliable, volatile, keep last, depth 10</td>
+    </tr>
+    <tr>
+      <td><code>/rl_landing/observation</code></td>
+      <td><code>RlObservation</code></td>
+      <td>mission to you</td>
+      <td>20 Hz, while the PX4 link is up</td>
+      <td>reliable, volatile, keep last, depth 10</td>
+    </tr>
+    <tr>
+      <td><code>/rl_landing/request</code></td>
+      <td><code>RlRequest</code></td>
+      <td>you to mission</td>
+      <td>On each event</td>
+      <td>reliable, volatile, keep last, depth 10</td>
+    </tr>
+    <tr>
+      <td><code>/rl_landing/command</code></td>
+      <td><code>RlCommand</code></td>
+      <td>you to mission</td>
+      <td>10 to 20 Hz while you are in control</td>
+      <td>reliable, volatile, keep last, depth 10</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Subscribe to <code>landing_target</code> with transient local durability. A volatile subscriber can miss the latched sample. <code>fake_rl</code> does not subscribe to it. The gate distance and gate height are copied into every observation, and that copy is enough to fly.</p>
+
+<p>The PX4 link is up when a <code>vehicle_status</code> sample has arrived within 2.0 s. Observations stop while the link is down.</p>
+
+<h3>Landing target</h3>
+
+<p>Frame id is <code>wgs84</code>. The shipped touchdown is latitude 47.397742 and longitude 8.546923. Altitude is home altitude when <code>alt_amsl_m</code> is null. Heading is 90 degrees, published in radians. The runway is 300 m by 30 m. The glide slope is 5 degrees. The gate is 400 m before touchdown.</p>
+
+<p>Gate height is not a yaml field. It is <code>400 * tan(5°)</code>, which is 35.0 m above touchdown.</p>
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Unit</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>header</code></td><td>ROS time</td><td>Publish time. Frame id <code>wgs84</code>.</td></tr>
+    <tr><td><code>lat_deg</code>, <code>lon_deg</code></td><td>degrees</td><td>Touchdown, WGS-84.</td></tr>
+    <tr><td><code>alt_amsl_m</code></td><td>m AMSL</td><td>Touchdown altitude.</td></tr>
+    <tr><td><code>runway_heading_rad</code></td><td>rad</td><td>Landing direction, clockwise from true north.</td></tr>
+    <tr><td><code>runway_length_m</code>, <code>runway_width_m</code></td><td>m</td><td>300 and 30 in the shipped file.</td></tr>
+    <tr><td><code>glide_slope_deg</code></td><td>degrees</td><td>5.0 in the shipped file.</td></tr>
+    <tr><td><code>approach_gate_distance_m</code></td><td>m</td><td>Distance before touchdown. 400.0.</td></tr>
+    <tr><td><code>approach_gate_height_m</code></td><td>m</td><td>Computed height above touchdown.</td></tr>
+    <tr><td><code>final_mode</code></td><td>string</td><td><code>px4_mission_landing</code> or <code>rl_full</code>.</td></tr>
+  </tbody>
+</table>
+
+<p><code>px4_mission_landing</code> is the default. You fly to the gate. PX4 flies the flare. <code>rl_full</code> keeps you in control until touchdown. The 15 m altitude floor is dropped only in that mode, only during the guided approach, and only once you are at or inside the gate distance.</p>
+
+<h3>Status</h3>
+
+<p><code>ready_for_rl</code> means the mission will honour <code>TAKEOVER</code> for the current <code>session_id</code>. It becomes true when the loiter is captured, or while a takeover is already active. Capture means PX4 is in auto-loiter, the radius error is within 30 m of the 120 m circle, and the altitude error is within 10 m of 80 m above home.</p>
+
+<p>A new <code>session_id</code> is 12 hex characters. It is created at the takeoff-to-loiter transition, and only when <code>px4_land</code> is off. Before that the id is empty. On the baseline flight it stays empty.</p>
+
+<p>After Offboard is reached, <code>ready_for_rl</code> becomes false and <code>rl_in_control</code> becomes true. Do not send another <code>TAKEOVER</code> for the same session. If the mission enters <code>FAILSAFE_LOITER</code> and an attempt remains, it opens a new id and sets <code>ready_for_rl</code> true again. You must handshake with the new id. <code>max_rl_attempts</code> is 2.</p>
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>state</code>, <code>state_name</code></td><td>Current mission state. Values are below.</td></tr>
+    <tr><td><code>session_id</code></td><td>Current handshake id.</td></tr>
+    <tr><td><code>ready_for_rl</code></td><td>True when <code>TAKEOVER</code> will be honoured.</td></tr>
+    <tr><td><code>rl_in_control</code></td><td>True only after PX4 is in Offboard and the warmup count is done.</td></tr>
+    <tr><td><code>rl_attempt</code></td><td>1-based session count.</td></tr>
+    <tr><td><code>accepted_cmds</code>, <code>rejected_cmds</code></td><td>Counts for this session.</td></tr>
+    <tr><td><code>last_reject_reason</code></td><td>Last reject token.</td></tr>
+    <tr><td><code>detail</code></td><td>Last transition reason, truncated to 200 characters.</td></tr>
+    <tr><td><code>final_mode</code></td><td><code>px4_mission_landing</code> or <code>rl_full</code>.</td></tr>
+  </tbody>
+</table>
+
+<table>
+  <thead>
+    <tr><th>Value</th><th>Name</th><th>When you see it</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>0</td><td><code>IDLE</code></td><td>Before the flight starts.</td></tr>
+    <tr><td>1</td><td><code>PREFLIGHT_CHECKS</code></td><td>Checks in progress.</td></tr>
+    <tr><td>2</td><td><code>ARM</code></td><td>Arming.</td></tr>
+    <tr><td>3</td><td><code>TAKEOFF</code></td><td>Climb to 80 m above home.</td></tr>
+    <tr><td>4</td><td><code>LOITER_WAIT_RL</code></td><td>Hold. This is where you send <code>TAKEOVER</code>.</td></tr>
+    <tr><td>5</td><td><code>RL_GUIDED_APPROACH</code></td><td>You are in control.</td></tr>
+    <tr><td>6</td><td><code>LANDING</code></td><td>PX4 is flying the landing pattern.</td></tr>
+    <tr><td>7</td><td><code>LANDED</code></td><td>On the ground.</td></tr>
+    <tr><td>8</td><td><code>DISARMED</code></td><td>Flight is over.</td></tr>
+    <tr><td>9</td><td><code>FAILSAFE_LOITER</code></td><td>You lost control. A new session may open.</td></tr>
+    <tr><td>10</td><td><code>FAILSAFE_RTL</code></td><td>Final action. Return, then the landing pattern.</td></tr>
+    <tr><td>11</td><td><code>FAILSAFE_HOLD</code></td><td>Final action when <code>final_action</code> is hold.</td></tr>
+    <tr><td>12</td><td><code>ABORTED</code></td><td>Aborted.</td></tr>
+    <tr><td>13</td><td><code>APPROACH</code></td><td>Baseline only. Centreline waypoints. No RL control.</td></tr>
+  </tbody>
+</table>
+
+<h3>Observation</h3>
+
+<p>The stamp is ROS time at conversion. Frame id is <code>touchdown_ned</code>. <code>px4_timestamp_us</code> is the PX4 boot time of the position sample. Use it to measure latency. Do not use it as your clock. <code>seq</code> increases by 1. Copy it into <code>RlCommand.obs_seq</code>. The mission logs that number. It does not reject a command because of it.</p>
+
+<p>Units are SI. <code>NaN</code> means the value is not available. Height comes from the GPS and barometer EKF2. There is no rangefinder. Expect a few metres of vertical error in <code>epv_m</code>.</p>
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Unit</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>seq</code></td><td>count</td><td>Echo as <code>obs_seq</code>.</td></tr>
+    <tr><td><code>px4_timestamp_us</code></td><td>µs</td><td>PX4 <code>timestamp_sample</code> of local position.</td></tr>
+    <tr><td><code>mission_state</code></td><td>enum</td><td>Same numbers as <code>RlStatus.state</code>.</td></tr>
+    <tr><td><code>rl_in_control</code></td><td>bool</td><td>True while your commands are being forwarded.</td></tr>
+    <tr><td><code>session_id</code></td><td>string</td><td>Current id. Empty before the loiter wait on an RL flight.</td></tr>
+    <tr><td><code>position_ned_m[3]</code></td><td>m</td><td>North, east, down, relative to touchdown. Down is positive. Invalid position is <code>NaN</code>.</td></tr>
+    <tr><td><code>velocity_ned_mps[3]</code></td><td>m/s</td><td>From <code>vehicle_local_position</code>.</td></tr>
+    <tr><td><code>runway_along_m</code></td><td>m</td><td>Metres before touchdown along the landing direction. Positive on approach.</td></tr>
+    <tr><td><code>runway_cross_m</code></td><td>m</td><td>Metres right of the extended centreline.</td></tr>
+    <tr><td><code>height_above_touchdown_m</code></td><td>m</td><td>Negative of down.</td></tr>
+    <tr><td><code>distance_to_touchdown_m</code></td><td>m</td><td>Horizontal range.</td></tr>
+    <tr><td><code>q_wxyz[4]</code></td><td></td><td>Hamilton quaternion, w first. Body FRD to NED.</td></tr>
+    <tr><td><code>roll_rad</code>, <code>pitch_rad</code>, <code>yaw_rad</code></td><td>rad</td><td>From that quaternion. Yaw is heading.</td></tr>
+    <tr><td><code>angular_velocity_frd_rps[3]</code></td><td>rad/s</td><td>Body rates.</td></tr>
+    <tr><td><code>course_rad</code></td><td>rad</td><td>Course over ground, from velocity.</td></tr>
+    <tr><td><code>groundspeed_mps</code></td><td>m/s</td><td>Horizontal speed.</td></tr>
+    <tr><td><code>airspeed_eas_mps</code>, <code>airspeed_tas_mps</code></td><td>m/s</td><td>From <code>airspeed_validated</code>. <code>NaN</code> if invalid.</td></tr>
+    <tr><td><code>wind_ne_mps[2]</code></td><td>m/s</td><td>EKF2 wind, north and east. <code>NaN</code> if not estimated.</td></tr>
+    <tr><td><code>runway_heading_rad</code></td><td>rad</td><td>Landing direction.</td></tr>
+    <tr><td><code>gate_along_m</code>, <code>gate_height_m</code></td><td>m</td><td>400 m and about 35 m.</td></tr>
+    <tr><td><code>eph_m</code>, <code>epv_m</code></td><td>m</td><td>1-sigma position error.</td></tr>
+    <tr><td><code>position_valid</code></td><td>bool</td><td>EKF2 xy, z, velocity, and global position are valid.</td></tr>
+  </tbody>
+</table>
+
+<p>Observations run for the whole flight once the link is up, including takeoff and the baseline waypoint leg. On the baseline, <code>rl_in_control</code> stays false. The stream is a log.</p>
+
+<h2 id="frames">Frames and units</h2>
+
+<p>NED origin is the touchdown point. The projection is azimuthal equidistant, the same one PX4 uses for <code>vehicle_local_position</code>. Earth radius in the conversion is 6371000 m.</p>
+
+<p>In the runway frame, <code>along</code> is metres before touchdown along the landing direction. <code>cross</code> is metres right of the centreline. <code>height</code> is metres above touchdown. Headings and courses are clockwise from true north, wrapped to the interval from negative pi to pi.</p>
+
+<p>In a command, set every unused field to <code>NaN</code>. Zero is a real command. A course of zero is north. A height rate of zero is level flight.</p>
+
+<h2 id="write">What you write</h2>
+
+<h3>Request</h3>
+
+<p>Publish <code>RlRequest</code> on <code>/rl_landing/request</code> when the event happens. The mission stores the receive time. It does not gate the request on the stamp.</p>
+
+<table>
+  <thead>
+    <tr><th>Value</th><th>Name</th><th>Effect</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>0</td><td><code>HELLO</code></td><td>Logged. No change to the aircraft.</td></tr>
+    <tr><td>1</td><td><code>TAKEOVER</code></td><td>Honoured only while <code>ready_for_rl</code> is true and no takeover is already active. <code>session_id</code> must match.</td></tr>
+    <tr><td>2</td><td><code>RELEASE</code></td><td>Give control back. The mission loiters. This consumes an attempt.</td></tr>
+    <tr><td>3</td><td><code>ABORT</code></td><td>Stop the approach. The mission loiters. This consumes an attempt.</td></tr>
+  </tbody>
+</table>
+
+<p><code>session_id</code> must equal <code>RlStatus.session_id</code>. A mismatch is logged and dropped. <code>rl_name</code> is free text for the log, for example <code>ppo_landing v0.3</code>.</p>
+
+<h3>Command</h3>
+
+<p>Publish <code>RlCommand</code> on <code>/rl_landing/command</code> at 10 to 20 Hz while you want control. The minimum rate in yaml is 10 Hz. The loss check is stricter than that rate. You need a new accepted command at least every 0.5 s.</p>
+
+<p>Stamp the header with the node clock at the time you compute the command. A stamp older than 0.3 s is rejected. A stamp more than 0.05 s in the future is rejected. <code>seq</code> must be strictly greater than the last accepted sequence in the session. The first accepted sequence may be 0.</p>
+
+<p>You need at least one lateral field and one longitudinal field. Lateral fields are <code>course_rad</code>, <code>airspeed_direction_rad</code>, and <code>lateral_accel_mps2</code>. Longitudinal fields are <code>altitude_m</code> and <code>height_rate_mps</code>. If both longitudinal fields are finite, height rate is used and altitude is left as <code>NaN</code>.</p>
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Unit</th><th>Rule</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>header.stamp</code></td><td>ROS time</td><td>Not older than 0.3 s. Not more than 0.05 s ahead.</td></tr>
+    <tr><td><code>seq</code></td><td>count</td><td>Strictly increasing inside the session.</td></tr>
+    <tr><td><code>obs_seq</code></td><td>count</td><td>The observation you computed from. Logged only.</td></tr>
+    <tr><td><code>session_id</code></td><td>string</td><td>Must match the status session.</td></tr>
+    <tr><td><code>course_rad</code></td><td>rad</td><td>Desired course over ground.</td></tr>
+    <tr><td><code>airspeed_direction_rad</code></td><td>rad</td><td>Desired air-relative direction. The message comment says this takes precedence over course when both are set. The gate forwards both finite values.</td></tr>
+    <tr><td><code>lateral_accel_mps2</code></td><td>m/s²</td><td>Body FRD, right positive. Feed-forward with a direction, or a lateral command by itself. Clamped to plus or minus 6.</td></tr>
+    <tr><td><code>altitude_m</code></td><td>m</td><td>Height above touchdown. Converted to AMSL before PX4 sees it. Clamped to 15 through 200.</td></tr>
+    <tr><td><code>height_rate_mps</code></td><td>m/s</td><td>Climb rate, up positive. Wins over altitude. Clamped to minus 4 through 3.</td></tr>
+    <tr><td><code>equivalent_airspeed_mps</code></td><td>m/s</td><td>Clamped to 12 through 20 when finite. <code>NaN</code> means PX4 trim airspeed, <code>FW_AIRSPD_TRIM</code>.</td></tr>
+  </tbody>
+</table>
+
+<p>There is no pitch field and no throttle field. The mission sets <code>pitch_direct</code> and <code>throttle_direct</code> to <code>NaN</code> on the longitudinal setpoint.</p>
+
+<h2 id="hand">Handshake</h2>
+
+<p>This sequence is the RL-guided flight. <code>px4_land.enabled</code> is false.</p>
+
+<ol>
+  <li>Wait until takeoff reaches 80 m above home, within 5 m. The mission opens session 1 and commands a loiter 500 m north of home, radius 120 m, altitude 80 m.</li>
+  <li>Wait until <code>ready_for_rl</code> is true. Copy <code>session_id</code>. The wait for capture is bounded by 150 s. After capture, you have 120 s to send <code>TAKEOVER</code>.</li>
+  <li>Publish <code>TAKEOVER</code> with that session id. Start streaming valid commands at once. The mission turns the Offboard heartbeat on at <code>TAKEOVER</code>, before the mode change.</li>
+  <li>If no command is accepted within 0.5 s, the takeover is cancelled with <code>NO_VALID_COMMANDS</code>. You are still in loiter, on the same session. You may send <code>TAKEOVER</code> again.</li>
+  <li>After 10 accepted commands, the mission sends <code>DO_SET_MODE</code> Offboard. It tries 3 times, at least 2 s apart. If PX4 is still not in Offboard 5 s after the last send, the takeover is cancelled with <code>OFFBOARD_SWITCH_FAILED</code> and the mission holds.</li>
+  <li>When PX4 reports Offboard and the warmup count is done, the state becomes <code>RL_GUIDED_APPROACH</code>. <code>rl_in_control</code> is true. <code>ready_for_rl</code> is false.</li>
+  <li>Steer to the gate. All of these must hold at once. Along-track error versus 400 m is within 80 m. Cross-track is within 25 m. Height error versus the gate height is within 12 m. Course is within 20 degrees of the runway heading. Airspeed is 12 to 20 m/s. Airspeed is equivalent airspeed when that value is finite, otherwise groundspeed.</li>
+  <li>In <code>px4_mission_landing</code>, the mission then sends <code>DO_LAND_START</code>, stops the Offboard stream, clears <code>rl_in_control</code>, and enters <code>LANDING</code>. Later commands are rejected with <code>NOT_IN_CONTROL</code>. Stop sending.</li>
+  <li>In <code>rl_full</code> there is no <code>DO_LAND_START</code>. You keep control until the aircraft is landed. The reason string is <code>RL_FULL_TOUCHDOWN</code>.</li>
+</ol>
+
+<p><code>HELLO</code> does not start this sequence. <code>RELEASE</code> or <code>ABORT</code> during the guided approach enters <code>FAILSAFE_LOITER</code>. During warmup, those two requests cancel the takeover and stop the Offboard stream.</p>
+
+<h2 id="forward">What an accepted command becomes</h2>
+
+<p>The gate returns a fixed-wing setpoint. While the Offboard stream is on, the mission publishes it at 20 Hz, even between your messages. It also publishes <code>OffboardControlMode</code> at 20 Hz with <code>velocity</code> true and position, acceleration, attitude, body rate, thrust, and direct actuator all false.</p>
+
+<p>That heartbeat is what makes PX4 track the external setpoints. With <code>velocity</code> true and <code>position</code> false, the commander enables altitude, climb rate, velocity, attitude, and rate. The fixed-wing mode manager does not publish its own lateral and longitudinal setpoints. <code>FwLateralLongitudinalControl</code> follows the ones from the mission. PX4 still applies its own airspeed, roll, pitch, and climb limits.</p>
+
+<p>The topics, which you do not publish, are:</p>
+<ul>
+  <li><code>/fmu/in/offboard_control_mode</code></li>
+  <li><code>/fmu/in/fixed_wing_lateral_setpoint</code></li>
+  <li><code>/fmu/in/fixed_wing_longitudinal_setpoint</code></li>
+  <li><code>/fmu/in/vehicle_command</code></li>
+</ul>
+
+<p>Altitude on the longitudinal setpoint is AMSL, not height above touchdown. The mission does that conversion.</p>
+
+<p>On the baseline flight the subscription still exists. Each command is logged as <code>rl_command_ignored</code> and then dropped. Commands that arrive between waypoint 1 and waypoint 2 are counted. At waypoint 2 the mission logs <code>px4_land_rl_summary</code> with the count, the rate, and the last course, altitude, and airspeed. With no publisher, that count is 0.</p>
+
+<h2 id="reject">Clamps and reject reasons</h2>
+
+<p>A value inside the hard bound and outside the clamp is accepted as <code>OK_CLAMPED</code>. The log names the fields that moved. A value outside the hard bound is rejected as <code>BAD_RANGE</code> and is not clamped.</p>
+
+<p>A finite value is rejected as <code>BAD_RANGE</code> when its absolute value is above the hard bound. The bounds are pi for <code>course_rad</code> and <code>airspeed_direction_rad</code>, 50 m/s² for lateral acceleration, 50 m/s for height rate, and 5000 m for altitude. Equivalent airspeed is rejected when it is finite and not strictly above 0, or when it is above 150 m/s. Infinity on <code>course_rad</code>, <code>altitude_m</code>, or <code>height_rate_mps</code> is also <code>BAD_RANGE</code>. <code>NaN</code> is not a range error. It means the field is unused.</p>
+
+<table>
+  <thead>
+    <tr><th>Field</th><th>Accepted clamp</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>lateral_accel_mps2</code></td><td>minus 6 to 6 m/s²</td></tr>
+    <tr><td><code>height_rate_mps</code></td><td>minus 4 to 3 m/s</td></tr>
+    <tr><td><code>altitude_m</code></td><td>15 to 200 m above touchdown. In <code>rl_full</code>, once you are at or inside the gate, the floor used in code is minus 1e9.</td></tr>
+    <tr><td><code>equivalent_airspeed_mps</code></td><td>12 to 20 m/s when the value is finite</td></tr>
+  </tbody>
+</table>
+
+<table>
+  <thead>
+    <tr><th>Reason</th><th>Cause</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>PX4_LINK_LOST</code></td><td>The PX4 link is down. The tick returns before the gate.</td></tr>
+    <tr><td><code>NOT_IN_CONTROL</code></td><td>No takeover is active and you are not in the guided approach. Also every command after handover.</td></tr>
+    <tr><td><code>WRONG_SESSION</code></td><td><code>session_id</code> does not match.</td></tr>
+    <tr><td><code>NON_FINITE_TIME</code></td><td>Stamp is not finite, or it is less than or equal to zero.</td></tr>
+    <tr><td><code>FUTURE_STAMP</code></td><td>Stamp is more than 0.05 s ahead.</td></tr>
+    <tr><td><code>STALE</code></td><td>Stamp is older than 0.3 s.</td></tr>
+    <tr><td><code>OUT_OF_ORDER</code></td><td><code>seq</code> is not greater than the last accepted sequence.</td></tr>
+    <tr><td><code>BAD_RANGE</code></td><td>A finite value is outside the hard bound.</td></tr>
+    <tr><td><code>NO_LATERAL</code></td><td>None of the three lateral fields is finite.</td></tr>
+    <tr><td><code>NO_LONGITUDINAL</code></td><td>Neither altitude nor height rate is finite.</td></tr>
+  </tbody>
+</table>
+
+<p>The same token is written to <code>RlStatus.last_reject_reason</code>. Rejected commands are also logged as <code>rl_command</code> with <code>accepted=false</code>.</p>
+
+<h2 id="fail">When control comes back</h2>
+
+<table>
+  <thead>
+    <tr><th>Event</th><th>What the mission does</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>No <code>TAKEOVER</code> within 120 s of loiter capture</td><td>Final action. Default is RTL.</td></tr>
+    <tr><td>Takeover, then no accepted command within 0.5 s</td><td>Takeover cancelled. Still in loiter, same session.</td></tr>
+    <tr><td>Offboard switch refused after the retries</td><td>Takeover cancelled. Hold.</td></tr>
+    <tr><td>No accepted command for 0.5 s while in control</td><td><code>FAILSAFE_LOITER</code>, reason <code>RL_LOST</code> plus the last reject reason, or <code>SILENT</code>.</td></tr>
+    <tr><td><code>ABORT</code> or <code>RELEASE</code></td><td><code>FAILSAFE_LOITER</code>. One attempt is used.</td></tr>
+    <tr><td>PX4 leaves Offboard on its own</td><td><code>FAILSAFE_LOITER</code>, reason <code>PX4_LEFT_OFFBOARD</code>. The mission does not command Offboard again from that state.</td></tr>
+    <tr><td>More than 2000 m from touchdown</td><td><code>FAILSAFE_LOITER</code>, reason <code>GEOFENCE</code>.</td></tr>
+    <tr><td>In <code>FAILSAFE_LOITER</code>, and an attempt remains, and PX4 is in auto-loiter</td><td>New <code>session_id</code>. <code>ready_for_rl</code> becomes true. Handshake again.</td></tr>
+    <tr><td>Still not recovered after 30 s, or both attempts are used</td><td><code>FAILSAFE_RTL</code> or <code>FAILSAFE_HOLD</code>. RTL uses <code>RTL_TYPE</code> 1, so PX4 flies the uploaded landing pattern.</td></tr>
+    <tr><td>The mission process dies while you are in Offboard</td><td>PX4 loses the stream. After <code>COM_OF_LOSS_T</code> of 1 s it applies <code>COM_OBL_RC_ACT</code> 5, which is Hold.</td></tr>
+  </tbody>
+</table>
+
+<p>Loiter that is never captured ends in the final action after 150 s. A landing that does not finish ends in the final action after 240 s.</p>
+
+<h2 id="why">Why it is built this way</h2>
+
+<p>The sentences in this section are what the authors wrote, or a direct restatement of it. Where the commits do not give a motive, the text says so. Those gaps are part of the record. They were not closed by a later commit.</p>
+
+<p>The interface arrives in one commit, <code>d23a708</code>, on 20 Nov 2026. The message is “Add PX4 fixed-wing GPS-only RL landing simulation.” <code>docs/rl_interface.md</code> in that commit says the RL service is not part of this repository, and that the page is the contract. <code>fake_rl</code> is described as the reference client, including the deliberate failure cases. Later README edits repeat that the policy is not in this repository. The roadmap’s phase 2 is to train or plug in a service against that page. Phase 3 puts the RL on the companion computer.</p>
+
+<p>The record does not say why the policy was left out. It does not mention another repository, a license, or model size. It only says the policy is absent, this repository is the contract, and a later phase plugs a service in.</p>
+
+<p>The same commit says the RL never talks to PX4 directly. Every command goes through the mission service, which validates it, clamps it, and forwards it. The architecture drawing shows the RL box as external, or <code>fake_rl</code> in tests, with its only link on <code>/rl_landing/*</code>. Flight-time PX4 traffic is <code>/fmu/*</code> through the XRCE agent. MAVLink is startup only, because uXRCE-DDS does not carry the parameter protocol or the mission protocol.</p>
+
+<p>The authors also say PX4 flies the flare and, on the baseline, the RTL landing. They do not spell out how that fits the sentence that only the mission service commands the aircraft. One reading is that, among the programs in this stack, only the mission node sends vehicle commands. That reading is an inference. The commits do not state it.</p>
+
+<p>The five topics are listed in the first interface page and in the first guide. No sentence says why topics were chosen instead of a ROS service or action.</p>
+
+<p>The handshake is specified in full. <code>HELLO</code> is only logged. <code>TAKEOVER</code> must carry the session id. Ten valid commands are required before the Offboard switch. The yaml comment on that count is “Valid commands needed during takeover before switching PX4 to Offboard.” The record does not say why a session was chosen instead of streaming whenever the aircraft is airborne. The warmup line is the closest reason, and it only covers the mode switch.</p>
+
+<p>The command shape is a design decision. The RL outputs course, or air-relative direction, or lateral acceleration, plus height or climb rate, plus equivalent airspeed. The mission forwards <code>FixedWingLateralSetpoint</code> and <code>FixedWingLongitudinalSetpoint</code> with <code>OffboardControlMode</code> velocity true and position false. Two alternatives are rejected in the author’s words. Legacy <code>TrajectorySetpoint</code> position offboard for fixed wing only flies toward points or loiters, and there is no flare. Raw attitude or rate offboard would make the RL learn stall protection, and the reality gap is larger. PX4 still enforces its own airspeed, roll, pitch, and climb limits.</p>
+
+<p>That path was flown. Nominal SITL run <code>20261121T175145Z</code> reached Offboard, <code>nav_state</code> 14. The fake RL flew the approach and PX4 landed. The stop was 51.5 m past the target and 0.3 m off the centreline. The author wrote that the miss was not tuned, and that the 30 m along-track miss stands.</p>
+
+<p>The clamp numbers are in the interface page from the first commit. Lateral acceleration is plus or minus 6 m/s². Altitude is 15 to 200 m above touchdown. Climb rate is minus 4 to 3 m/s. Equivalent airspeed is 12 to 20 m/s. Values outside hard plausibility bounds are rejected, not clamped. The record does not derive those numbers. It does not say why a plausible out-of-limit value is clamped and accepted.</p>
+
+<p>The guide, which was not edited after the first commit, still asks whether course, height, and airspeed at 10 to 20 Hz is the right action set, or whether the output should be height rate or lateral acceleration. Later SITL runs did not close that question.</p>
+
+<p>The flare stays with PX4 in the default mode for three stated reasons. Fixed-wing Land mode is a circular emergency descent, not a runway landing. A straight landing with flare needs a mission pattern: <code>DO_LAND_START</code>, then an approach waypoint, then <code>NAV_LAND</code>. Over DDS there is no setpoint that means flare and land here. So the RL steers to the gate, the mission sends command 189, and PX4 flies the flare. <code>rl_full</code> is marked experimental and “for research only.” The roadmap says it should stay research-only until it is proven. The guide still asks who should fly the flare. The word “safer” is attached to that question. It is not attached to the rule that you must not publish PX4 setpoints yourself. The record does not say an <code>rl_full</code> flight was made.</p>
+
+<p><code>px4_land</code> is introduced later, in <code>461de9a</code>, and called an MVP that does this and nothing else. On the leg between the two waypoints, log state and log any RL command. Do not fly the command. <code>ready_for_rl</code> stays false. Offboard is never started. <code>fake_rl</code> is not started, so a normal run logs a count of zero. The accepted flight <code>20261121T185816Z</code> matches that. Parsa accepts the touchdown, about 54.6 m short of the target. The grader’s 30 m check was not changed. The source now returns at 15 m, or once waypoint 2 is passed. That trigger was not re-flown.</p>
+
+<p>The authors call this the baseline. They do not say it exists so a training log can be collected, or so the PX4 landing can be proven before the RL is trusted. The count of zero is tied to <code>fake_rl</code> not being started. It is not a claim that no external publisher could appear. If a publisher is up during that flight, the commands are still logged and still not flown.</p>
+
+<p><code>fake_rl</code> is documented from the first commit as a stand-in for the real service, used by the contract tests and the end-to-end tests. The named scenarios are <code>nominal</code>, <code>silent</code>, <code>garbage</code>, <code>stale</code>, <code>too_early</code>, <code>wrong_session</code>, <code>dropout</code>, <code>abort</code>, and <code>blip</code>. <code>garbage</code> was still in <code>FAILSAFE_RTL</code> at the timeout and did not land. The grader exited 0 because that state is a safe end.</p>
+
+<p>No pull-request review of the interface was in the git objects. The only merge that names a pull request is about CI artifact ownership, not this contract.</p>
+
+<h2 id="not">What you do not publish</h2>
+
+<p>Your writes are <code>/rl_landing/request</code> and <code>/rl_landing/command</code>.</p>
+
+<ul>
+  <li>Do not publish <code>/fmu/in/vehicle_command</code>, <code>/fmu/in/offboard_control_mode</code>, <code>/fmu/in/fixed_wing_lateral_setpoint</code>, or <code>/fmu/in/fixed_wing_longitudinal_setpoint</code>.</li>
+  <li>Do not open MAVLink. Do not arm, change mode, upload a mission, or send <code>DO_LAND_START</code> or RTL. Handover and the flare belong to the mission service in <code>px4_mission_landing</code>.</li>
+  <li>Do not talk to the Micro XRCE-DDS agent. Aircraft state arrives already converted, on <code>/rl_landing/observation</code>.</li>
+  <li>Do not publish <code>/rl_landing/landing_target</code>, <code>/rl_landing/status</code>, or <code>/rl_landing/observation</code>. The mission node only subscribes to request and command.</li>
+  <li>Stop streaming after <code>rl_in_control</code> becomes false. Those commands are rejected with <code>NOT_IN_CONTROL</code>.</li>
+  <li>Do not treat the baseline flight as a control session. <code>ready_for_rl</code> does not become true while <code>px4_land.enabled</code> is true.</li>
+</ul>
+
+<h2 id="client">A minimal client</h2>
+
+<p>This is the client from <code>docs/rl_interface.md</code>, with the unused command fields set to <code>NaN</code>. Replace <code>my_policy</code> with your network. Use the same QoS as the mission service. For <code>landing_target</code>, use transient local if you subscribe to it.</p>
+
+<pre><code>import math
+import rclpy
+from rclpy.node import Node
+from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus
+
+
+class Rl(Node):
+	def __init__(self):
+		super().__init__("my_rl")
+		self.status = None
+		self.obs = None
+		self.seq = 0
+		self.asked = ""
+		self.create_subscription(RlStatus, "/rl_landing/status", self._status, 10)
+		self.create_subscription(RlObservation, "/rl_landing/observation", self._obs, 10)
+		self.req = self.create_publisher(RlRequest, "/rl_landing/request", 10)
+		self.cmd = self.create_publisher(RlCommand, "/rl_landing/command", 10)
+		self.create_timer(0.05, self.tick)
+
+	def _status(self, msg):
+		self.status = msg
+
+	def _obs(self, msg):
+		self.obs = msg
+
+	def tick(self):
+		status = self.status
+		obs = self.obs
+		if status is None or obs is None:
+			return
+		if status.ready_for_rl and self.asked != status.session_id:
+			self.req.publish(RlRequest(
+				request=RlRequest.TAKEOVER,
+				session_id=status.session_id,
+				rl_name="my_rl",
+			))
+			self.asked = status.session_id
+		if self.asked == status.session_id or status.rl_in_control:
+			course, height, eas = my_policy(obs)
+			self.seq += 1
+			command = RlCommand()
+			command.seq = self.seq
+			command.obs_seq = obs.seq
+			command.session_id = status.session_id
+			command.course_rad = course
+			command.airspeed_direction_rad = math.nan
+			command.lateral_accel_mps2 = math.nan
+			command.altitude_m = height
+			command.height_rate_mps = math.nan
+			command.equivalent_airspeed_mps = eas
+			command.header.stamp = self.get_clock().now().to_msg()
+			self.cmd.publish(command)
+</code></pre>
+
+<p>Build the container from <code>docker/ros_apps/Dockerfile</code> and join <code>fwrl_simnet</code>. Or run this node on the host with <code>ROS_DOMAIN_ID</code> set to the same value as the stack.</p>
+
+</body>
+</html>
