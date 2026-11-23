@@ -6,8 +6,11 @@
 #
 # Images: ghcr.io/parsakhaledi/<name>:<commit sha>
 #   px4_sitl, micro_xrce_agent, ros_apps, qgc
-# Push happens only when github.ref is refs/heads/main. Pull requests build
-# and fly the same tags from a job artifact, without publishing them.
+# Push happens only when github.ref is refs/heads/main. A pull request does
+# not publish. Its flight job rebuilds px4_sitl, micro_xrce_agent and
+# ros_apps from the Actions cache the build job wrote, and loads them.
+# Image tars are not artifacts: one pull-request run of those tars was
+# about 3 GB, and the free-plan artifact allowance is 0.5 GB per month.
 # After the flight passes on main, scripts/ghcr_retain.py points the latest
 # tag at that sha and deletes every older version. Index children and
 # attestation manifests of the kept digest stay.
@@ -100,13 +103,17 @@ jobs:
         run: scripts/ci_unit.sh
       - name: Upload unit results
         if: always()
+        # A storage-quota failure must not fail the tests that already passed.
+        continue-on-error: true
         # actions/upload-artifact v7.0.2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: unit-results
           path: artifacts/unit
-          retention-days: 14
-          if-no-files-found: warn
+          # Three days is enough to open a failing run. The files are a few KB.
+          retention-days: 3
+          # A missing report is not a test failure.
+          if-no-files-found: ignore
           overwrite: true
 
   build:
@@ -120,40 +127,20 @@ jobs:
       actions: write
     strategy:
       fail-fast: false
+      # Dockerfiles and build-args live in scripts/ci_image_build.sh.
       matrix:
-        include:
-          - image: px4_sitl
-            dockerfile: docker/px4_sitl/Dockerfile
-            build_args: |
-              UBUNTU_TAG=24.04
-              PX4_TAG=v1.17.0
-              APP_UID=1000
-              APP_GID=1000
-          - image: micro_xrce_agent
-            dockerfile: docker/micro_xrce_agent/Dockerfile
-            build_args: |
-              UBUNTU_TAG=24.04
-              XRCE_AGENT_TAG=v2.4.3
-              APP_UID=1000
-              APP_GID=1000
-          - image: ros_apps
-            dockerfile: docker/ros_apps/Dockerfile
-            build_args: |
-              ROS_TAG=jazzy-ros-base-noble
-              PX4_MSGS_TAG=v1.17.0
-              PYMAVLINK_VERSION=2.4.50
-              APP_UID=1000
-              APP_GID=1000
-          - image: qgc
-            dockerfile: docker/qgc/Dockerfile
-            build_args: |
-              UBUNTU_TAG=24.04
-              QGC_VERSION=v5.1.5
-              APP_UID=1000
-              APP_GID=1000
+        image:
+          - px4_sitl
+          - micro_xrce_agent
+          - ros_apps
+          - qgc
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Resolve image build inputs
+        # One image per matrix leg, so the short output names are enough.
+        id: image
+        run: scripts/ci_image_build.sh "${{ matrix.image }}"
       - name: Free disk for the PX4 compile
         if: matrix.image == 'px4_sitl'
         run: |
@@ -189,51 +176,42 @@ jobs:
         # ignore-error: the Actions cache cap is 10 GB; a full PX4 cache can miss it.
         # Provenance is off unless we are pushing. The docker exporter cannot load attestations.
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          # build-push-action otherwise uploads a *.dockerbuild summary
+          # artifact and keeps it for 90 days. Those are not the image.
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: ${{ steps.image.outputs.dockerfile }}
           platforms: linux/amd64
           push: ${{ github.ref == 'refs/heads/main' }}
+          # On a pull request the image is loaded here only to prove the
+          # export. The flight job is another runner and rebuilds from
+          # the cache this step writes.
           load: ${{ github.ref != 'refs/heads/main' }}
           provenance: ${{ github.ref == 'refs/heads/main' && 'mode=min' || 'false' }}
           sbom: false
           tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.image }}:${{ github.sha }}
-          build-args: ${{ matrix.build_args }}
+          build-args: ${{ steps.image.outputs.build_args }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.title=${{ matrix.image }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,scope=${{ matrix.image }},mode=max,ignore-error=true
-      - name: Save the image for the flight job
-        if: github.ref != 'refs/heads/main' && matrix.image != 'qgc'
-        env:
-          IMAGE_NAME: ${{ matrix.image }}
-        run: |
-          set -euo pipefail
-          # The flight job is another runner. Drop the builder cache first so
-          # `docker save` has room for the loaded image.
-          docker buildx prune -af
-          docker save "${IMAGE_REGISTRY}/${IMAGE_NAME}:${GITHUB_SHA}" -o image.tar
-          df -h
-      - name: Upload the image
-        if: github.ref != 'refs/heads/main' && matrix.image != 'qgc'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: image-${{ matrix.image }}
-          path: image.tar
-          retention-days: 1
-          compression-level: 0
-          overwrite: true
 
   e2e:
     needs: build
     runs-on: ubuntu-24.04
-    # Three attempts of E2E_TIMEOUT_S (900) plus the runner's 300 s grace, plus the pull.
-    timeout-minutes: 90
+    # A cache hit is three attempts of E2E_TIMEOUT_S (900) plus the runner's
+    # 300 s grace, plus a pull or a cache load. A cache miss compiles PX4
+    # in this job, so the limit matches the build job.
+    timeout-minutes: 150
     permissions:
       contents: read
       packages: read
+      # write includes read. The pull-request rebuild reads the Actions
+      # cache, and the upload steps need write. read alone cannot upload.
       actions: write
     env:
       IMAGE_TAG: ${{ github.sha }}
@@ -258,26 +236,90 @@ jobs:
           for name in px4_sitl micro_xrce_agent ros_apps; do
             docker pull "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}"
           done
-      - name: Download images built on this run
-        if: github.ref != 'refs/heads/main'
-        # actions/download-artifact v8.0.2
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          pattern: image-*
-          merge-multiple: false
-      - name: Load images built on this run
+      - name: Free disk for a cold image rebuild
         if: github.ref != 'refs/heads/main'
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          archives=(image-*/image.tar)
-          if [ "${#archives[@]}" -ne 3 ]; then
-            echo "expected px4_sitl, micro_xrce_agent and ros_apps archives, found ${#archives[@]}" >&2
-            exit 1
-          fi
-          for archive in "${archives[@]}"; do
-            docker load -i "${archive}"
-          done
+          # Same hosted-runner cleanup as the build job. A cache miss
+          # compiles PX4 on this runner.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Setup Buildx
+        if: github.ref != 'refs/heads/main'
+        # Same driver as the build job so the gha cache imports cleanly.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Resolve flight image inputs
+        if: github.ref != 'refs/heads/main'
+        id: flight
+        run: |
+          set -euo pipefail
+          # Prefixed outputs: <image>_dockerfile and <image>_build_args.
+          # qgc is built in the build job and is not loaded for the flight.
+          scripts/ci_image_build.sh px4_sitl
+          scripts/ci_image_build.sh micro_xrce_agent
+          scripts/ci_image_build.sh ros_apps
+      - name: Rebuild px4_sitl from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # cache-to is omitted: this job only reads the cache the build job wrote.
+        # DOCKER_BUILD_RECORD_UPLOAD=false skips the *.dockerbuild artifact.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.px4_sitl_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/px4_sitl:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.px4_sitl_build_args }}
+          cache-from: type=gha,scope=px4_sitl
+      - name: Rebuild micro_xrce_agent from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # Same action as px4_sitl. Scope matches the build job's cache-to.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.micro_xrce_agent_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/micro_xrce_agent:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.micro_xrce_agent_build_args }}
+          cache-from: type=gha,scope=micro_xrce_agent
+      - name: Rebuild ros_apps from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # Same action as px4_sitl. Scope matches the build job's cache-to.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.ros_apps_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/ros_apps:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.ros_apps_build_args }}
+          cache-from: type=gha,scope=ros_apps
       - name: Headless flight
         run: |
           set -euo pipefail
@@ -296,13 +338,32 @@ jobs:
           else
             scripts/ci_e2e.sh "${E2E_MODE}"
           fi
-      - name: Upload flight artifacts
+      - name: Upload flight logs
         if: always()
+        # Quota errors are warnings. The flight result is the step above.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: e2e-${{ github.sha }}
-          path: artifacts
-          retention-days: 14
+          name: e2e-logs-${{ github.sha }}
+          # The ulog is a separate artifact. These files are a few hundred KB.
+          path: |
+            artifacts/**
+            !artifacts/**/ulog/**
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true
+      - name: Upload flight ulog
+        # Pull requests keep the ulog only when the flight failed. main
+        # keeps it for the validation notes. Three days, then it expires.
+        if: failure() || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-ulog-${{ github.sha }}
+          path: artifacts/**/ulog/**
+          retention-days: 3
+          compression-level: 9
           if-no-files-found: warn
           overwrite: true
 

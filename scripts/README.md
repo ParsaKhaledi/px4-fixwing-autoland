@@ -7,6 +7,7 @@
 | `ci_lint.sh` | all static checks |
 | `ci_unit.sh` | unit + contract tests with JUnit and coverage |
 | `ci_build.sh` | build the cpu + test images. Writes this user's uid into a new `.env` so the image user matches |
+| `ci_image_build.sh` | the CI Dockerfile path and build-args for one image. The workflow calls it; a local build does not |
 | `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py`. Sets `HOST_UID`/`HOST_GID` from `id` before compose |
 | `ghcr_retain.py` | point GHCR `latest` at a commit sha and delete older versions |
 | `e2e_runner.py` | world reset, timeout, crash detection, bounded retries, artifact collection |

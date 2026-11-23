@@ -39,11 +39,17 @@ scaled to 0 by the runner). `workflow_dispatch` inputs:
 | `e2e_scenario` | empty (the mode's default) | a `fake_rl` scenario name |
 
 `E2E_TIMEOUT_S` is 900. `E2E_MAX_RETRIES` is 2, and a retry happens only after
-a crash or a timeout. The job timeout is 90 minutes so three attempts, each
-with the runner's extra 300 s compose grace, still fit, plus the image pull.
+a crash or a timeout. The job timeout is 150 minutes. Three flight attempts,
+each with the runner's extra 300 s compose grace, fit in that, and so does a
+cold PX4 compile when the Actions cache misses.
 
-`./artifacts` is uploaded as `e2e-<sha>` (14 days). Unit JUnit and coverage
-are `unit-results`.
+Unit JUnit and coverage are the `unit-results` artifact, kept 3 days. Flight
+logs except the ulog are `e2e-logs-<sha>`, kept 7 days. The ulog is
+`e2e-ulog-<sha>`, kept 3 days, and a pull request uploads it only when the
+flight failed. `main` uploads it after every flight. Each upload uses
+`continue-on-error`, so a full artifact quota does not fail the job. The
+numbers and the reason are in
+[plans/ci_artifact_quota.md](plans/ci_artifact_quota.md).
 
 The flight images are built as uid 1000. A GitHub-hosted runner is uid 1001
 and creates `./artifacts/<RUN_ID>` as itself (mode 0755). The e2e job exports
@@ -70,11 +76,14 @@ is not started.
 | `ghcr.io/parsakhaledi/ros_apps` | same | yes (`mission_service`, `fake_rl`, `e2e_grader`) |
 | `ghcr.io/parsakhaledi/qgc` | same | no |
 
-Pull requests do not push. The build job loads `px4_sitl`,
-`micro_xrce_agent`, and `ros_apps`, uploads them, and the flight job loads
-those archives. The tags are still
+Pull requests do not push. The build job writes an Actions layer cache, one
+scope per image. The flight job rebuilds `px4_sitl`, `micro_xrce_agent`, and
+`ros_apps` from that cache (`cache-from` only, `load: true`) and does not
+upload image tars. The tags are still
 `ghcr.io/parsakhaledi/<image>:<sha>`, so Compose sees the same names it sees
-on `main`. `qgc` is built on the pull request and not uploaded.
+on `main`. `qgc` is built on the pull request and is not loaded for the flight.
+Dockerfile paths and build-args are `scripts/ci_image_build.sh`, shared by
+both jobs.
 
 A push to `main` logs in with `GITHUB_TOKEN` (`packages: write`), pushes the
 sha tag only, and the flight job pulls that tag. `latest` is not moved until

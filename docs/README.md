@@ -27,6 +27,7 @@ the grader tables are in [validation_report.md](validation_report.md).
 | [gui.md](gui.md) | Local Gazebo and QGroundControl |
 | [testing.md](testing.md) | How to run the tests, and what was run |
 | [ci.md](ci.md) | GitHub Actions jobs, GHCR tags, and retention |
+| [plans/](plans/README.md) | Written plans for later changes |
 | [coverage.md](coverage.md) | Component to test map |
 | [troubleshooting.md](troubleshooting.md) | Failures seen on this stack |
 | [roadmap.md](roadmap.md) | What is done and what is left |

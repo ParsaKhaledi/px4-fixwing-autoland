@@ -11,13 +11,34 @@ images, flies those exact tags, then keeps only that build in GHCR.
 | Job | Needs | What |
 |---|---|---|
 | `lint` | — | `scripts/ci_lint.sh` (ruff, format, mypy, shellcheck, hadolint, yamllint, README-per-folder, coverage table) |
-| `unit` | — | `scripts/ci_unit.sh` (unit + contract). JUnit and coverage uploaded as `unit-results` |
-| `build` | lint and unit | Buildx builds `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc` for `linux/amd64`, with the Actions layer cache (`mode=max`, one scope per image). On `main`, push `ghcr.io/parsakhaledi/<image>:<sha>`. On every other ref, save the three flight images and upload them for `e2e` |
-| `e2e` | build | Headless `cpu` + `test` flight via `scripts/ci_e2e.sh`. Default mode is `px4_land`. `workflow_dispatch` can pass another mode and scenario. On `main` the job pulls the sha tags the build job pushed. Elsewhere it loads the uploaded archives. Exports `HOST_UID`/`HOST_GID` from the runner (`id -u` / `id -g`; hosted runners are uid 1001, images are uid 1000) so the ROS services can write `./artifacts`. `./artifacts` is uploaded |
+| `unit` | — | `scripts/ci_unit.sh` (unit + contract). JUnit and coverage uploaded as `unit-results` (3 days). The upload is `continue-on-error` |
+| `build` | lint and unit | Buildx builds `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc` for `linux/amd64`, with the Actions layer cache (`mode=max`, one scope per image). Dockerfiles and build-args come from `scripts/ci_image_build.sh`. On `main`, push `ghcr.io/parsakhaledi/<image>:<sha>`. Image tars are not uploaded. `DOCKER_BUILD_RECORD_UPLOAD=false` |
+| `e2e` | build | Headless `cpu` + `test` flight via `scripts/ci_e2e.sh`. Default mode is `px4_land`. `workflow_dispatch` can pass another mode and scenario. On `main` the job pulls the sha tags the build job pushed. On every other ref it rebuilds the three flight images with `load: true` and `cache-from` only (no `cache-to`), using the same script. Exports `HOST_UID`/`HOST_GID` from the runner (`id -u` / `id -g`; hosted runners are uid 1001, images are uid 1000) so the ROS services can write `./artifacts` |
 | `retain` | e2e, and only on `main` | `scripts/ghcr_retain.py` points the `latest` tag at the same digest as the sha, then deletes older versions and untagged manifests. Index children and attestations of the kept digest stay |
 
-Timeouts: lint and unit 15 min, build 150 min, e2e 90 min, retain 20 min.
-The flight itself is capped at `E2E_TIMEOUT_S` 900 with two retries.
+Timeouts: lint and unit 15 min, build 150 min, e2e 150 min, retain 20 min.
+The flight itself is capped at `E2E_TIMEOUT_S` 900 with two retries. The extra
+e2e time is for a cold PX4 compile when the Actions cache misses.
+
+## Artifact policy
+
+Actions artifact storage on this private free-plan account is 0.5 GB per
+month, billed as GB-hours. The workflow does not upload image tars. One
+pull-request run of those tars was about 3 GB and is what filled the quota
+(see [docs/plans/ci_artifact_quota.md](../../docs/plans/ci_artifact_quota.md)).
+
+| Artifact | When | Retention | Contents |
+|---|---|---|---|
+| `unit-results` | always | 3 days | JUnit and coverage. `if-no-files-found: ignore` |
+| `e2e-logs-<sha>` | always | 7 days | `artifacts/` except `ulog/`, compressed at level 9 |
+| `e2e-ulog-<sha>` | flight failure, or any `main` run | 3 days | `artifacts/**/ulog/**` only |
+
+Every upload step sets `continue-on-error: true`. A quota error is a warning
+on that step. The job conclusion stays the test or flight result.
+
+The build job's layer cache is the Actions cache (10 GB, separate from
+artifact storage), one scope per image. The flight job does not write that
+cache. `qgc` is not rebuilt for the flight.
 
 The GUI and GPU profiles are never selected. The `qgc` image is built so the
 Dockerfile stays compiling; QGroundControl is not started.
