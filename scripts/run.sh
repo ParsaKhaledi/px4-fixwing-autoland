@@ -17,7 +17,7 @@ done
 [[ "${1:-}" == "--" ]] && shift
 [[ ${#profiles[@]} -eq 0 ]] && profiles=(--profile cpu) && profile_names=(cpu)
 
-# gui without gui_up.sh: still prefer baylands unless the caller set a world.
+# gui without gui_up.sh: still prefer baked-in baylands unless the caller set a world.
 for p in "${profile_names[@]}"; do
   if [[ "$p" == "gui" || "$p" == "gpu" ]]; then
     export PX4_GZ_WORLD="${PX4_GZ_WORLD:-baylands}"
