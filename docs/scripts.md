@@ -11,6 +11,7 @@ a log that already exists.
 | `ci_lint.sh` | ruff, mypy, shellcheck, hadolint, yamllint, README and coverage checks |
 | `ci_unit.sh` | unit and contract tests |
 | `ci_build.sh` | build the cpu and test images |
+| `ci_image_build.sh` | Dockerfile path and build-args for the CI images |
 | `ci_e2e.sh` | one headless SITL mode |
 | `ghcr_retain.py` | on a green `main` run, keep only that GHCR build |
 | `e2e_runner.py` | timeout, crash detection, retries, artifact collection |

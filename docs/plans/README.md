@@ -1,10 +1,12 @@
-# docs/plans
+# Plans
 
-Implementation plans written before the code. Each plan names its branch,
-its sources, and the checks the build run must pass. Once a plan is
-implemented, the docs it lists become the reference and the plan stays as
-the design record.
+Written plans for a change, kept so the reason survives the pull request.
+Each plan names its branch, its sources, and the checks the build run must
+pass. Once a plan is implemented, the docs it lists become the reference
+and the plan stays as the design record. The change itself is the code.
+A plan here is not a flight procedure.
 
 | Plan | Status |
 |---|---|
 | [baylands_offline_world.md](baylands_offline_world.md) | Planned. Bake the Gazebo Baylands world and its Fuel models into `px4_sitl` so it loads offline |
+| [ci_artifact_quota.md](ci_artifact_quota.md) | Items 1–5 are in the workflow. Items 6 and 7 are not done |
