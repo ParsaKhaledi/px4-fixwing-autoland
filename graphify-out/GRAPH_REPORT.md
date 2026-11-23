@@ -1,7 +1,7 @@
 # Graph Report - px4-fixwing-autoland  (2026-11-23)
 
 ## Corpus Check
-- 85 files · ~64,975 words
+- 85 files · ~64,968 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 30 file(s) not represented in the graph (top: (none) 8, .msg 5, .mmd 3)
 
@@ -11,13 +11,13 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e88b95f7`
+- Built from commit: `b997e92a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - MissionStateMachine
-- MissionNode
+- mission_service/node.py
 - config.py
 - math
 - qgc
@@ -34,9 +34,9 @@
 - args
 - ._ground_setup
 - test_repo_hygiene.py
-- e2e_runner.py
 - test_e2e_runner_unit.py
-- e2e_grader
+- event
+- e2e_runner.py
 - ghcr_retain.py
 - px4_sitl
 - hooks
@@ -57,7 +57,7 @@
 - handover_gate
 - with
 - px4_sitl/entrypoint.sh
-- os
+- config.py
 - gui_up.sh
 - compose.yaml
 - failsafe
@@ -70,28 +70,28 @@
 - ci_lint.sh
 - ci_unit.sh
 - px4_fw_rl_landing_sim
-- geo.py
+- landing_pattern.py
+- os
 - pytest
-- fw_setpoint_msgs
-- subprocess
 - build_validation_report.py
+- conftest.py
 - e2e_mode
-- mission_service/node.py
+- math
 - retain
 - build
 - unit
 - e2e
-- test_e2e_sitl.py
-- dataclasses
+- subprocess
+- fake_rl
 - env
-- config.py
-- landing_pattern.py
-- conftest.py
-- x-ros-app
-- retain
-- qgc/entrypoint.sh
-- ci_image_build.sh
 - simnet
+- x-ros-app
+- qgc/entrypoint.sh
+- fw_setpoint_msgs
+- dataclasses
+- test_e2e_sitl.py
+- retain
+- ci_image_build.sh
 
 ## God Nodes (most connected - your core abstractions)
 1. `MissionStateMachine` - 57 edges
@@ -101,8 +101,8 @@
 5. `MissionNode` - 32 edges
 6. `with` - 28 edges
 7. `Px4Command` - 24 edges
-8. `environment` - 23 edges
-9. `to_loiter()` - 23 edges
+8. `to_loiter()` - 23 edges
+9. `environment` - 23 edges
 10. `FakeRlBrain` - 20 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -112,19 +112,15 @@
   tests/support/kinematic_mock.py → src/mission_service/mission_service/model.py
 - `commands()` --uses--> `Px4Command`  [INFERRED]
   tests/unit/test_state_machine.py → src/mission_service/mission_service/model.py
-- `run_closed_loop()` --uses--> `SetOffboardStream`  [INFERRED]
+- `run_closed_loop()` --uses--> `RequestGroundSetup`  [INFERRED]
   tests/support/harness.py → src/mission_service/mission_service/model.py
-- `take_over()` --uses--> `SetOffboardStream`  [INFERRED]
+- `test_idle_to_arm_requests_ground_setup_and_sends_takeoff_then_arm()` --uses--> `RequestGroundSetup`  [INFERRED]
   tests/unit/test_state_machine.py → src/mission_service/mission_service/model.py
 
 ## Import Cycles
 - None detected.
 
 ## Communities (88 total, 29 thin omitted)
-
-### Community 1 - "MissionNode"
-Cohesion: 0.11
-Nodes (7): log(), HealthBeacon, event(), main(), MissionNode, vehicle_command_msg(), test_health_beacon()
 
 ### Community 2 - "config.py"
 Cohesion: 0.12
@@ -190,17 +186,17 @@ Nodes (23): decode_param_value(), MavlinkError, MavlinkLink, compare_readback(),
 Cohesion: 0.11
 Nodes (8): check(), missing_readmes(), compose(), test_coverage_table_complete(), test_dockerfiles_multistage_and_non_root(), test_env_example_covers_compose_variables(), test_every_folder_has_a_readme(), test_qground_runtime_dir_is_not_a_project_folder()
 
-### Community 18 - "e2e_runner.py"
-Cohesion: 0.18
-Nodes (7): Attempt, compose(), ensure_env(), exited_services(), prepare_run_dir(), render_env(), run_attempt()
-
-### Community 19 - "test_e2e_runner_unit.py"
+### Community 18 - "test_e2e_runner_unit.py"
 Cohesion: 0.25
 Nodes (11): main(), FakeCompose, ps(), test_actions_run_dir_is_world_writable(), test_clean_pass(), test_explicit_host_uid_is_not_replaced(), test_generated_env_and_compose_use_current_uid(), test_main_retries_are_bounded() (+3 more)
 
-### Community 20 - "e2e_grader"
+### Community 19 - "event"
 Cohesion: 0.11
-Nodes (19): mission_service, command, depends_on, image, networks, profiles, restart, user (+11 more)
+Nodes (7): log(), HealthBeacon, event(), main(), MissionNode, vehicle_command_msg(), test_health_beacon()
+
+### Community 20 - "e2e_runner.py"
+Cohesion: 0.18
+Nodes (7): Attempt, compose(), ensure_env(), exited_services(), prepare_run_dir(), render_env(), run_attempt()
 
 ### Community 21 - "ghcr_retain.py"
 Cohesion: 0.06
@@ -282,6 +278,10 @@ Nodes (24): with, build-args, cache-from, cache-to, compression-level, context, 
 Cohesion: 0.60
 Nodes (5): copy_logs(), log(), on_term(), PX4_PARAM_UXRCE_DDS_AG_IP, entrypoint.sh script
 
+### Community 42 - "config.py"
+Cohesion: 0.13
+Nodes (13): _check(), FailsafeCfg, HandoverGateCfg, LoiterCfg, MissionConfig, _num(), PreflightCfg, Px4LandCfg (+5 more)
+
 ### Community 43 - "gui_up.sh"
 Cohesion: 0.33
 Nodes (5): HOST_GID, HOST_UID, LIBGL_ALWAYS_SOFTWARE, PX4_GZ_WORLD, gui_up.sh script
@@ -294,25 +294,25 @@ Nodes (3): include, path, name
 Cohesion: 0.50
 Nodes (4): failsafe, final_action, max_rl_attempts, rl_lost_loiter_s
 
-### Community 62 - "geo.py"
-Cohesion: 0.12
-Nodes (14): angle_diff(), enu_to_ned(), ned_to_enu(), ned_to_runway(), quaternion_to_euler(), RunwayCoordinates, wrap_pi(), MissionState (+6 more)
+### Community 62 - "landing_pattern.py"
+Cohesion: 0.19
+Nodes (7): LandingTargetCfg, local_ned_to_global(), runway_point_to_ned(), build_landing_pattern(), build_px4_land_mission(), _wp(), MissionItem
 
-### Community 63 - "pytest"
+### Community 64 - "pytest"
 Cohesion: 0.08
 Nodes (28): GateState, test_shipped_config_is_valid(), test_angle_diff_wraps_shortest_way(), test_one_degree_latitude_is_about_111_km(), test_projection_roundtrip_is_centimetre_accurate(), test_quaternion_gimbal_clamp_does_not_raise(), test_quaternion_to_euler_yaw_only(), test_runway_frame_landing_east() (+20 more)
 
-### Community 65 - "subprocess"
-Cohesion: 0.26
-Nodes (6): down(), list_images(), remove_images(), _run(), test_takeoff_to_loiter_with_param_readback(), test_docker_down_dry_run()
-
-### Community 66 - "build_validation_report.py"
+### Community 65 - "build_validation_report.py"
 Cohesion: 0.24
 Nodes (4): build(), find_browser(), build(), find_browser()
 
 ### Community 67 - "e2e_mode"
 Cohesion: 0.12
 Nodes (16): default, description, options, type, default, description, required, type (+8 more)
+
+### Community 68 - "math"
+Cohesion: 0.12
+Nodes (14): angle_diff(), enu_to_ned(), ned_to_enu(), ned_to_runway(), quaternion_to_euler(), RunwayCoordinates, wrap_pi(), MissionState (+6 more)
 
 ### Community 69 - "retain"
 Cohesion: 0.17
@@ -330,52 +330,52 @@ Nodes (11): permissions, permissions, lint, permissions, runs-on, timeout-minute
 Cohesion: 0.20
 Nodes (10): env, needs, runs-on, timeout-minutes, E2E_MAX_RETRIES, E2E_MODE, E2E_SCENARIO, E2E_TIMEOUT_S (+2 more)
 
-### Community 74 - "test_e2e_sitl.py"
-Cohesion: 0.47
-Nodes (3): run(), test_failure_rl_dropout_safe_fallback(), test_nominal_smoke()
+### Community 74 - "subprocess"
+Cohesion: 0.26
+Nodes (6): down(), list_images(), remove_images(), _run(), test_takeoff_to_loiter_with_param_readback(), test_docker_down_dry_run()
+
+### Community 75 - "fake_rl"
+Cohesion: 0.11
+Nodes (19): mission_service, command, depends_on, image, networks, profiles, restart, user (+11 more)
 
 ### Community 76 - "env"
 Cohesion: 0.33
 Nodes (6): DOCKER_BUILD_RECORD_UPLOAD, GITHUB_ACTOR, GITHUB_TOKEN, KEEP_SHA, PACKAGE_OWNER, env
 
-### Community 77 - "config.py"
-Cohesion: 0.13
-Nodes (13): _check(), FailsafeCfg, HandoverGateCfg, LoiterCfg, MissionConfig, _num(), PreflightCfg, Px4LandCfg (+5 more)
-
-### Community 79 - "landing_pattern.py"
-Cohesion: 0.19
-Nodes (7): LandingTargetCfg, local_ned_to_global(), runway_point_to_ned(), build_landing_pattern(), build_px4_land_mission(), _wp(), MissionItem
-
-### Community 82 - "x-ros-app"
-Cohesion: 0.33
-Nodes (6): x-ros-app, build, image, networks, user, volumes
-
-### Community 83 - "retain"
-Cohesion: 0.40
-Nodes (5): retain, if, needs, runs-on, timeout-minutes
-
-### Community 86 - "simnet"
+### Community 77 - "simnet"
 Cohesion: 0.33
 Nodes (5): networks, simnet, driver, internal, name
 
+### Community 79 - "x-ros-app"
+Cohesion: 0.33
+Nodes (6): x-ros-app, build, image, networks, user, volumes
+
+### Community 84 - "test_e2e_sitl.py"
+Cohesion: 0.47
+Nodes (3): run(), test_failure_rl_dropout_safe_fallback(), test_nominal_smoke()
+
+### Community 85 - "retain"
+Cohesion: 0.40
+Nodes (5): retain, if, needs, runs-on, timeout-minutes
+
 ## Knowledge Gaps
-- **8 isolated node(s):** `GZ_SIM_RESOURCE_PATH`, `HOST_UID`, `HOST_GID`, `LIBGL_ALWAYS_SOFTWARE`, `PX4_GZ_WORLD` (+3 more)
+- **8 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID`, `LIBGL_ALWAYS_SOFTWARE`, `PX4_GZ_WORLD` (+3 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 564 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **29 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `MissionStateMachine` connect `MissionStateMachine` to `MissionNode`, `mission_service/node.py`, `test_state_machine.py`, `VehicleSnapshot`, `run_closed_loop`, `config.py`, `RlCommandIn`, `._log_rl_summary`, `SetOffboardStream`, `geo.py`, `pytest`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
+- **Why does `run_closed_loop()` connect `run_closed_loop` to `MissionStateMachine`, `mission_service/node.py`, `math`, `math`, `test_state_machine.py`, `config.py`, `render_ulog_demo.py`, `RlCommandIn`, `dataclasses`, `event`, `SetOffboardStream`, `landing_pattern.py`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Are the 16 inferred relationships involving `MissionStateMachine` (e.g. with `MissionNode` and `MissionConfig`) actually correct?**
   _`MissionStateMachine` has 16 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `GZ_SIM_RESOURCE_PATH`, `HOST_UID`, `HOST_GID` to the rest of the system?**
+- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID` to the rest of the system?**
   _8 weakly-connected nodes found - possible missing edges._
-- **Should `MissionNode` be split into smaller, more focused modules?**
-  _Cohesion score 0.1053763440860215 - nodes in this community are weakly interconnected._
-- **Why does `run_closed_loop()` connect `run_closed_loop` to `MissionStateMachine`, `MissionNode`, `math`, `mission_service/node.py`, `test_state_machine.py`, `dataclasses`, `config.py`, `render_ulog_demo.py`, `RlCommandIn`, `landing_pattern.py`, `SetOffboardStream`, `geo.py`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
+- **Should `mission_service/node.py` be split into smaller, more focused modules?**
+  _Cohesion score 0.13768115942028986 - nodes in this community are weakly interconnected._
+- **Why does `MissionStateMachine` connect `MissionStateMachine` to `pytest`, `mission_service/node.py`, `math`, `test_state_machine.py`, `VehicleSnapshot`, `config.py`, `run_closed_loop`, `RlCommandIn`, `event`, `._log_rl_summary`, `SetOffboardStream`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Are the 17 inferred relationships involving `VehicleSnapshot` (e.g. with `MissionNode` and `build_observation()`) actually correct?**
   _`VehicleSnapshot` has 17 INFERRED edges - model-reasoned connections that need verification._
 - **Should `config.py` be split into smaller, more focused modules?**

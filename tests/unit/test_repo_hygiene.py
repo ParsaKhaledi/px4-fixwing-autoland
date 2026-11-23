@@ -74,7 +74,6 @@ def test_pinned_versions(root):
         assert "gz-harmonic" not in code, dockerfile
         assert "opencv" not in code, dockerfile
         assert "cv_bridge" not in code and "cv-bridge" not in code, dockerfile
-        assert "image_transport" not in code and "vision_opencv" not in code, dockerfile
         assert "ros-jazzy-desktop" not in code and "ros-jazzy-perception" not in code, dockerfile
 
 

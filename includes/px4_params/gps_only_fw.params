@@ -16,7 +16,7 @@ EKF2_GPS_CTRL 7
 # Height reference = GPS. The stock barometer is still fused but aligned to GPS.
 EKF2_HGT_REF 1
 EKF2_BARO_CTRL 1
-# No vision, no optical flow, no range finder, no aux global position, no drag fusion.
+# No external pose, optical flow, range finder, aux global position or drag fusion.
 EKF2_EV_CTRL 0
 EKF2_OF_CTRL 0
 EKF2_RNG_CTRL 0

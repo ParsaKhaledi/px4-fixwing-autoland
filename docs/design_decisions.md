@@ -105,7 +105,7 @@ was outside the original 30 m check.
 |---|---|---|
 | `EKF2_GPS_CTRL` | 7 | GNSS lat/lon + altitude + 3D velocity |
 | `EKF2_HGT_REF` | 1 | GNSS is the height reference |
-| `EKF2_EV_CTRL`, `EKF2_OF_CTRL`, `EKF2_RNG_CTRL`, `EKF2_AGP_CTRL`, `EKF2_DRAG_CTRL` | 0 | no vision, flow, rangefinder, aux-global or drag aiding |
+| `EKF2_EV_CTRL`, `EKF2_OF_CTRL`, `EKF2_RNG_CTRL`, `EKF2_AGP_CTRL`, `EKF2_DRAG_CTRL` | 0 | no external pose, flow, rangefinder, aux-global or drag aiding |
 | `EKF2_BARO_CTRL` | 1 | stock baro kept as a secondary height source (GNSS stays the reference) |
 | `EKF2_MAG_TYPE` | 0 | stock magnetometer for heading at standstill (FW yaw comes from GNSS course in flight) |
 | `EKF2_ARSP_THR` / `EKF2_FUSE_BETA` | 8 / 1 | airspeed and sideslip for the wind estimate (FW defaults) |

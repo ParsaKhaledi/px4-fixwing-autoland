@@ -273,7 +273,7 @@ xhost -local:docker</pre>
   <table>
     <tr><th>Parameter</th><th>Value</th><th>Why</th></tr>
     <tr><td>EKF2_GPS_CTRL / EKF2_HGT_REF</td><td>7 / 1</td><td>GNSS position, altitude and velocity; GNSS is the height reference</td></tr>
-    <tr><td>EKF2_EV/OF/RNG/AGP/DRAG_CTRL</td><td>0</td><td>no vision, optical flow, rangefinder, auxiliary-global or drag aiding</td></tr>
+    <tr><td>EKF2_EV/OF/RNG/AGP/DRAG_CTRL</td><td>0</td><td>no external pose, optical flow, rangefinder, auxiliary-global or drag aiding</td></tr>
     <tr><td>EKF2_BARO_CTRL / EKF2_MAG_TYPE</td><td>1 / 0</td><td>stock baro and magnetometer kept (strict variant turns them off)</td></tr>
     <tr><td>COM_ARM_WO_GPS</td><td>0</td><td>no arming without GPS</td></tr>
     <tr><td>RTL_TYPE / MIS_TKO_LAND_REQ</td><td>1 / 2</td><td>RTL uses the mission landing pattern; landing required</td></tr>
@@ -307,7 +307,7 @@ xhost -local:docker</pre>
   </ul>
   <h3>GPS-only navigation</h3>
   <ul>
-    <li>GNSS is the only position and velocity aid and the height reference. Vision, flow, rangefinder,
+    <li>GNSS is the only position and velocity aid and the height reference. External pose, flow, rangefinder,
       auxiliary-global and drag fusion are off.</li>
     <li>The model keeps its stock sensors (IMU, GNSS, baro, magnetometer), which live in the vehicle model, not
       the world.</li>
@@ -394,7 +394,7 @@ xhost -local:docker</pre>
 <section>
   <h2>13. Open questions</h2>
   <ol>
-    <li><b>How strict is "GPS only"?</b> The default keeps the stock barometer, magnetometer and airspeed (no vision
+    <li><b>How strict is "GPS only"?</b> The default keeps the stock barometer, magnetometer and airspeed (no external pose
       or other aiding). Should the default be the strict GNSS + IMU variant instead?</li>
     <li><b>RL action set and rate.</b> Is course + height + airspeed at 10–20 Hz right for the RL, or should it
       output height rate or lateral acceleration?</li>
