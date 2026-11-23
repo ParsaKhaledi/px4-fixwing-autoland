@@ -112,6 +112,8 @@ docker compose --profile gui build qgc
 Images are named `${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG}` (`px4_sitl`,
 `micro_xrce_agent`, `ros_apps`, `qgc`). Unset, that is `fwrl/<name>:0.1.0`.
 CI sets the registry to `ghcr.io/parsakhaledi` and the tag to the commit sha.
+`PX4_GZ_WORLD=baylands` uses terrain baked into `px4_sitl` (no Gazebo Fuel
+at runtime). cpu and CI stay on `default`. See [docs/docker.md](docs/docker.md).
 
 ### 3. Run with Docker Compose
 

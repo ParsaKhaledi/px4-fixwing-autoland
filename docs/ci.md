@@ -101,7 +101,9 @@ pull-request builds turn provenance off.
 
 Build-args are the pinned versions from `.env.example`: PX4 `v1.17.0`,
 px4_msgs `v1.17.0`, ROS `jazzy-ros-base-noble`, Micro XRCE-DDS Agent `v2.4.3`,
-QGroundControl `v5.1.5`, pymavlink `2.4.50`, Ubuntu `24.04`.
+QGroundControl `v5.1.5`, pymavlink `2.4.50`, Ubuntu `24.04`, and
+`GZ_BAYLANDS=1` so the `gz_assets` stage is baked into `px4_sitl`. The
+pull-request flight rebuild passes that same list.
 
 ## Using the images locally
 

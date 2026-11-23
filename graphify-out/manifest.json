@@ -31,9 +31,9 @@
     "semantic_hash": "2983fd5fb20bf26c42f275b68bf7176d"
   },
   "docker/compose.yaml": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3801656,
-    "ast_hash": "f698ef69742a7548210f35d990c5a152",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0934927,
+    "ast_hash": "f35cff446e511d91a713ecd1d343616a",
     "semantic_hash": ""
   },
   "docker/px4_sitl/entrypoint.sh": {
@@ -43,10 +43,10 @@
     "semantic_hash": ""
   },
   "docker/px4_sitl/gz_gui.sh": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.380168,
-    "ast_hash": "c19d60a104d4bb45214904efcf6ba1e0",
-    "semantic_hash": "c19d60a104d4bb45214904efcf6ba1e0"
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093496,
+    "ast_hash": "fafa5e0bb9aad8316fd1b4ff330a11a2",
+    "semantic_hash": ""
   },
   "docker/px4_sitl/healthcheck.sh": {
     "mtime": 1795460323.7855902,
@@ -164,9 +164,9 @@
     "semantic_hash": ""
   },
   "scripts/gui_up.sh": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3801925,
-    "ast_hash": "504a424c7503fb2e5f5e8f17c52fd487",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093534,
+    "ast_hash": "19aa37b039813b864c4380f58e9c6e61",
     "semantic_hash": ""
   },
   "scripts/make_demo_gif.py": {
@@ -182,9 +182,9 @@
     "semantic_hash": ""
   },
   "scripts/run.sh": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3801954,
-    "ast_hash": "c2017866c322a49602365fdfb149760c",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0935383,
+    "ast_hash": "775e7d20545326862b27500beafb47ad",
     "semantic_hash": ""
   },
   "src/fake_rl/fake_rl/__init__.py": {
@@ -512,15 +512,15 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.380247,
-    "ast_hash": "fdf888fce17bc8f65fe68cc3d9d1c7cc",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0935912,
+    "ast_hash": "b8d25242c21210c3b8a208732f05212f",
     "semantic_hash": ""
   },
   "docker/README.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.380248,
-    "ast_hash": "2995d602fc301d66e85826a8d51292dc",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0935924,
+    "ast_hash": "3d65620449c4610056418e123d65b668",
     "semantic_hash": ""
   },
   "docker/micro_xrce_agent/README.md": {
@@ -530,9 +530,9 @@
     "semantic_hash": ""
   },
   "docker/px4_sitl/README.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3802502,
-    "ast_hash": "37eee505080b4cc52a5aaa75f2bbe031",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093594,
+    "ast_hash": "f01a8542c12d354966e47db9bde78366",
     "semantic_hash": ""
   },
   "docker/qgc/README.md": {
@@ -548,9 +548,9 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1795461327.1551607,
-    "seen": 1795461416.380253,
-    "ast_hash": "1d0222d0d4380d8558f977066d3ede42",
+    "mtime": 1795463455.1141543,
+    "seen": 1795463461.0935977,
+    "ast_hash": "55d9cc57277362b72fa6aa87d3c5d02f",
     "semantic_hash": ""
   },
   "docs/analysis.md": {
@@ -572,15 +572,15 @@
     "semantic_hash": ""
   },
   "docs/config_reference.md": {
-    "mtime": 1795460323.7935934,
-    "seen": 1795461416.3802578,
-    "ast_hash": "2a2e61050bcb5d6d657758cb0ce5a12e",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093602,
+    "ast_hash": "f0608b42b56dae4b3f9d04e04145d700",
     "semantic_hash": ""
   },
   "docs/coverage.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3802588,
-    "ast_hash": "4db5eb4b8d2b2f2622a7efa9f3f12a3e",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0936027,
+    "ast_hash": "99005b6066173b4de4998b827bb02d09",
     "semantic_hash": ""
   },
   "docs/design_decisions.md": {
@@ -590,9 +590,9 @@
     "semantic_hash": ""
   },
   "docs/docker.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3802605,
-    "ast_hash": "0626ed134de4e9cf3c4630a06298c94e",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0936043,
+    "ast_hash": "599af46558e15583557528dba4bec04e",
     "semantic_hash": ""
   },
   "docs/e2e.md": {
@@ -608,9 +608,9 @@
     "semantic_hash": ""
   },
   "docs/gui.md": {
-    "mtime": 1795460323.7855902,
-    "seen": 1795461416.3802633,
-    "ast_hash": "2ca363170d8472cf050abe1e6c935e18",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093607,
+    "ast_hash": "5954ef9f5bab3d4afd664f3b1954fefb",
     "semantic_hash": ""
   },
   "docs/guide/README.md": {
@@ -674,9 +674,9 @@
     "semantic_hash": ""
   },
   "docs/troubleshooting.md": {
-    "mtime": 1795460323.7975948,
-    "seen": 1795461416.3802764,
-    "ast_hash": "de6865d4ac6e8196d29e29d15b221b79",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0936193,
+    "ast_hash": "820f387a87f2ee997f7d3fce1fe7388b",
     "semantic_hash": ""
   },
   "docs/validation_report.md": {
@@ -686,15 +686,15 @@
     "semantic_hash": ""
   },
   "includes/README.md": {
-    "mtime": 1795460323.813601,
-    "seen": 1795461416.3802786,
-    "ast_hash": "0c21603ec5a9a48d76a950269d67f918",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.093621,
+    "ast_hash": "e3cd137327801d279c2e374d4807e01a",
     "semantic_hash": ""
   },
   "includes/gz/README.md": {
-    "mtime": 1795460323.813601,
-    "seen": 1795461416.3802793,
-    "ast_hash": "4b4fc9730059c25801339e787770d2e7",
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0936217,
+    "ast_hash": "015fad4331e4ba83f7c5766846020749",
     "semantic_hash": ""
   },
   "includes/px4_params/README.md": {
@@ -866,9 +866,9 @@
     "semantic_hash": ""
   },
   "docs/ci.md": {
-    "mtime": 1795461326.7951586,
-    "seen": 1795461416.3802567,
-    "ast_hash": "ac46bd3f1b84ba9502212e878256ac9a",
+    "mtime": 1795463457.4141583,
+    "seen": 1795463461.093601,
+    "ast_hash": "8614f08c2ba9fc1b1dd7f8e39bb617d8",
     "semantic_hash": ""
   },
   "docker/qgc/entrypoint.sh": {
@@ -878,15 +878,15 @@
     "semantic_hash": ""
   },
   "scripts/ci_image_build.sh": {
-    "mtime": 1795461272.0873952,
-    "seen": 1795461416.3801835,
-    "ast_hash": "09a86e3ed31e4a78d78e256118d62f00",
+    "mtime": 1795463456.2861564,
+    "seen": 1795463461.0935197,
+    "ast_hash": "d82cc7af713582b17d2c3e60cb241151",
     "semantic_hash": ""
   },
   "docs/plans/README.md": {
-    "mtime": 1795461339.2512407,
-    "seen": 1795461416.380268,
-    "ast_hash": "56fce2f21373f54509d91f5a35e65c26",
+    "mtime": 1795463454.2261527,
+    "seen": 1795463461.093611,
+    "ast_hash": "4c807a2bca8adba276fa9dd95c921242",
     "semantic_hash": ""
   },
   "docs/plans/ci_artifact_quota.md": {
@@ -899,6 +899,30 @@
     "mtime": 1795460323.7975948,
     "seen": 1795461416.380272,
     "ast_hash": "407d7fe470c385d5bb1224629b5ddcfa",
+    "semantic_hash": ""
+  },
+  "docker/compose.offline.yaml": {
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.09349,
+    "ast_hash": "09fd3cd50806796f9da3bd227bbf594a",
+    "semantic_hash": ""
+  },
+  "tests/unit/test_gz_worlds.py": {
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0935771,
+    "ast_hash": "f8c4b50cc11b08dcfaa27ba64562ab8d",
+    "semantic_hash": ""
+  },
+  "docker/px4_sitl/gz_models_ATTRIBUTION.md": {
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0935948,
+    "ast_hash": "ec8249df1a6c2af73ba350c9e5904bc2",
+    "semantic_hash": ""
+  },
+  "docs/plans/baylands_offline_world.md": {
+    "mtime": 1795463419.6141028,
+    "seen": 1795463461.0936117,
+    "ast_hash": "e519c055a40c4fcb64c89ede6349a572",
     "semantic_hash": ""
   }
 }

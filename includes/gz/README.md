@@ -5,13 +5,11 @@ Custom Gazebo Harmonic worlds mounted into `px4_sitl`.
 | File | `PX4_GZ_WORLD` | What it is |
 |---|---|---|
 | (stock in image) | `default` | Grey plane. **cpu / CI default.** |
-| (stock in image) | `baylands` | PX4 baylands SDF + Fuel terrain. **gui / gpu default** (`scripts/gui_up.sh`). |
+| `baylands.sdf` | `baylands` | PX4 baylands world with local `model://` includes. Terrain and water are baked into the image at `/opt/gz_models` (CC-BY-4.0). **gui / gpu default** (`scripts/gui_up.sh`). The park mesh is rotated and shifted so the cessna at world `0 0 0` sits on a clear east-west strip. |
 | `runway.sdf` | `runway` | Optional green field + 300 m × 30 m asphalt strip. |
 
-Compose bind-mounts `runway.sdf` at
-`/px4/Tools/simulation/gz/worlds/runway.sdf` when you want it. The image also
-copies it in. First GUI start of `baylands` needs outbound HTTPS to
-`fuel.gazebosim.org` (compose clears the broken host `127.0.0.1` proxy on
-`px4_sitl`).
+Compose bind-mounts both SDF files under
+`/px4/Tools/simulation/gz/worlds/` so an edit is picked up without a rebuild.
+The image also copies them in. Baylands does not contact Gazebo Fuel.
 
 Sensors belong in the vehicle model, never in the world.

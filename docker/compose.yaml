@@ -83,6 +83,8 @@ services:
         PX4_TAG: ${PX4_TAG:-v1.17.0}
         APP_UID: ${HOST_UID:-1000}
         APP_GID: ${HOST_GID:-1000}
+        # 0 skips the Fuel download. Baylands then has no meshes.
+        GZ_BAYLANDS: ${GZ_BAYLANDS:-1}
     # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
     # Remapping the process would make SITL unable to write its rootfs.
     # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.
@@ -96,6 +98,7 @@ services:
       PX4_SYS_AUTOSTART: "4003"
       PX4_SIM_MODEL: gz_rc_cessna
       # cpu/CI: stock grey plane (`default`). gui_up.sh sets `baylands`.
+      # Baylands meshes are in the image (/opt/gz_models); no Fuel fetch.
       PX4_GZ_WORLD: ${PX4_GZ_WORLD:-default}
       PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
       PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
@@ -104,8 +107,9 @@ services:
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
-      # Baylands (gui) pulls models from fuel.gazebosim.org; host 127.0.0.1
-      # proxy from the Docker client is unreachable inside the container.
+      # Host 127.0.0.1 proxy from the Docker client is unreachable in the
+      # container. Cleared so anything that still uses HTTP (not Baylands)
+      # is not pointed at it.
       http_proxy: ""
       https_proxy: ""
       HTTP_PROXY: ""
@@ -115,6 +119,7 @@ services:
     volumes:
       - ../includes/px4_params:/px4_params:ro
       - ../includes/gz/runway.sdf:/px4/Tools/simulation/gz/worlds/runway.sdf:ro
+      - ../includes/gz/baylands.sdf:/px4/Tools/simulation/gz/worlds/baylands.sdf:ro
       - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
     networks: [simnet]
     healthcheck:

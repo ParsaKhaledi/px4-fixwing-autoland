@@ -67,6 +67,40 @@ RUN printf '%s\n' \
     && make px4_sitl_default -j"$(nproc)" \
     && rm -rf /px4/build/px4_sitl_default/external
 
+# --------------------------------------------------------------------------- gz assets
+# Baylands terrain and Coast Water from Gazebo Fuel, pinned by version and
+# SHA-256, so the runtime never contacts fuel.gazebosim.org. CC-BY-4.0; see
+# /opt/gz_models/ATTRIBUTION.md. GZ_BAYLANDS=0 leaves /opt/gz_models empty
+# (attribution only). This stage does not depend on the PX4 compile, so the
+# zip layer stays cached when the firmware changes.
+FROM ubuntu:${UBUNTU_TAG} AS gz_assets
+ARG GZ_BAYLANDS=1
+ARG FUEL_BAYLANDS_VERSION=3
+ARG FUEL_BAYLANDS_SHA256=a6576c36823b61566b408a8cee2df97e9c926c3a004f1be6855680ace67f8f9b
+ARG FUEL_COAST_VERSION=3
+ARG FUEL_COAST_SHA256=41235ac0fec648ef6e31f392c06400daa39177eb5a5e5fa26bc346b93142059d
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+    && rm -rf /var/lib/apt/lists/*
+# Attribution is copied after the download so editing the notice does not
+# re-fetch the 150 MB zips.
+RUN set -euo pipefail; \
+    if [[ "${GZ_BAYLANDS}" == "1" ]]; then \
+      fuel=https://fuel.gazebosim.org/1.0/OpenRobotics/models; \
+      curl -fsSL --retry 4 -o /tmp/b.zip "${fuel}/baylands/${FUEL_BAYLANDS_VERSION}/baylands.zip"; \
+      curl -fsSL --retry 4 -o /tmp/c.zip "${fuel}/Coast%20Water/${FUEL_COAST_VERSION}/Coast%20Water.zip"; \
+      echo "${FUEL_BAYLANDS_SHA256}  /tmp/b.zip" | sha256sum -c -; \
+      echo "${FUEL_COAST_SHA256}  /tmp/c.zip" | sha256sum -c -; \
+      mkdir -p /opt/gz_models/baylands /opt/gz_models/coast_water; \
+      unzip -q /tmp/b.zip -d /opt/gz_models/baylands; \
+      unzip -q /tmp/c.zip -d /opt/gz_models/coast_water; \
+      rm -rf /tmp/b.zip /tmp/c.zip /opt/gz_models/coast_water/thumbnails; \
+    else \
+      mkdir -p /opt/gz_models; \
+    fi
+COPY docker/px4_sitl/gz_models_ATTRIBUTION.md /opt/gz_models/ATTRIBUTION.md
+
 # --------------------------------------------------------------------------- runtime
 FROM ubuntu:${UBUNTU_TAG} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
@@ -95,6 +129,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
         bc procps iproute2 python3 \
     && rm -rf /var/lib/apt/lists/*
 
+# Baked Fuel models. Copied before the PX4 tree so a firmware rebuild does not
+# rewrite this layer. Root-owned and read-only; Gazebo only reads them.
+COPY --from=gz_assets /opt/gz_models /opt/gz_models
+
 # Same absolute paths as in the build stage: gz_env.sh hard-codes /px4/...
 # server.config is referenced by that script and loads the world plugins.
 COPY --from=build /px4/build/px4_sitl_default /px4/build/px4_sitl_default
@@ -106,8 +144,10 @@ COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
 # Re-apply PX4_PARAM_* after the airframe's param set-default. See the file.
 COPY docker/px4_sitl/4003_gz_rc_cessna.post \
      /px4/build/px4_sitl_default/etc/init.d-posix/airframes/4003_gz_rc_cessna.post
-# Custom FW runway world (also bind-mounted from includes/gz for live edits).
+# Custom worlds (also bind-mounted from includes/gz for live edits).
+# baylands.sdf replaces the stock file, which includes Fuel https:// URIs.
 COPY includes/gz/runway.sdf /px4/Tools/simulation/gz/worlds/runway.sdf
+COPY includes/gz/baylands.sdf /px4/Tools/simulation/gz/worlds/baylands.sdf
 
 # Non-root user (uid/gid 1000 by default, overridable at build time).
 ARG APP_UID=1000
@@ -124,15 +164,26 @@ RUN phys="$(echo /usr/lib/*/gz-physics-7/engine-plugins)" \
     && (id -u "${APP_UID}" >/dev/null 2>&1 || useradd -l -m -u "${APP_UID}" -g "${APP_GID}" -s /bin/bash px4) \
     && chown -R "${APP_UID}:${APP_GID}" /px4/build/px4_sitl_default \
     && chmod +x /usr/local/bin/px4_entrypoint.sh /usr/local/bin/px4_healthcheck.sh /usr/local/bin/gz_gui.sh \
-    && mkdir -p /artifacts && chown "${APP_UID}:${APP_GID}" /artifacts
+    && mkdir -p /artifacts && chown "${APP_UID}:${APP_GID}" /artifacts \
+    && mkdir -p /tmp/gz_fuel && chown "${APP_UID}:${APP_GID}" /tmp/gz_fuel \
+    && if grep -qE 'https?://fuel' \
+        /px4/Tools/simulation/gz/worlds/baylands.sdf \
+        /px4/Tools/simulation/gz/worlds/default.sdf \
+        /px4/Tools/simulation/gz/worlds/runway.sdf; then \
+         echo "a shipped world still names a Fuel URL" >&2; exit 1; \
+       fi
 USER ${APP_UID}:${APP_GID}
 WORKDIR /px4
 
+# GZ_SIM_RESOURCE_PATH is searched before the PX4 model dirs (gz_env.sh appends
+# those). GZ_FUEL_CACHE_PATH is a canary: no Fuel URI remains, so it stays empty.
 ENV PX4_SYS_AUTOSTART=4003 \
     PX4_SIM_MODEL=gz_rc_cessna \
     PX4_GZ_WORLD=default \
     HEADLESS=1 \
-    LIBGL_ALWAYS_SOFTWARE=1
+    LIBGL_ALWAYS_SOFTWARE=1 \
+    GZ_SIM_RESOURCE_PATH=/opt/gz_models \
+    GZ_FUEL_CACHE_PATH=/tmp/gz_fuel
 
 # MAVLink (GCS 18570, onboard 14580) and Gazebo transport stay on the compose network.
 EXPOSE 14580/udp 18570/udp

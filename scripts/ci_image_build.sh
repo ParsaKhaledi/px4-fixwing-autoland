@@ -23,11 +23,15 @@ case "${image}" in
   px4_sitl)
     dockerfile="docker/px4_sitl/Dockerfile"
     # Pinned to the same tags as .env.example. UID 1000 is the image user.
+    # GZ_BAYLANDS=1 runs the gz_assets stage. The build job and the
+    # pull-request flight rebuild both read this list, so the cache
+    # and the loaded image include the same Baylands models.
     build_args="$(printf '%s\n' \
       'UBUNTU_TAG=24.04' \
       'PX4_TAG=v1.17.0' \
       'APP_UID=1000' \
-      'APP_GID=1000')"
+      'APP_GID=1000' \
+      'GZ_BAYLANDS=1')"
     ;;
   micro_xrce_agent)
     dockerfile="docker/micro_xrce_agent/Dockerfile"
