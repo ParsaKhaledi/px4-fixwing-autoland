@@ -225,10 +225,15 @@ services:
         condition: service_healthy
     # PX4's GCS link sends to localhost:14550 inside this namespace.
     network_mode: "service:px4_sitl"
+    # Image entrypoint does the same. Mounted so a container built before that
+    # script landed still drops the stale PID-1 RunGuard lock.
+    entrypoint: ["/usr/local/bin/qgc-entrypoint.sh"]
     environment:
       <<: *gui-env
       # Persist ini / missions / params / telemetry under the repo's .qground/.
       HOME: /home/ubuntu/.qground
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
       LIBGL_ALWAYS_SOFTWARE: ${QGC_SOFTWARE_GL:-1}
       # Docker client proxy (127.0.0.1:10808) is unreachable inside the container.
       # Clear it so QGC can fetch map tiles / metadata on the bridge NAT.
@@ -241,6 +246,7 @@ services:
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ../.qground:/home/ubuntu/.qground
+      - ../docker/qgc/entrypoint.sh:/usr/local/bin/qgc-entrypoint.sh:ro
     restart: "no"
 
   # ------------------------------------------------------------------ gpu profile (untested)

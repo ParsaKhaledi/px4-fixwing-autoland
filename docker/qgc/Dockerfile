@@ -31,13 +31,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libxkbfile1 libspeechd2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /opt/qgc /opt/qgc
+COPY docker/qgc/entrypoint.sh /usr/local/bin/qgc-entrypoint.sh
 ARG APP_UID=1000
 ARG APP_GID=1000
 RUN (getent group "${APP_GID}" || groupadd -g "${APP_GID}" qgc) \
     && (id -u "${APP_UID}" >/dev/null 2>&1 || useradd -l -m -u "${APP_UID}" -g "${APP_GID}" qgc) \
-    && chown -R "${APP_UID}:${APP_GID}" /opt/qgc
+    && chown -R "${APP_UID}:${APP_GID}" /opt/qgc \
+    && chmod 755 /usr/local/bin/qgc-entrypoint.sh
 USER ${APP_UID}:${APP_GID}
 # Fail the build if the binary is still unreachable as the runtime user.
 RUN test -x /opt/qgc/usr/bin/QGroundControl
-ENV QT_X11_NO_MITSHM=1 LIBGL_ALWAYS_SOFTWARE=1
-ENTRYPOINT ["/opt/qgc/AppRun"]
+ENV QT_X11_NO_MITSHM=1 LIBGL_ALWAYS_SOFTWARE=1 LANG=C.UTF-8 LC_ALL=C.UTF-8
+ENTRYPOINT ["/usr/local/bin/qgc-entrypoint.sh"]

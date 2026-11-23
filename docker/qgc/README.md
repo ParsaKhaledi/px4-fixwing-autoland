@@ -3,7 +3,9 @@
 QGroundControl `v5.1.5`. The AppImage is downloaded and extracted in a builder
 stage, because FUSE is not available in containers. Extracted squashfs dirs are
 mode `0700`; the image widens them (`chmod -R a+rX`) and chowns to `HOST_UID`
-so AppRun can see `/opt/qgc/usr/bin/QGroundControl`. It runs as your UID with
+so AppRun can see `/opt/qgc/usr/bin/QGroundControl`. The entrypoint deletes
+`/tmp/qgc-*.lock` first: QGC is PID 1, so a leftover lock still names pid 1
+after `docker stop` and the next start exits 255 ("second instance"). It runs as your UID with
 Mesa software GL (`LIBGL_ALWAYS_SOFTWARE=1`) and `QT_X11_NO_MITSHM=1`.
 
 It shares `px4_sitl`'s network namespace and listens on UDP 14550, where PX4's GCS
