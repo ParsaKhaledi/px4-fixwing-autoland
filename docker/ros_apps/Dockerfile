@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # ROS 2 Jazzy image with px4_msgs (v1.17.0), rl_landing_interfaces, mission_service
 # and fake_rl (fake RL + e2e grader). One image, several compose services.
-# ros-base, not ros-desktop or the perception metapackage: nothing here uses
-# OpenCV, cv_bridge, image_transport or vision_opencv.
+# ros-base, not ros-desktop or the perception metapackage.
 ARG ROS_TAG=jazzy-ros-base-noble
 FROM ros:${ROS_TAG} AS build
 ARG PX4_MSGS_TAG=v1.17.0
