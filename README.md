@@ -75,6 +75,7 @@ ones you are most likely to touch (all keys are in
 
 ```dotenv
 COMPOSE_PROFILES=cpu          # cpu (headless) | gui (X11) | gpu (NVIDIA, untested)
+IMAGE_REGISTRY=fwrl           # keep fwrl so a local build stays on this machine
 IMAGE_TAG=0.1.0
 PX4_TAG=v1.17.0
 ROS_TAG=jazzy-ros-base-noble
@@ -112,6 +113,14 @@ docker compose --profile gui build qgc
 Images are named `${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG}` (`px4_sitl`,
 `micro_xrce_agent`, `ros_apps`, `qgc`). Unset, that is `fwrl/<name>:0.1.0`.
 CI sets the registry to `ghcr.io/parsakhaledi` and the tag to the commit sha.
+
+Or pull the prebuilt images that CI publishes on `main`
+(`ghcr.io/parsakhaledi/<name>:latest`, or a 40-character sha). The packages
+are private. Log in with a PAT that has `read:packages`, set
+`IMAGE_REGISTRY` and `IMAGE_TAG` as described in `.env.example`, then
+`docker compose --profile cpu pull` and
+`docker compose --profile cpu up --no-build`. See [docs/ci.md](docs/ci.md).
+
 `PX4_GZ_WORLD=baylands` uses terrain baked into `px4_sitl` (no Gazebo Fuel
 at runtime). cpu and CI stay on `default`. See [docs/docker.md](docs/docker.md).
 
