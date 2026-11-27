@@ -114,10 +114,11 @@ produces `fwrl/<name>:0.1.0`. Nothing in the Dockerfiles changed.
 To run a published build:
 
 ```bash
+echo $GHCR_TOKEN | docker login ghcr.io -u ParsaKhaledi --password-stdin
 export IMAGE_REGISTRY=ghcr.io/parsakhaledi
 export IMAGE_TAG=<40-character sha>   # or the latest tag, after a green main run
 docker compose --profile cpu pull
-docker compose --profile cpu up
+docker compose --profile cpu up --no-build
 ```
 
 `latest` here is a moving tag on GHCR. It is not a base image. The Dockerfiles
