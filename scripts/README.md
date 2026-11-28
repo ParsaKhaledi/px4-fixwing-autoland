@@ -16,5 +16,6 @@
 | `build_guide.py` | renders the PDF guide (HTML → headless Chrome) |
 | `build_validation_report.py` | renders `docs/validation_report.md` to PDF the same way |
 | `check_readmes.py` | every folder has a README |
+| `rl_land_spike.py` | record the §1.4 Offboard ground experiments; writes no numbers when ROS is absent |
 | `check_coverage_table.py` | every row in docs/coverage.md names an existing test |
 | `cleanup/` | modular Python cleanup (`python3 -m scripts.cleanup --help`) |

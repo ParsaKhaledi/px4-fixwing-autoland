@@ -20,6 +20,7 @@ a log that already exists.
 | `build_validation_report.py` | `docs/validation_report.md` to PDF |
 | `build_guide.py` | the longer guide PDF |
 | `check_readmes.py` | every folder has a README |
+| `rl_land_spike.py` | §1.4 DDS capture. Exit 2 when ROS is missing. See [plans/rl_land_spike.md](plans/rl_land_spike.md) |
 | `cleanup/` | prune old artifact directories and unused Docker data |
 
 `e2e_runner.py --mode px4_land` sets `MISSION_CFG__PX4_LAND__ENABLED=true`
