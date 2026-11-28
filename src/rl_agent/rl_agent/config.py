@@ -1,5 +1,16 @@
+"""Reward weights, observation scales, and PPO hyperparameters.
+
+The numbers are the ones from the extracted archive. A later commit may
+add fields. It must not silently retune these weights.
+"""
+
 import math
 from dataclasses import dataclass
+
+# Plain floats, equal to math.radians(30) and math.radians(20). Dataclass
+# defaults cannot call math.radians (ruff RUF009); the angles are unchanged.
+_COURSE_OFFSET_30_DEG = math.radians(30.0)
+_COURSE_TOLERANCE_20_DEG = math.radians(20.0)
 
 
 @dataclass(frozen=True)
@@ -26,21 +37,21 @@ class RLConfig:
     )
 
     OBSERVATION_SCALES: tuple = (
-        1000.0,       # runway_along_m
-        200.0,        # runway_cross_m
-        200.0,        # height_error_m
-        2000.0,       # distance_to_touchdown_m
-        math.pi,      # roll_rad
+        1000.0,  # runway_along_m
+        200.0,  # runway_cross_m
+        200.0,  # height_error_m
+        2000.0,  # distance_to_touchdown_m
+        math.pi,  # roll_rad
         math.pi / 2,  # pitch_rad
-        math.pi,      # yaw_error_rad
-        math.pi,      # course_error_rad
-        1.0,          # roll_rate_rps
-        1.0,          # pitch_rate_rps
-        1.0,          # yaw_rate_rps
-        30.0,         # groundspeed_mps
-        30.0,         # airspeed_eas_mps
-        20.0,         # wind_north_mps
-        20.0,         # wind_east_mps
+        math.pi,  # yaw_error_rad
+        math.pi,  # course_error_rad
+        1.0,  # roll_rate_rps
+        1.0,  # pitch_rate_rps
+        1.0,  # yaw_rate_rps
+        30.0,  # groundspeed_mps
+        30.0,  # airspeed_eas_mps
+        20.0,  # wind_north_mps
+        20.0,  # wind_east_mps
     )
 
     # Action
@@ -49,7 +60,7 @@ class RLConfig:
     ACTION_HIGH: float = 1.0
 
     # Action 0: course correction
-    MAX_COURSE_OFFSET_RAD: float = math.radians(30.0)
+    MAX_COURSE_OFFSET_RAD: float = _COURSE_OFFSET_30_DEG
 
     # Action 1: altitude correction around nominal glide path
     MAX_ALTITUDE_OFFSET_M: float = 15.0
@@ -66,7 +77,7 @@ class RLConfig:
     GATE_ALONG_TOLERANCE_M: float = 80.0
     GATE_CROSS_TOLERANCE_M: float = 25.0
     GATE_HEIGHT_TOLERANCE_M: float = 12.0
-    GATE_COURSE_TOLERANCE_RAD: float = math.radians(20.0)
+    GATE_COURSE_TOLERANCE_RAD: float = _COURSE_TOLERANCE_20_DEG
 
     # EAS validity range
     MIN_VALID_EAS_MPS: float = 12.0
@@ -102,14 +113,10 @@ class RLConfig:
 
     def __post_init__(self):
         if len(self.OBSERVATION_KEYS) != self.OBSERVATION_DIM:
-            raise ValueError(
-                "OBSERVATION_KEYS length must match OBSERVATION_DIM"
-            )
+            raise ValueError("OBSERVATION_KEYS length must match OBSERVATION_DIM")
 
         if len(self.OBSERVATION_SCALES) != self.OBSERVATION_DIM:
-            raise ValueError(
-                "OBSERVATION_SCALES length must match OBSERVATION_DIM"
-            )
+            raise ValueError("OBSERVATION_SCALES length must match OBSERVATION_DIM")
 
         if any(scale <= 0 for scale in self.OBSERVATION_SCALES):
             raise ValueError("All observation scales must be positive")

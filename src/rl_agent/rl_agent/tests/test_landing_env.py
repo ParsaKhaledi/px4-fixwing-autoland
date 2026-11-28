@@ -1,3 +1,9 @@
+"""Synthetic-telemetry checks for LandingEnv.
+
+These tests do not fly an aircraft. The numbers they expect are the
+archive's reward weights and the line-through-origin glide path.
+"""
+
 import math
 
 import numpy as np
@@ -12,34 +18,26 @@ def create_test_data():
     return {
         "runway_along_m": 1000.0,
         "runway_cross_m": 50.0,
-
         "height_above_touchdown_m": 120.0,
         "distance_to_touchdown_m": 1002.0,
-
         "roll_rad": 0.05,
         "pitch_rad": -0.03,
         "yaw_rad": 0.2,
         "course_rad": 0.18,
-
         "angular_velocity_frd_rps": [
             0.01,
             0.02,
             0.01,
         ],
-
         "groundspeed_mps": 18.0,
         "airspeed_eas_mps": 19.0,
-
         "wind_ne_mps": [
             3.0,
             2.0,
         ],
-
         "runway_heading_rad": 0.0,
-
         "gate_along_m": 400.0,
         "gate_height_m": 35.0,
-
         "position_valid": True,
     }
 
@@ -49,32 +47,29 @@ def create_gate_data():
 
     data = create_test_data()
 
-    data.update({
-        "runway_along_m": 400.0,
-        "runway_cross_m": 5.0,
-
-        "height_above_touchdown_m": 35.0,
-        "distance_to_touchdown_m": 400.0,
-
-        "roll_rad": 0.0,
-        "pitch_rad": 0.0,
-        "yaw_rad": 0.0,
-        "course_rad": 0.0,
-
-        "angular_velocity_frd_rps": [
-            0.0,
-            0.0,
-            0.0,
-        ],
-
-        "groundspeed_mps": 16.0,
-        "airspeed_eas_mps": 16.0,
-
-        "wind_ne_mps": [
-            0.0,
-            0.0,
-        ],
-    })
+    data.update(
+        {
+            "runway_along_m": 400.0,
+            "runway_cross_m": 5.0,
+            "height_above_touchdown_m": 35.0,
+            "distance_to_touchdown_m": 400.0,
+            "roll_rad": 0.0,
+            "pitch_rad": 0.0,
+            "yaw_rad": 0.0,
+            "course_rad": 0.0,
+            "angular_velocity_frd_rps": [
+                0.0,
+                0.0,
+                0.0,
+            ],
+            "groundspeed_mps": 16.0,
+            "airspeed_eas_mps": 16.0,
+            "wind_ne_mps": [
+                0.0,
+                0.0,
+            ],
+        }
+    )
 
     return data
 
@@ -91,8 +86,8 @@ def run_test(name, test_function):
 # Test 1: Configuration
 # =========================================================
 
-def test_config():
 
+def test_config():
     config = RLConfig()
 
     assert config.OBSERVATION_DIM == 15
@@ -112,8 +107,8 @@ def test_config():
 # Test 2: Observation
 # =========================================================
 
-def test_observation():
 
+def test_observation():
     env = LandingEnv()
 
     data = create_test_data()
@@ -136,8 +131,8 @@ def test_observation():
 # Test 3: Action mapping
 # =========================================================
 
-def test_action_mapping():
 
+def test_action_mapping():
     env = LandingEnv()
 
     data = create_test_data()
@@ -189,8 +184,8 @@ def test_action_mapping():
 # Test 4: Altitude correction
 # =========================================================
 
-def test_altitude_correction():
 
+def test_altitude_correction():
     env = LandingEnv()
 
     data = create_test_data()
@@ -238,27 +233,26 @@ def test_altitude_correction():
 # Test 5: Reward
 # =========================================================
 
-def test_reward():
 
+def test_reward():
     env = LandingEnv()
 
     current_data = create_test_data()
 
     next_data = create_test_data()
 
-    next_data.update({
-        "runway_along_m": 900.0,
-        "runway_cross_m": 20.0,
-
-        "height_above_touchdown_m": 80.0,
-        "distance_to_touchdown_m": 902.0,
-
-        "yaw_rad": 0.05,
-        "course_rad": 0.05,
-
-        "groundspeed_mps": 17.0,
-        "airspeed_eas_mps": 17.0,
-    })
+    next_data.update(
+        {
+            "runway_along_m": 900.0,
+            "runway_cross_m": 20.0,
+            "height_above_touchdown_m": 80.0,
+            "distance_to_touchdown_m": 902.0,
+            "yaw_rad": 0.05,
+            "course_rad": 0.05,
+            "groundspeed_mps": 17.0,
+            "airspeed_eas_mps": 17.0,
+        }
+    )
 
     action = np.array(
         [0.5, 0.0, -0.5],
@@ -292,15 +286,13 @@ def test_reward():
 # Test 6: Normal termination check
 # =========================================================
 
-def test_normal_termination():
 
+def test_normal_termination():
     env = LandingEnv()
 
     data = create_test_data()
 
-    terminated, success, reason = (
-        env.check_termination(data)
-    )
+    terminated, success, reason = env.check_termination(data)
 
     assert terminated is False
     assert success is False
@@ -315,15 +307,13 @@ def test_normal_termination():
 # Test 7: Successful approach gate
 # =========================================================
 
-def test_successful_gate():
 
+def test_successful_gate():
     env = LandingEnv()
 
     data = create_gate_data()
 
-    terminated, success, reason = (
-        env.check_termination(data)
-    )
+    terminated, success, reason = env.check_termination(data)
 
     assert terminated is True
     assert success is True
@@ -338,8 +328,8 @@ def test_successful_gate():
 # Test 8: Invalid EAS
 # =========================================================
 
-def test_invalid_eas():
 
+def test_invalid_eas():
     env = LandingEnv()
 
     data = create_test_data()
@@ -353,17 +343,15 @@ def test_invalid_eas():
         print("Invalid EAS correctly rejected")
         return
 
-    raise AssertionError(
-        "Invalid EAS should have raised ValueError"
-    )
+    raise AssertionError("Invalid EAS should have raised ValueError")
 
 
 # =========================================================
 # Test 9: Invalid action
 # =========================================================
 
-def test_invalid_action():
 
+def test_invalid_action():
     env = LandingEnv()
 
     data = create_test_data()
@@ -380,36 +368,33 @@ def test_invalid_action():
         print("Invalid action correctly rejected")
         return
 
-    raise AssertionError(
-        "Invalid action should have raised ValueError"
-    )
+    raise AssertionError("Invalid action should have raised ValueError")
 
 
 # =========================================================
 # Test 10: Process transition
 # =========================================================
 
-def test_process_transition():
 
+def test_process_transition():
     env = LandingEnv()
 
     current_data = create_test_data()
 
     next_data = create_test_data()
 
-    next_data.update({
-        "runway_along_m": 900.0,
-        "runway_cross_m": 20.0,
-
-        "height_above_touchdown_m": 80.0,
-        "distance_to_touchdown_m": 902.0,
-
-        "yaw_rad": 0.05,
-        "course_rad": 0.05,
-
-        "groundspeed_mps": 17.0,
-        "airspeed_eas_mps": 17.0,
-    })
+    next_data.update(
+        {
+            "runway_along_m": 900.0,
+            "runway_cross_m": 20.0,
+            "height_above_touchdown_m": 80.0,
+            "distance_to_touchdown_m": 902.0,
+            "yaw_rad": 0.05,
+            "course_rad": 0.05,
+            "groundspeed_mps": 17.0,
+            "airspeed_eas_mps": 17.0,
+        }
+    )
 
     action = np.array(
         [0.5, 0.0, -0.5],
@@ -452,8 +437,8 @@ def test_process_transition():
 # Test 11: Successful transition reward
 # =========================================================
 
-def test_successful_transition():
 
+def test_successful_transition():
     env = LandingEnv()
 
     current_data = create_gate_data()
@@ -495,7 +480,6 @@ def test_successful_transition():
 # =========================================================
 
 if __name__ == "__main__":
-
     print("=" * 55)
     print("       LANDING ENVIRONMENT TESTS")
     print("=" * 55)

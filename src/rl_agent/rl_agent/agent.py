@@ -1,4 +1,3 @@
-
 """
 PPO agent for the fixed-wing RL landing project.
 
@@ -17,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 
@@ -36,9 +34,9 @@ except ImportError:  # direct execution: python src/rl_agent/agent.py
 # PPO CONFIGURATION
 # ============================================================
 
+
 @dataclass
 class PPOConfig:
-
     policy: str = "MlpPolicy"
 
     learning_rate: float = RLConfig.LEARNING_RATE
@@ -78,27 +76,23 @@ class PPOConfig:
 # PPO AGENT
 # ============================================================
 
-class LandingPPOAgent:
 
+class LandingPPOAgent:
     def __init__(
         self,
         backend: LandingBackend,
         config: PPOConfig | None = None,
     ) -> None:
-
         if backend is None:
             raise ValueError(
-                "A validated simulator backend must be provided. "
-                "No built-in aircraft dynamics are included."
+                "A validated simulator backend must be provided. " "No built-in aircraft dynamics are included."
             )
 
         self.config = config or PPOConfig()
 
         self.backend = backend
 
-        self.base_env = GymnasiumLandingEnv(
-            backend=self.backend
-        )
+        self.base_env = GymnasiumLandingEnv(backend=self.backend)
 
         # SB3 Monitor wrapper
         self.env = Monitor(self.base_env)
@@ -122,7 +116,6 @@ class LandingPPOAgent:
     # ========================================================
 
     def validate_environment(self) -> None:
-
         # Static checks only. Dynamic reset/step validation belongs in isolated
         # simulator tests, not in this constructor.
         env = self.base_env
@@ -150,39 +143,24 @@ class LandingPPOAgent:
     # ========================================================
 
     def build_model(self) -> PPO:
-
         print("\nBuilding PPO model...")
 
         self.model = PPO(
             policy=self.config.policy,
             env=self.env,
-
             learning_rate=self.config.learning_rate,
-
             n_steps=self.config.n_steps,
-
             batch_size=self.config.batch_size,
-
             n_epochs=self.config.n_epochs,
-
             gamma=self.config.gamma,
-
             gae_lambda=self.config.gae_lambda,
-
             clip_range=self.config.clip_range,
-
             ent_coef=self.config.ent_coef,
-
             vf_coef=self.config.vf_coef,
-
             max_grad_norm=self.config.max_grad_norm,
-
             seed=self.config.seed,
-
             verbose=self.config.verbose,
-
             device=self.config.device,
-
             tensorboard_log=self.config.tensorboard_log,
         )
 
@@ -199,18 +177,13 @@ class LandingPPOAgent:
         total_timesteps: int | None = None,
         validate: bool = True,
     ) -> None:
-
         if validate:
             self.validate_environment()
 
         if self.model is None:
             self.build_model()
 
-        timesteps = (
-            total_timesteps
-            if total_timesteps is not None
-            else self.config.total_timesteps
-        )
+        timesteps = total_timesteps if total_timesteps is not None else self.config.total_timesteps
 
         print("\nStarting PPO training...")
 
@@ -231,11 +204,8 @@ class LandingPPOAgent:
         self,
         filename: str = "ppo_landing",
     ) -> Path:
-
         if self.model is None:
-            raise RuntimeError(
-                "No PPO model exists. Build or train the model first."
-            )
+            raise RuntimeError("No PPO model exists. Build or train the model first.")
 
         save_path = self.model_dir / filename
 
@@ -253,16 +223,10 @@ class LandingPPOAgent:
         self,
         model_path: str | Path,
     ) -> None:
-
         model_path = Path(model_path)
 
-        if not model_path.exists() and not Path(
-            str(model_path) + ".zip"
-        ).exists():
-
-            raise FileNotFoundError(
-                f"PPO model not found: {model_path}"
-            )
+        if not model_path.exists() and not Path(str(model_path) + ".zip").exists():
+            raise FileNotFoundError(f"PPO model not found: {model_path}")
 
         self.model = PPO.load(
             str(model_path),
@@ -281,11 +245,8 @@ class LandingPPOAgent:
         observation: np.ndarray,
         deterministic: bool = True,
     ) -> tuple[np.ndarray, Any]:
-
         if self.model is None:
-            raise RuntimeError(
-                "PPO model is not initialized."
-            )
+            raise RuntimeError("PPO model is not initialized.")
 
         observation = np.asarray(
             observation,
@@ -294,8 +255,7 @@ class LandingPPOAgent:
 
         if observation.shape != self.base_env.observation_space.shape:
             raise ValueError(
-                f"Invalid observation shape: {observation.shape}. "
-                f"Expected: {self.base_env.observation_space.shape}"
+                f"Invalid observation shape: {observation.shape}. " f"Expected: {self.base_env.observation_space.shape}"
             )
 
         action, state = self.model.predict(
@@ -310,7 +270,6 @@ class LandingPPOAgent:
     # ========================================================
 
     def close(self) -> None:
-
         if self.env is not None:
             self.env.close()
 

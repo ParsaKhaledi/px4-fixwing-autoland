@@ -3,4 +3,4 @@
 from .config import RLConfig
 from .landing_env import LandingEnv
 
-__all__ = ["RLConfig", "LandingEnv"]
+__all__ = ["LandingEnv", "RLConfig"]

@@ -1,3 +1,11 @@
+"""Framework-independent landing guidance core.
+
+No ROS, PX4, or simulator imports. The observation order is
+``RLConfig.OBSERVATION_KEYS``. The nominal glide path in this file is the
+straight line through the touchdown origin and
+``(gate_along_m, gate_height_m)``.
+"""
+
 import math
 
 import numpy as np
@@ -52,8 +60,10 @@ class LandingEnv:
         """
         try:
             result = float(value)
-        except (TypeError, ValueError):
-            raise ValueError(f"{name} must be numeric")
+        except (TypeError, ValueError) as exc:
+            # Chain the original error so a bad field is not reported as a
+            # bug inside this converter.
+            raise ValueError(f"{name} must be numeric") from exc
 
         if not math.isfinite(result):
             raise ValueError(f"{name} must be finite")
@@ -79,9 +89,7 @@ class LandingEnv:
             return np.zeros(expected_length, dtype=np.float32)
 
         if vector.shape != (expected_length,):
-            raise ValueError(
-                f"{key} must contain {expected_length} values"
-            )
+            raise ValueError(f"{key} must contain {expected_length} values")
 
         if not np.all(np.isfinite(vector)):
             return np.zeros(expected_length, dtype=np.float32)
@@ -112,9 +120,7 @@ class LandingEnv:
         missing = [key for key in required if key not in data]
 
         if missing:
-            raise ValueError(
-                f"Missing observation fields: {missing}"
-            )
+            raise ValueError(f"Missing observation fields: {missing}")
 
         if not bool(data["position_valid"]):
             raise ValueError("Position is not valid")
@@ -149,14 +155,10 @@ class LandingEnv:
         )
 
         if rates.shape != (3,):
-            raise ValueError(
-                "angular_velocity_frd_rps must have 3 values"
-            )
+            raise ValueError("angular_velocity_frd_rps must have 3 values")
 
         if not np.all(np.isfinite(rates)):
-            raise ValueError(
-                "Angular velocity contains invalid values"
-            )
+            raise ValueError("Angular velocity contains invalid values")
 
         if self.finite_float(data["gate_along_m"], "gate_along_m") <= 0:
             raise ValueError("gate_along_m must be positive")
@@ -182,9 +184,7 @@ class LandingEnv:
         if gate_along_m <= 0:
             raise ValueError("gate_along_m must be positive")
 
-        nominal_height = (
-            gate_height_m / gate_along_m
-        ) * runway_along_m
+        nominal_height = (gate_height_m / gate_along_m) * runway_along_m
 
         return float(
             np.clip(
@@ -351,10 +351,7 @@ class LandingEnv:
         action = np.asarray(action, dtype=np.float32)
 
         if action.shape != (self.config.ACTION_DIM,):
-            raise ValueError(
-                f"Expected action shape "
-                f"({self.config.ACTION_DIM},), got {action.shape}"
-            )
+            raise ValueError(f"Expected action shape " f"({self.config.ACTION_DIM},), got {action.shape}")
 
         if not np.all(np.isfinite(action)):
             raise ValueError("Action contains NaN or infinity")
@@ -371,14 +368,9 @@ class LandingEnv:
         )
 
         # Action 0: course correction
-        course_offset = (
-            float(action[0])
-            * self.config.MAX_COURSE_OFFSET_RAD
-        )
+        course_offset = float(action[0]) * self.config.MAX_COURSE_OFFSET_RAD
 
-        desired_course = self.wrap_angle(
-            runway_heading + course_offset
-        )
+        desired_course = self.wrap_angle(runway_heading + course_offset)
 
         # Action 1: bounded correction around nominal glide path
         along = self.finite_float(
@@ -402,10 +394,7 @@ class LandingEnv:
             gate_height,
         )
 
-        altitude_offset = (
-            float(action[1])
-            * self.config.MAX_ALTITUDE_OFFSET_M
-        )
+        altitude_offset = float(action[1]) * self.config.MAX_ALTITUDE_OFFSET_M
 
         desired_altitude = np.clip(
             nominal_height + altitude_offset,
@@ -414,14 +403,8 @@ class LandingEnv:
         )
 
         # Action 2: equivalent airspeed
-        desired_airspeed = (
-            self.config.MIN_AIRSPEED_MPS
-            + (float(action[2]) + 1.0)
-            / 2.0
-            * (
-                self.config.MAX_AIRSPEED_MPS
-                - self.config.MIN_AIRSPEED_MPS
-            )
+        desired_airspeed = self.config.MIN_AIRSPEED_MPS + (float(action[2]) + 1.0) / 2.0 * (
+            self.config.MAX_AIRSPEED_MPS - self.config.MIN_AIRSPEED_MPS
         )
 
         return {
@@ -578,37 +561,23 @@ class LandingEnv:
             return True, False, "geofence_violation"
 
         # The aircraft has passed the gate by more than its tolerance.
-        if along < (
-            gate_along - self.config.GATE_ALONG_TOLERANCE_M
-        ):
+        if along < (gate_along - self.config.GATE_ALONG_TOLERANCE_M):
             return True, False, "approach_gate_missed"
 
         # The aircraft has passed the touchdown point.
         if along < 0:
             return True, False, "touchdown_point_passed"
 
-        course_error = abs(
-            self.wrap_angle(course - runway_heading)
-        )
+        course_error = abs(self.wrap_angle(course - runway_heading))
 
         cfg = self.config
 
         success = (
-            abs(along - gate_along)
-            <= cfg.GATE_ALONG_TOLERANCE_M
-
-            and abs(cross)
-            <= cfg.GATE_CROSS_TOLERANCE_M
-
-            and abs(height_error)
-            <= cfg.GATE_HEIGHT_TOLERANCE_M
-
-            and course_error
-            <= cfg.GATE_COURSE_TOLERANCE_RAD
-
-            and cfg.MIN_VALID_EAS_MPS
-            <= eas
-            <= cfg.MAX_VALID_EAS_MPS
+            abs(along - gate_along) <= cfg.GATE_ALONG_TOLERANCE_M
+            and abs(cross) <= cfg.GATE_CROSS_TOLERANCE_M
+            and abs(height_error) <= cfg.GATE_HEIGHT_TOLERANCE_M
+            and course_error <= cfg.GATE_COURSE_TOLERANCE_RAD
+            and cfg.MIN_VALID_EAS_MPS <= eas <= cfg.MAX_VALID_EAS_MPS
         )
 
         if success:
@@ -668,9 +637,7 @@ class LandingEnv:
             command,
         )
 
-        terminated, success, reason = (
-            self.check_termination(next_data)
-        )
+        terminated, success, reason = self.check_termination(next_data)
 
         # Terminal reward is applied once when the episode ends.
         if terminated:
@@ -681,10 +648,7 @@ class LandingEnv:
 
         self.episode_steps += 1
 
-        truncated = (
-            self.episode_steps >= self.config.MAX_EPISODE_STEPS
-            and not terminated
-        )
+        truncated = self.episode_steps >= self.config.MAX_EPISODE_STEPS and not terminated
 
         if truncated:
             reason = "max_episode_steps"
@@ -699,14 +663,9 @@ class LandingEnv:
             "success": success,
             "termination_reason": reason,
             "episode_steps": self.episode_steps,
-            "progress_m": (
-                float(current_data["runway_along_m"])
-                - float(next_data["runway_along_m"])
-            ),
+            "progress_m": (float(current_data["runway_along_m"]) - float(next_data["runway_along_m"])),
             "height_error_m": self.get_height_error(next_data),
-            "cross_track_error_m": float(
-                next_data["runway_cross_m"]
-            ),
+            "cross_track_error_m": float(next_data["runway_cross_m"]),
         }
 
         return (

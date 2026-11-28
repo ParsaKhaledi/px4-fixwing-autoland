@@ -15,7 +15,7 @@ not a simulator, ROS, PX4, network, or hardware implementation.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 import gymnasium as gym
 import numpy as np
@@ -46,14 +46,11 @@ class LandingBackend(Protocol):
         *,
         seed: int | None = None,
         options: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        ...
+    ) -> dict[str, Any]: ...
 
-    def step(self, command: CommandData) -> dict[str, Any]:
-        ...
+    def step(self, command: CommandData) -> dict[str, Any]: ...
 
-    def close(self) -> None:
-        ...
+    def close(self) -> None: ...
 
 
 class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
@@ -72,16 +69,14 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
         This success condition does not represent a validated complete landing.
     """
 
-    metadata = {"render_modes": []}
+    # Gymnasium reads this dict. ClassVar marks it as shared, not per-episode state.
+    metadata: ClassVar[dict[str, list[str]]] = {"render_modes": []}
 
     def __init__(self, backend: LandingBackend):
         super().__init__()
 
         if backend is None:
-            raise ValueError(
-                "A backend is required. Do not train PPO without a validated "
-                "simulation backend."
-            )
+            raise ValueError("A backend is required. Do not train PPO without a validated simulation backend.")
 
         self.backend = backend
         self.core = LandingEnv()
@@ -91,13 +86,9 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
         action_dim = int(self.config.ACTION_DIM)
 
         if obs_dim != 15:
-            raise ValueError(
-                f"This environment expects 15 observation features, got {obs_dim}"
-            )
+            raise ValueError(f"This environment expects 15 observation features, got {obs_dim}")
         if action_dim != 3:
-            raise ValueError(
-                f"This environment expects 3 action values, got {action_dim}"
-            )
+            raise ValueError(f"This environment expects 3 action values, got {action_dim}")
 
         self.observation_space = spaces.Box(
             low=-1.0,
@@ -118,9 +109,7 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
     @staticmethod
     def _validate_data(data: Any, source: str) -> dict[str, Any]:
         if not isinstance(data, Mapping):
-            raise TypeError(
-                f"{source} must return a mapping/dict of telemetry fields"
-            )
+            raise TypeError(f"{source} must return a mapping/dict of telemetry fields")
         return dict(data)
 
     def _get_observation(self, data: dict[str, Any]) -> np.ndarray:
@@ -129,15 +118,12 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
 
         if observation.shape != self.observation_space.shape:
             raise ValueError(
-                f"Invalid observation shape {observation.shape}; "
-                f"expected {self.observation_space.shape}"
+                f"Invalid observation shape {observation.shape}; " f"expected {self.observation_space.shape}"
             )
         if not np.all(np.isfinite(observation)):
             raise ValueError("Observation contains NaN or infinity")
         if not self.observation_space.contains(observation):
-            raise ValueError(
-                "Observation is outside the declared observation_space"
-            )
+            raise ValueError("Observation is outside the declared observation_space")
 
         return observation
 
@@ -175,17 +161,12 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
         """Apply one action and return the Gymnasium five-value tuple."""
 
         if self._current_data is None or self._episode_done:
-            raise RuntimeError(
-                "Call reset() before step(), and reset again after an episode ends."
-            )
+            raise RuntimeError("Call reset() before step(), and reset again after an episode ends.")
 
         action_array = np.asarray(action, dtype=np.float32)
 
         if not self.action_space.contains(action_array):
-            raise ValueError(
-                f"Action must be finite, have shape {self.action_space.shape}, "
-                "and lie within [-1, 1]."
-            )
+            raise ValueError(f"Action must be finite, have shape {self.action_space.shape}, " "and lie within [-1, 1].")
 
         # Convert PPO action into the project's high-level guidance command.
         command = self.core.map_action(
@@ -216,9 +197,7 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
 
         observation = np.asarray(observation, dtype=np.float32)
         if not self.observation_space.contains(observation):
-            raise ValueError(
-                "Core returned an observation outside observation_space"
-            )
+            raise ValueError("Core returned an observation outside observation_space")
 
         self._current_data = next_data
         self._episode_done = bool(terminated or truncated)
