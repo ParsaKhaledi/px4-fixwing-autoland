@@ -87,5 +87,10 @@ def main() -> None:
     print("Truncated:", truncated)
 
 
+def test_gymnasium_adapter_contract() -> None:
+    """Pytest collects this. The assertions stay in ``main()``."""
+    main()
+
+
 if __name__ == "__main__":
     main()

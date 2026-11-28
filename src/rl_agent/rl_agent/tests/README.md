@@ -15,8 +15,7 @@ Run them from the repository root with `src/rl_agent` on `PYTHONPATH`:
 PYTHONPATH=src/rl_agent python3 -m pytest src/rl_agent/rl_agent/tests -q
 ```
 
-CI collects them in the `rl-unit` job (`scripts/ci_rl_unit.sh`), once that
-job exists. Until then, run the command above locally.
+CI collects them in the `rl-unit` job (`scripts/ci_rl_unit.sh`).
 
 ## Provenance
 

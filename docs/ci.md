@@ -11,7 +11,7 @@ the Actions tab (`workflow_dispatch`).
 
 ## Order
 
-`lint` and `unit` run together. `build` waits for both. `e2e` waits for
+`lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` waits for
 `build` and flies the images that job produced. `retain` runs only after a
 green flight on `main`.
 
@@ -19,6 +19,7 @@ green flight on `main`.
 |---|---|---|
 | Lint | `scripts/ci_lint.sh` | `lint` |
 | Unit and contract | `scripts/ci_unit.sh` | `unit` |
+| Vendored RL tests | `scripts/ci_rl_unit.sh` | `rl-unit` |
 | Image build | `scripts/ci_build.sh`, plus the `qgc` image | `build` (Buildx, not the shell script) |
 | Headless flight | `scripts/ci_e2e.sh` / `scripts/e2e_runner.py` | `e2e` |
 | Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
@@ -151,7 +152,7 @@ run is idempotent and finishes the cleanup.
 
 | Job | Limit | Why |
 |---|---|---|
-| `lint`, `unit` | 15 min | static checks and pytest |
+| `lint`, `unit`, `rl-unit` | 15 min | static checks and pytest |
 | `build` | 150 min | cold PX4 compile, plus saving the image on a pull request |
 | `e2e` | 90 min | pull or load, then up to three 900 s flights |
 | `retain` | 20 min | a few registry and API calls per image |

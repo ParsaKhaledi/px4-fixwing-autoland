@@ -10,6 +10,7 @@ a log that already exists.
 | `gui_up.sh` | X11 display, then the gui profile |
 | `ci_lint.sh` | ruff, mypy, shellcheck, hadolint, yamllint, README and coverage checks |
 | `ci_unit.sh` | unit and contract tests |
+| `ci_rl_unit.sh` | vendored `src/rl_agent` tests (numpy, gymnasium, no upload) |
 | `ci_build.sh` | build the cpu and test images |
 | `ci_image_build.sh` | Dockerfile path and build-args for the CI images |
 | `ci_e2e.sh` | one headless SITL mode |
