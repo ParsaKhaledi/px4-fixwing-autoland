@@ -1,7 +1,8 @@
-# §1.4 spike. Not on push, and not a merge gate.
-# workflow_dispatch is the real trigger, but GitHub only registers that
-# event once the file is on the default branch. Until then, labeling the
-# pull request `run-rl-land-spike` starts the same job on the PR head.
+# §1.4 spike. Not a merge gate, and not part of ci.yml.
+# workflow_dispatch is the trigger once this file is on the default branch.
+# GitHub returns 404 for that event until then. A pull request that changes
+# this workflow file also starts the job, which is how a branch run is
+# launched before the file reaches main. Other pushes do not start it.
 # Reuses the e2e cpu image build (cache-from the ci.yml build job) and runs
 # scripts/ci_rl_land_spike.sh. Results are printed to the step summary. The
 # artifact upload is continue-on-error because the account quota is full.
@@ -20,7 +21,8 @@ on:
           - "1"
         default: "4"
   pull_request:
-    types: [labeled]
+    paths:
+      - .github/workflows/rl-land-spike.yml
 
 concurrency:
   group: rl-land-spike-${{ github.ref }}
@@ -32,7 +34,6 @@ env:
 
 jobs:
   spike:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-rl-land-spike'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:

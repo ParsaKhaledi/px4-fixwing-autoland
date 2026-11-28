@@ -54,9 +54,10 @@ They are not measurements from this stack's SITL.
 
 ## GitHub Actions
 
-`.github/workflows/rl-land-spike.yml` does not run on push and it does not
-gate a merge. `workflow_dispatch` works after the file reaches `main`. Until
-then, labeling the pull request `run-rl-land-spike` starts it. It rebuilds `px4_sitl`,
+`.github/workflows/rl-land-spike.yml` is not a merge gate and does not run
+on a normal push. `workflow_dispatch` works after the file reaches `main`.
+Until then, GitHub returns 404 for that event, and a pull request that
+edits the workflow file starts the same job. It rebuilds `px4_sitl`,
 `micro_xrce_agent` and `ros_apps` the same way the e2e job does, then
 `scripts/ci_rl_land_spike.sh`:
 

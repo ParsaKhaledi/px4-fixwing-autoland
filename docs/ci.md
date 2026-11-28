@@ -9,10 +9,10 @@ front page.
 The workflow runs on every pull request, on every push to `main`, and from
 the Actions tab (`workflow_dispatch`).
 
-`rl-land-spike.yml` is separate. It does not run on push and it is not a
-merge gate. `workflow_dispatch` is the trigger once the file is on `main`
-(GitHub ignores that event until then). On this pull request the same job
-starts when the PR is labeled `run-rl-land-spike`. It loads the same three flight
+`rl-land-spike.yml` is separate. It is not a merge gate and it does not run
+on a normal push. `workflow_dispatch` works once the file is on `main`.
+GitHub will not dispatch it before that, so a pull request that edits this
+workflow file also starts the job. It loads the same three flight
 images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
 including whether Offboard survives touchdown). `PX4_SIM_SPEED_FACTOR` starts
 at the dispatched value (default 4) and falls back through 2 to 1 if PX4
