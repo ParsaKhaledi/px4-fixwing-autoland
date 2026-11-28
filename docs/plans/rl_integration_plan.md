@@ -306,8 +306,32 @@ code (question 7) is still open.
 | Stop tolerance | If Offboard ground throttle / taxi works, the stop gate is **±10 m**. If it does not, use a coast-only tolerance of **about ±15 m**. Spike experiment 2 chooses which one. There is no brake fallback. |
 | Downward rangefinder | **Approved as a later change.** Planned below. Not implemented in this run. |
 | RL failure below decision height | **RTL go-around.** A minimum safe go-around height, under which the mission safety flare is used instead, is proposed below and **needs owner confirmation**. |
-| `COM_DISARM_LAND = -1` | **Approved.** The mission disarms after the stop. The shipped params file is not changed in this run; the interfaces change applies it. |
+| `COM_DISARM_LAND = -1` | **Approved.** The mission disarms after the stop. The shipped params file is not changed in this run; the interfaces change applies it. The spike run writes `-1` into a copy of the params file for that flight only. |
+| Nominal Offboard hold | **Hard requirement.** From WP1 takeover through final, flare, touchdown, rollout and taxi until STOPPED (groundspeed under 0.2 m/s, held), the RL keeps PX4 in OFFBOARD. No handback to a PX4 auto mode on the nominal path. Only an RL-failure fallback may leave Offboard. |
 | Merge | This branch is a draft. Do not merge it without a later owner approval. |
+
+### Nominal Offboard hold (hard requirement)
+
+On the nominal path the aircraft is in PX4 `NAVIGATION_STATE_OFFBOARD`
+(`nav_state` 14) continuously from the WP1 takeover until it is STOPPED:
+groundspeed under 0.2 m/s, held (the e2e check uses 3 s, the same hold as
+the stop row in §5). That span is final, flare, touchdown, rollout and
+taxi. The mission does not hand back to mission, RTL, land, or loiter on
+this path. An RL failure is the only reason to leave Offboard (RTL
+go-around, or the safety flare below `min_go_around_height_m`).
+
+The spike records this. After the first Offboard it stops sending mode
+commands, so a land-detector mode change or an auto-disarm is visible.
+`COM_DISARM_LAND=-1` is set for that run. The report row is
+`offboard_held_to_stop` in `docs/plans/rl_land_spike.md`.
+
+The e2e grader mode `rl_land` fails when `nav_state` is anything other
+than OFFBOARD between the first OFFBOARD sample and STOPPED, or when the
+vehicle disarms before that stop. Failure flights stay on mode `failure`
+and may leave Offboard. The merge-gating flight is still `px4_land` until
+the mission PR flies `rl_land`. The check is already in
+`src/fake_rl/fake_rl/grading.py`, so that later flight cannot pass if it
+drops out of Offboard.
 
 ### Minimum safe go-around height (needs owner confirmation)
 
@@ -351,7 +375,9 @@ run does not.
 
 The v3 body says nothing was built. That was true when v3 was written.
 This branch then commits this plan, the SITL spike script (see
-`rl_land_spike.md` for whether the experiments were flown), the extracted
-`src/rl_agent` package, and RL core changes C1–C5. Interfaces, the mission
-state machine, `rl_service`, kinematics, images, and training stay out of
-this run.
+`rl_land_spike.md` for whether the experiments were flown), a
+`workflow_dispatch` job that runs that script on the cpu stack, the
+`rl_land` Offboard-hold grader check, the extracted `src/rl_agent`
+package, and RL core changes C1–C5. Interfaces, the mission state machine,
+`rl_service`, kinematics, images, and training stay out of this run. The
+mission code still RTL-lands; it does not yet hold Offboard until the stop.

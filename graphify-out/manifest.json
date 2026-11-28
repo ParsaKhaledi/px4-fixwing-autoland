@@ -31,9 +31,9 @@
     "semantic_hash": "2983fd5fb20bf26c42f275b68bf7176d"
   },
   "docker/compose.yaml": {
-    "mtime": 1795893654.9890397,
-    "seen": 1795896395.674437,
-    "ast_hash": "f35cff446e511d91a713ecd1d343616a",
+    "mtime": 1795897215.7314446,
+    "seen": 1795897358.7944043,
+    "ast_hash": "df009414940d220df7a5423bbfd25ce9",
     "semantic_hash": ""
   },
   "docker/px4_sitl/entrypoint.sh": {
@@ -158,9 +158,9 @@
     "semantic_hash": "f144d184046ff113514289346ddffbec"
   },
   "scripts/e2e_runner.py": {
-    "mtime": 1795893654.985039,
-    "seen": 1795896395.6744614,
-    "ast_hash": "3c17ae2dfc71cb5e20da6ad1002ef0b1",
+    "mtime": 1795897287.1635208,
+    "seen": 1795897358.794452,
+    "ast_hash": "c59da60079919d3005027f29fb48007b",
     "semantic_hash": ""
   },
   "scripts/gui_up.sh": {
@@ -200,15 +200,15 @@
     "semantic_hash": "c10210b381fb2f11b9f45f0aa3115abb"
   },
   "src/fake_rl/fake_rl/grader_node.py": {
-    "mtime": 1795893654.9890397,
-    "seen": 1795896395.6744695,
-    "ast_hash": "8eb830b6ee7a86dd2f594cf821501820",
+    "mtime": 1795897135.775365,
+    "seen": 1795897358.7944684,
+    "ast_hash": "df70343fcd28b5932c2c66eb8b899403",
     "semantic_hash": ""
   },
   "src/fake_rl/fake_rl/grading.py": {
-    "mtime": 1795893654.9890397,
-    "seen": 1795896395.6744702,
-    "ast_hash": "4ac9dafcee79f8c0febbe36f24842d1d",
+    "mtime": 1795897287.1635208,
+    "seen": 1795897358.7944698,
+    "ast_hash": "727e1c6a4b01395fd34e40d21ef21629",
     "semantic_hash": ""
   },
   "src/fake_rl/fake_rl/node.py": {
@@ -416,9 +416,9 @@
     "semantic_hash": "2c5278543972b0ee4ff74f384f9916fb"
   },
   "tests/unit/test_health_and_grading.py": {
-    "mtime": 1795893654.9890397,
-    "seen": 1795896395.6745086,
-    "ast_hash": "946dab1aad50b21f989499a267418986",
+    "mtime": 1795897205.9714346,
+    "seen": 1795897358.7945478,
+    "ast_hash": "890559ef113e03da13d178885e8621c0",
     "semantic_hash": ""
   },
   "tests/unit/test_landing_pattern.py": {
@@ -494,21 +494,21 @@
     "semantic_hash": ""
   },
   ".github/workflows/README.md": {
-    "mtime": 1795896102.591321,
-    "seen": 1795896395.6745203,
-    "ast_hash": "74d9f36c7bcf8e8cb84b3169b410f842",
+    "mtime": 1795897341.1515808,
+    "seen": 1795897358.7945712,
+    "ast_hash": "9aac100d7df66955f03f6a29ca173bbe",
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1795896386.0516002,
-    "seen": 1795896395.674521,
-    "ast_hash": "a891ff282b5575db32601d84ee45af12",
+    "mtime": 1795897332.6995714,
+    "seen": 1795897358.794573,
+    "ast_hash": "05dae5294c3b2ebfbe91b4ce3c7763af",
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1795896386.7876015,
-    "seen": 1795896395.674522,
-    "ast_hash": "36888bbf359346d5c0eeedab0e2ae557",
+    "mtime": 1795897356.0515978,
+    "seen": 1795897358.7945752,
+    "ast_hash": "d960d625b1d35789a791472b700884e5",
     "semantic_hash": ""
   },
   "README.md": {
@@ -572,15 +572,15 @@
     "semantic_hash": ""
   },
   "docs/config_reference.md": {
-    "mtime": 1795893654.9930403,
-    "seen": 1795896395.6745327,
-    "ast_hash": "f0608b42b56dae4b3f9d04e04145d700",
+    "mtime": 1795897216.119445,
+    "seen": 1795897358.7945964,
+    "ast_hash": "c9021a996951440e996312ca8408a643",
     "semantic_hash": ""
   },
   "docs/coverage.md": {
-    "mtime": 1795896325.2995036,
-    "seen": 1795896395.6745334,
-    "ast_hash": "fa6c8ae0509a62bd9896a6f733e1001d",
+    "mtime": 1795897335.9795752,
+    "seen": 1795897358.7945976,
+    "ast_hash": "b2b5a592fc1c67506575308cd3fb9c93",
     "semantic_hash": ""
   },
   "docs/design_decisions.md": {
@@ -596,9 +596,9 @@
     "semantic_hash": ""
   },
   "docs/e2e.md": {
-    "mtime": 1795893654.985039,
-    "seen": 1795896395.6745358,
-    "ast_hash": "d381ebd8ab0fc44955a60edd33758b0a",
+    "mtime": 1795897334.8075738,
+    "seen": 1795897358.7946022,
+    "ast_hash": "2bdccbedb57a53a3d767b079e37a8f7f",
     "semantic_hash": ""
   },
   "docs/graphify.md": {
@@ -662,9 +662,9 @@
     "semantic_hash": ""
   },
   "docs/scripts.md": {
-    "mtime": 1795896103.3193207,
-    "seen": 1795896395.6745496,
-    "ast_hash": "5ffe80cb8fbd1d5907c4ef51615641aa",
+    "mtime": 1795897337.8595772,
+    "seen": 1795897358.7946308,
+    "ast_hash": "3ee263c896b5ff3e2c6ef5b9df126d93",
     "semantic_hash": ""
   },
   "docs/testing.md": {
@@ -704,9 +704,9 @@
     "semantic_hash": ""
   },
   "scripts/README.md": {
-    "mtime": 1795896103.7633207,
-    "seen": 1795896395.6745548,
-    "ast_hash": "85de1dcd4c8bfe6d8a3dc6f5acc12cb2",
+    "mtime": 1795897336.895576,
+    "seen": 1795897358.7946432,
+    "ast_hash": "85b1657874a864e9d9fb4914777b2c0b",
     "semantic_hash": ""
   },
   "scripts/cleanup/README.md": {
@@ -866,9 +866,9 @@
     "semantic_hash": ""
   },
   "docs/ci.md": {
-    "mtime": 1795896101.1593215,
-    "seen": 1795896395.674532,
-    "ast_hash": "fe935fae4d67b9eda6d21d39ee824cdf",
+    "mtime": 1795897342.7235827,
+    "seen": 1795897358.7945948,
+    "ast_hash": "9d1a5577d3d7d83cc5cd06ea6e93e78a",
     "semantic_hash": ""
   },
   "docker/compose.offline.yaml": {
@@ -896,9 +896,9 @@
     "semantic_hash": ""
   },
   "docs/plans/README.md": {
-    "mtime": 1795896020.7554295,
-    "seen": 1795896395.6745415,
-    "ast_hash": "44f7e205ef257bc50c08f73ed6ae8159",
+    "mtime": 1795897347.9875886,
+    "seen": 1795897358.7946138,
+    "ast_hash": "6b468c49cf8088e80e999c689bc98e23",
     "semantic_hash": ""
   },
   "docs/plans/baylands_offline_world.md": {
@@ -944,9 +944,9 @@
     "semantic_hash": ""
   },
   "scripts/rl_land_spike.py": {
-    "mtime": 1795896003.6634772,
-    "seen": 1795896395.6744661,
-    "ast_hash": "10f17c3add0ef547f441dc481711d822",
+    "mtime": 1795897287.1635208,
+    "seen": 1795897358.794461,
+    "ast_hash": "0a6fcff8756727bafe154a9b274ab0de",
     "semantic_hash": ""
   },
   "src/rl_agent/rl_agent/__init__.py": {
@@ -1004,21 +1004,21 @@
     "semantic_hash": ""
   },
   "tests/unit/test_rl_land_spike.py": {
-    "mtime": 1795896000.1154885,
-    "seen": 1795896395.674516,
-    "ast_hash": "4e5e559736eb4bba19e7cdc60d91d9f2",
+    "mtime": 1795897201.7754302,
+    "seen": 1795897358.794563,
+    "ast_hash": "cbafe898a8797edd2cd25e1209900bd4",
     "semantic_hash": ""
   },
   "docs/plans/rl_integration_plan.md": {
-    "mtime": 1795895874.8237453,
-    "seen": 1795896395.6745439,
-    "ast_hash": "9b4f6e6c7203660fb4820ce4f060edcb",
+    "mtime": 1795897331.43157,
+    "seen": 1795897358.794619,
+    "ast_hash": "c19eee9ca733218f95a29bf0f75241be",
     "semantic_hash": ""
   },
   "docs/plans/rl_land_spike.md": {
-    "mtime": 1795896019.723432,
-    "seen": 1795896395.6745446,
-    "ast_hash": "8b8e712c57e1325ba53d8eb6d0f4a8df",
+    "mtime": 1795897354.0995955,
+    "seen": 1795897358.794621,
+    "ast_hash": "4dc2fc6b4b40284c75fe13dd8acbc385",
     "semantic_hash": ""
   },
   "src/rl_agent/NOTICE.txt": {
@@ -1055,6 +1055,18 @@
     "mtime": 1795896097.7193232,
     "seen": 1795896395.674567,
     "ast_hash": "9b8cd922e6af40e54762de3efa3b0101",
+    "semantic_hash": ""
+  },
+  ".github/workflows/rl-land-spike.yml": {
+    "mtime": 1795897285.8275194,
+    "seen": 1795897358.794388,
+    "ast_hash": "a064cd459464b61907654388e68301e5",
+    "semantic_hash": ""
+  },
+  "scripts/ci_rl_land_spike.sh": {
+    "mtime": 1795897320.4835577,
+    "seen": 1795897358.7944403,
+    "ast_hash": "cd17b08d26456430e7d7a444532077ec",
     "semantic_hash": ""
   }
 }

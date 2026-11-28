@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Headless §1.4 spike on the cpu profile. workflow_dispatch only.
+#
+# Brings up the same images the e2e job uses, flies the stock mission until
+# the loiter (airborne), stops the mission so it cannot fight Offboard, then
+# runs scripts/rl_land_spike.py. PX4_SIM_SPEED_FACTOR is tried from the ladder
+# in scripts/rl_land_spike.py (default 4, then 2, then 1). A factor is unstable
+# when PX4 never goes healthy, restarts, the climb times out, or the spike
+# never sees vehicle_status. The JSON is printed even when the flight fails.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ -z "${HOST_UID:-}" ]]; then
+  HOST_UID="$(id -u)"
+fi
+if [[ -z "${HOST_GID:-}" ]]; then
+  HOST_GID="$(id -g)"
+fi
+export HOST_UID HOST_GID
+if [[ ! -f .env ]]; then
+  sed -e "s/^HOST_UID=.*/HOST_UID=${HOST_UID}/" \
+      -e "s/^HOST_GID=.*/HOST_GID=${HOST_GID}/" \
+      .env.example > .env
+fi
+
+BASE_RUN_ID="${BASE_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-rl-land-spike}"
+RUN_ID="${BASE_RUN_ID}"
+RUN_DIR="artifacts/${RUN_ID}"
+NOTES=""
+USED=""
+SPIKE_RC=1
+STABLE=0
+OVERRIDE=""
+code=0
+
+compose() {
+  docker compose --profile cpu -f compose.yaml -f "${OVERRIDE}" "$@"
+}
+
+prepare_run() {
+  local factor="$1"
+  RUN_ID="${BASE_RUN_ID}-x${factor}"
+  export RUN_ID
+  RUN_DIR="artifacts/${RUN_ID}"
+  mkdir -p "${RUN_DIR}"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    # px4_sitl is uid 1000. The runner is 1001. Open the directory for the ulog copy.
+    chmod 0777 "${RUN_DIR}"
+  fi
+  local params="${RUN_DIR}/spike_disarm_off.params"
+  cp includes/px4_params/gps_only_fw.params "${params}"
+  if grep -q '^COM_DISARM_LAND ' "${params}"; then
+    sed -i -E 's/^COM_DISARM_LAND .*/COM_DISARM_LAND -1/' "${params}"
+  else
+    printf '\nCOM_DISARM_LAND -1\n' >> "${params}"
+  fi
+  SPIKE_PARAMS_FILE="$(pwd)/${params}"
+  export SPIKE_PARAMS_FILE
+  OVERRIDE="${RUN_DIR}/compose.spike.yml"
+  cat > "${OVERRIDE}" << EOF
+services:
+  px4_sitl:
+    environment:
+      PX4_SIM_SPEED_FACTOR: "${factor}"
+      PX4_PARAMS_FILE: /spike/spike_disarm_off.params
+    volumes:
+      - \${SPIKE_PARAMS_FILE}:/spike/spike_disarm_off.params:ro
+  mission_service:
+    environment:
+      PX4_PARAMS_FILE: /spike/spike_disarm_off.params
+      MISSION_CFG__PX4_LAND__ENABLED: "true"
+    volumes:
+      - \${SPIKE_PARAMS_FILE}:/spike/spike_disarm_off.params:ro
+EOF
+}
+
+first_line() {
+  local text="$1"
+  printf '%s\n' "${text}" | awk 'NF { print; exit }'
+}
+
+finalize() {
+  local rc="$1"
+  trap - EXIT
+  if [[ -n "${OVERRIDE}" ]]; then
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  local report="${RUN_DIR}/rl_land_spike.json"
+  local md="${RUN_DIR}/rl_land_spike.md"
+  mkdir -p "${RUN_DIR}"
+  {
+    echo "# RL land spike"
+    echo
+    echo "RUN_ID: \`${RUN_ID}\`"
+    echo
+    echo "Speed factor used: \`${USED:-none}\`"
+    echo
+    echo "Notes: ${NOTES:-none}"
+    echo
+    if [[ -f "${md}" ]]; then
+      cat "${md}"
+    elif [[ -f "${report}" ]]; then
+      echo '```json'
+      cat "${report}"
+      echo '```'
+    else
+      echo "No report file was written."
+    fi
+  } | tee "${RUN_DIR}/step_summary.md"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    cat "${RUN_DIR}/step_summary.md" >> "${GITHUB_STEP_SUMMARY}"
+  fi
+  if [[ -f "${report}" ]]; then
+    echo "----- rl_land_spike.json -----"
+    cat "${report}"
+  fi
+  exit "${rc}"
+}
+trap 'code=$?; finalize "${code}"' EXIT
+
+mapfile -t FACTORS < <(python3 -c 'import os,sys; sys.path.insert(0,"."); from scripts.rl_land_spike import speed_factor_schedule; print("\n".join(str(int(v)) for v in speed_factor_schedule(os.environ.get("SPIKE_SPEED_FACTOR"))))')
+
+for factor in "${FACTORS[@]}"; do
+  echo "spike: trying PX4_SIM_SPEED_FACTOR=${factor}"
+  prepare_run "${factor}"
+  export SPIKE_SPEED_FACTOR="${factor}"
+  SPIKE_SPEED_NOTES="${NOTES}"
+  export SPIKE_SPEED_NOTES
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  compose up -d --no-build micro_xrce_agent px4_sitl mission_service
+
+  healthy=0
+  for _ in $(seq 1 36); do
+    cid="$(first_line "$(compose ps -a -q px4_sitl || true)")"
+    if [[ -n "${cid}" ]]; then
+      status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${cid}" 2>/dev/null || echo missing)"
+      if [[ "${status}" == "healthy" ]]; then
+        healthy=1
+        break
+      fi
+    fi
+    sleep 5
+  done
+  if [[ "${healthy}" -ne 1 ]]; then
+    NOTES="${NOTES}factor ${factor}: PX4 did not become healthy. "
+    echo "spike: ${factor} unhealthy"
+    continue
+  fi
+
+  # Wall-clock budget. A faster factor gets less time; realtime gets the most.
+  climb_s=$((240 + 600 / factor))
+  deadline=$((SECONDS + climb_s))
+  climbed=0
+  unstable=0
+  while (( SECONDS < deadline )); do
+    cid="$(first_line "$(compose ps -a -q px4_sitl || true)")"
+    restarts="0"
+    if [[ -n "${cid}" ]]; then
+      restarts="$(docker inspect -f '{{.RestartCount}}' "${cid}" 2>/dev/null || echo 0)"
+    fi
+    if [[ "${restarts}" != "0" ]]; then
+      NOTES="${NOTES}factor ${factor}: PX4 restarted ${restarts} time(s) during climb. "
+      unstable=1
+      break
+    fi
+    if [[ -f "${RUN_DIR}/mission_service.log" ]] && grep -q 'LOITER_WAIT_RL' "${RUN_DIR}/mission_service.log"; then
+      climbed=1
+      break
+    fi
+    sleep 5
+  done
+  if [[ "${unstable}" -eq 1 ]]; then
+    echo "spike: ${factor} unstable during climb"
+    continue
+  fi
+  if [[ "${climbed}" -ne 1 ]]; then
+    NOTES="${NOTES}factor ${factor}: no LOITER_WAIT_RL within ${climb_s}s. "
+    echo "spike: ${factor} climb timeout"
+    continue
+  fi
+
+  compose stop mission_service || true
+  duration=$((120 + 360 / factor))
+  set +e
+  compose run --rm --no-deps \
+    -v "${PWD}/scripts:/ws/scripts:ro" \
+    -e "SPIKE_SPEED_FACTOR=${factor}" \
+    -e "SPIKE_SPEED_NOTES=${SPIKE_SPEED_NOTES}" \
+    -e HOME=/tmp \
+    mission_service \
+    python3 /ws/scripts/rl_land_spike.py \
+      --duration-s "${duration}" \
+      --output "/artifacts/${RUN_ID}/rl_land_spike.json" \
+      --markdown "/artifacts/${RUN_ID}/rl_land_spike.md"
+  SPIKE_RC=$?
+  set -e
+  compose stop px4_sitl || true
+  # The entrypoint copies ulogs after PX4 exits. Give that copy a moment.
+  sleep 3
+  ulog=""
+  if [[ -d "${RUN_DIR}/ulog" ]]; then
+    ulog="$(find "${RUN_DIR}/ulog" -name '*.ulg' -type f -print -quit 2>/dev/null || true)"
+  fi
+  if [[ -n "${ulog}" && -f "${RUN_DIR}/rl_land_spike.json" ]]; then
+    python3 scripts/rl_land_spike.py \
+      --merge-report "${RUN_DIR}/rl_land_spike.json" \
+      --ulog "${ulog}" \
+      --markdown "${RUN_DIR}/rl_land_spike.md" || true
+  fi
+  if [[ "${SPIKE_RC}" -eq 0 ]]; then
+    USED="${factor}"
+    STABLE=1
+    NOTES="${NOTES}factor ${factor}: capture finished (exit 0). "
+    break
+  fi
+  if [[ "${SPIKE_RC}" -eq 2 ]]; then
+    NOTES="${NOTES}factor ${factor}: spike exit 2 (ROS missing in the container). "
+    USED="${factor}"
+    break
+  fi
+  NOTES="${NOTES}factor ${factor}: spike exit ${SPIKE_RC} (no vehicle_status or capture error). "
+  echo "spike: ${factor} capture exit ${SPIKE_RC}"
+done
+
+if [[ "${STABLE}" -ne 1 ]]; then
+  echo "spike: no stable factor. ${NOTES}"
+  finalize 1
+fi
+echo "spike: used PX4_SIM_SPEED_FACTOR=${USED}"
+finalize 0

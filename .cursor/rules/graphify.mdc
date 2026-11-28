@@ -44,4 +44,6 @@ Where the work lives:
 - Vehicle snapshot and PX4 commands: `src/mission_service/mission_service/model.py`.
 - RL core, not yet flown by the mission: `src/rl_agent/` (C1–C5). Plan:
   `docs/plans/rl_integration_plan.md`. Spike harness:
-  `scripts/rl_land_spike.py`.
+  `scripts/rl_land_spike.py`. Nominal RL landing must stay in Offboard
+  from WP1 takeover until stopped. The `rl_land` grader check is in
+  `src/fake_rl/fake_rl/grading.py`. The shipped mission still RTL-lands.

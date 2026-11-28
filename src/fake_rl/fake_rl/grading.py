@@ -19,6 +19,11 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
 ``failure``      a fake RL failure scenario: graded ONLY on the safe fallback
                  (FAILSAFE_LOITER entered, then RTL/hold or recovery, never
                  ABORTED, no crash). Never graded on mission tolerances.
+``rl_land``      nominal RL landing. From the first OFFBOARD sample (WP1
+                 takeover) until STOPPED (groundspeed under 0.2 m/s held
+                 for 3 s), every ``nav_state`` must stay OFFBOARD and the
+                 vehicle must stay armed. Leaving Offboard is allowed only
+                 for an RL-failure fallback, which is not this mode.
 
 All runs also check observation timestamps: delay >= 0 and bounded, PX4
 sample time monotonic.
@@ -30,6 +35,12 @@ import itertools
 import math
 import os
 from dataclasses import dataclass, field
+
+# PX4 v1.17 VehicleStatus.nav_state (NAVIGATION_STATE_OFFBOARD).
+NAV_STATE_OFFBOARD = 14
+# Owner decision 2026-11-28: nominal control stays in Offboard until this stop.
+STOP_SPEED_MPS = 0.2
+STOP_HOLD_S = 3.0
 
 
 @dataclass
@@ -92,6 +103,22 @@ class ObsSample:
 
 
 @dataclass
+class NavSample:
+    """One PX4 sample used to prove Offboard was held until the stop.
+
+    ``nav_state`` is ``VehicleStatus.nav_state``. ``groundspeed_mps`` is the
+    horizontal speed from local position. ``armed`` and ``landed`` are optional
+    so a partial log still grades the fields it has.
+    """
+
+    t: float
+    nav_state: int
+    armed: bool | None = None
+    groundspeed_mps: float | None = None
+    landed: bool | None = None
+
+
+@dataclass
 class GradeResult:
     passed: bool
     mode: str
@@ -126,6 +153,27 @@ def fit_circle(points: list[tuple[float, float]]) -> tuple[float, float, float]:
     vc = (suu * b2 - suv * b1) / det
     r = math.sqrt(uc * uc + vc * vc + (suu + svv) / n)
     return uc + sx, vc + sy, r
+
+
+def _stopped_at(samples: list[NavSample], t_from: float) -> float | None:
+    """Time when groundspeed has stayed under the stop threshold for the hold.
+
+    The hold is measured on the sample timestamps, not on how many samples
+    arrived. A single slow sample is not a stop.
+    """
+    run_start: float | None = None
+    for sample in samples:
+        if sample.t < t_from:
+            continue
+        speed = sample.groundspeed_mps
+        if speed is not None and math.isfinite(speed) and speed < STOP_SPEED_MPS:
+            if run_start is None:
+                run_start = sample.t
+            if sample.t - run_start >= STOP_HOLD_S:
+                return sample.t
+        else:
+            run_start = None
+    return None
 
 
 def _visited(statuses: list[StatusSample]) -> list[str]:
@@ -166,6 +214,7 @@ def grade(
     tol: Tolerances,
     waypoints: list[tuple[float, float]] | None = None,
     loiter_hold_s: float = 10.0,
+    nav: list[NavSample] | None = None,
 ) -> GradeResult:
     """Grade one run. See module docstring for the modes."""
     res = GradeResult(False, mode)
@@ -271,6 +320,32 @@ def grade(
             "RL_GUIDED_APPROACH",
             "LANDING",
         )
+    elif mode == "rl_land":
+        # Nominal path only. A failure flight is graded by mode "failure" and
+        # may leave Offboard. This mode must not.
+        c["ground_setup_ok"] = ground_setup_ok is True
+        samples = list(nav or [])
+        takeover_i = next((i for i, s in enumerate(samples) if s.nav_state == NAV_STATE_OFFBOARD), None)
+        c["offboard_takeover"] = takeover_i is not None
+        if takeover_i is None:
+            c["reached_stopped"] = False
+            c["offboard_held_until_stopped"] = False
+            c["armed_until_stopped"] = False
+            res.notes.append("never entered OFFBOARD")
+        else:
+            t_takeover = samples[takeover_i].t
+            stopped_t = _stopped_at(samples, t_takeover)
+            c["reached_stopped"] = stopped_t is not None
+            # No stop yet: still fail a leave-Offboard, using the samples we have.
+            end = stopped_t if stopped_t is not None else samples[-1].t
+            window = [s for s in samples if t_takeover <= s.t <= end]
+            c["offboard_held_until_stopped"] = bool(window) and all(s.nav_state == NAV_STATE_OFFBOARD for s in window)
+            armed_flags = [s.armed for s in window if s.armed is not None]
+            c["armed_until_stopped"] = bool(armed_flags) and all(flag is True for flag in armed_flags)
+            res.metrics["offboard_takeover_t_s"] = t_takeover
+            res.metrics["non_offboard_in_window"] = float(sum(s.nav_state != NAV_STATE_OFFBOARD for s in window))
+            if stopped_t is not None:
+                res.metrics["stopped_t_s"] = stopped_t
     else:
         res.notes.append(f"unknown mode {mode}")
         return res

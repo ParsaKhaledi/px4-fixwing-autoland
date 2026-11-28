@@ -9,6 +9,14 @@ front page.
 The workflow runs on every pull request, on every push to `main`, and from
 the Actions tab (`workflow_dispatch`).
 
+`rl-land-spike.yml` is separate. It is `workflow_dispatch` only, so it does
+not run on push and it is not a merge gate. It loads the same three flight
+images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
+including whether Offboard survives touchdown). `PX4_SIM_SPEED_FACTOR` starts
+at the dispatched value (default 4) and falls back through 2 to 1 if PX4
+does not stay healthy. The JSON and markdown are printed in the job log and
+the step summary. The artifact upload uses `continue-on-error`.
+
 ## Order
 
 `lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` waits for

@@ -1,0 +1,156 @@
+# Dispatch-only §1.4 spike. Not on push, not on pull_request, not a merge gate.
+# Reuses the e2e cpu image build (cache-from the ci.yml build job) and runs
+# scripts/ci_rl_land_spike.sh. Results are printed to the step summary. The
+# artifact upload is continue-on-error because the account quota is full.
+
+name: rl-land-spike
+
+on:
+  workflow_dispatch:
+    inputs:
+      speed_factor:
+        description: First PX4_SIM_SPEED_FACTOR to try (then slower, then 1)
+        type: choice
+        options:
+          - "4"
+          - "2"
+          - "1"
+        default: "4"
+
+concurrency:
+  group: rl-land-spike-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_REGISTRY: ghcr.io/parsakhaledi
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  spike:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      SPIKE_SPEED_FACTOR: ${{ inputs.speed_factor || '4' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the images this commit pushed
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker pull "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}"
+          done
+      - name: Free disk for a cold image rebuild
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Setup Buildx
+        if: github.ref != 'refs/heads/main'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Resolve flight image inputs
+        if: github.ref != 'refs/heads/main'
+        id: flight
+        run: |
+          set -euo pipefail
+          scripts/ci_image_build.sh px4_sitl
+          scripts/ci_image_build.sh micro_xrce_agent
+          scripts/ci_image_build.sh ros_apps
+      - name: Rebuild px4_sitl from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.px4_sitl_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/px4_sitl:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.px4_sitl_build_args }}
+          cache-from: type=gha,scope=px4_sitl
+      - name: Rebuild micro_xrce_agent from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.micro_xrce_agent_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/micro_xrce_agent:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.micro_xrce_agent_build_args }}
+          cache-from: type=gha,scope=micro_xrce_agent
+      - name: Rebuild ros_apps from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.ros_apps_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/ros_apps:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.ros_apps_build_args }}
+          cache-from: type=gha,scope=ros_apps
+      - name: Run the six §1.4 experiments plus the Offboard-hold check
+        run: |
+          set -euo pipefail
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            for name in px4_sitl micro_xrce_agent ros_apps; do
+              docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
+            done
+          fi
+          scripts/ci_rl_land_spike.sh
+      - name: Upload spike report
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rl-land-spike-${{ github.sha }}
+          path: |
+            artifacts/**/rl_land_spike.json
+            artifacts/**/rl_land_spike.md
+            artifacts/**/step_summary.md
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true

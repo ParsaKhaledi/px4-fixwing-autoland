@@ -11,4 +11,4 @@ A plan here is not a flight procedure.
 | [baylands_offline_world.md](baylands_offline_world.md) | Planned. Bake the Gazebo Baylands world and its Fuel models into `px4_sitl` so it loads offline |
 | [ci_artifact_quota.md](ci_artifact_quota.md) | Items 1–5 are in the workflow. Items 6 and 7 are not done |
 | [rl_integration_plan.md](rl_integration_plan.md) | v3 text plus a Decisions section. C1–C5 are approved. Brakes are not. The rangefinder and the params change are later |
-| [rl_land_spike.md](rl_land_spike.md) | §1.4 harness. The 2026-11-28 agent run did not fly it: no Docker, no ROS |
+| [rl_land_spike.md](rl_land_spike.md) | §1.4 harness and the dispatch-only cpu workflow. Measured rows are only from a run that actually flew |

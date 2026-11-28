@@ -11,6 +11,7 @@ from scripts.rl_land_spike import (
     pitch_rad_from_quaternion,
     reduce_samples,
     render_markdown,
+    speed_factor_schedule,
     ulog_contains_groundtruth,
 )
 
@@ -151,7 +152,60 @@ def test_main_scans_a_ulog_without_claiming_a_flight(monkeypatch, tmp_path, caps
     assert "not_executed" in text
     assert '"groundtruth_name_in_file": true' in text
     # The flight rows stay empty even though the log name was found.
-    assert text.count('"measurements": null') == 5
+    assert text.count('"measurements": null') == len(EXPERIMENTS) - 1
+
+
+def test_speed_factor_schedule_starts_at_the_requested_step():
+    assert speed_factor_schedule(None) == [4.0, 2.0, 1.0]
+    assert speed_factor_schedule("4") == [4.0, 2.0, 1.0]
+    assert speed_factor_schedule("2") == [2.0, 1.0]
+    assert speed_factor_schedule("1") == [1.0]
+    # 3 is equally far from 4 and 2; the ladder's first minimum wins (4).
+    assert speed_factor_schedule("3")[0] == 4.0
+    assert speed_factor_schedule("nope") == [4.0, 2.0, 1.0]
+
+
+def test_offboard_hold_requires_nav_state_through_touchdown():
+    # Synthetic. Not a flight.
+    held = [
+        {"t_s": 0.0, "nav_state": 4, "armed": True, "landed": False, "ground_contact": False},
+        {"t_s": 1.0, "nav_state": 14, "armed": True, "landed": False, "ground_contact": False},
+        {
+            "t_s": 2.0,
+            "nav_state": 14,
+            "armed": True,
+            "landed": True,
+            "ground_contact": True,
+            "maybe_landed": True,
+            "disarm_command_sent": False,
+        },
+        {
+            "t_s": 12.0,
+            "nav_state": 14,
+            "armed": False,
+            "landed": True,
+            "ground_contact": True,
+            "disarm_command_sent": True,
+        },
+    ]
+    ok = reduce_samples(held)
+    assert ok["offboard_held_across_touchdown"] is True
+    assert ok["auto_disarm_before_command"] is False
+    assert ok["land_detector_mode_switch"] is False
+    dropped = [
+        {"t_s": 1.0, "nav_state": 14, "armed": True, "landed": False, "ground_contact": False},
+        {"t_s": 2.0, "nav_state": 18, "armed": True, "landed": True, "ground_contact": True, "maybe_landed": True},
+    ]
+    bad = reduce_samples(dropped)
+    assert bad["offboard_held_across_touchdown"] is False
+    assert bad["offboard_at_landed"] is False
+    assert bad["land_detector_mode_switch"] is True
+    assert "landed" in bad["land_detector_switch_flags"]
+    early = [
+        {"t_s": 1.0, "nav_state": 14, "armed": True, "landed": False},
+        {"t_s": 2.0, "nav_state": 14, "armed": False, "landed": True, "disarm_command_sent": False},
+    ]
+    assert reduce_samples(early)["auto_disarm_before_command"] is True
 
 
 def test_ulog_name_search(tmp_path):

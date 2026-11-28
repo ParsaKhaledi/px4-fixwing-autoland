@@ -23,7 +23,10 @@ retries are allowed.
 `px4_land` grades the baseline: no Offboard, the loiter hold, waypoint
 errors, and the touchdown. The accepted run failed the 30 m touchdown check
 and that check was left in place. Failure modes grade only the safe
-fallback, not the touchdown distance.
+fallback, not the touchdown distance. `rl_land` fails if `nav_state` leaves
+OFFBOARD between takeover and the stop (groundspeed under 0.2 m/s held 3 s),
+or if the vehicle disarms before that stop. That mode is not the merge gate
+until the mission flies it.
 
 Offline, `tests/support/harness.py` closes the loop against a kinematic mock
 so the state machine can be tested without SITL.

@@ -1,7 +1,7 @@
 """ROS 2 grader for SITL runs: records topics, grades, writes grade.json, exits.
 
 Exit code 0 = pass, 1 = fail, 3 = timeout without a terminal state.
-Env: ``E2E_MODE`` (integration|nominal|failure|px4_land), ``E2E_TIMEOUT_S``,
+Env: ``E2E_MODE`` (integration|nominal|failure|px4_land|rl_land), ``E2E_TIMEOUT_S``,
 ``E2E_*`` tolerances (see grading.Tolerances), ``MISSION_CONFIG``,
 ``ARTIFACTS_DIR``, ``RUN_ID``.
 """
@@ -9,6 +9,7 @@ Env: ``E2E_MODE`` (integration|nominal|failure|px4_land), ``E2E_TIMEOUT_S``,
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -18,12 +19,14 @@ from typing import Any
 
 import rclpy  # type: ignore[import-not-found]
 import yaml
+from px4_msgs.msg import VehicleLandDetected, VehicleLocalPosition, VehicleStatus  # type: ignore[import-not-found]
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
+from mission_service.topics import VEHICLE_LAND_DETECTED, VEHICLE_LOCAL_POSITION, VEHICLE_STATUS
 from rl_landing_interfaces.msg import RlObservation, RlStatus  # type: ignore[import-not-found]
 
-from .grading import ObsSample, StatusSample, Tolerances, grade
+from .grading import NavSample, ObsSample, StatusSample, Tolerances, grade
 
 QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
@@ -52,7 +55,18 @@ DONE = {
     "nominal": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
     "px4_land": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
     "failure": {"DISARMED", "ABORTED", "FAILSAFE_HOLD"},
+    # The mission publishes DISARMED after the stop. STOPPED is accepted when
+    # a later build names that state directly.
+    "rl_land": {"DISARMED", "ABORTED", "FAILSAFE_HOLD", "STOPPED"},
 }
+
+# PX4 DDS is best-effort, same profile as mission_service. The Rl* topics stay reliable.
+PX4_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.BEST_EFFORT,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=1,
+)
 
 
 class Grader(Node):  # type: ignore[misc]
@@ -61,9 +75,17 @@ class Grader(Node):  # type: ignore[misc]
         self.mode = mode
         self.statuses: list[StatusSample] = []
         self.obs: list[ObsSample] = []
+        self.nav: list[NavSample] = []
         self.state = ""
+        self._nav_state: int | None = None
+        self._armed: bool | None = None
+        self._landed: bool | None = None
         self.create_subscription(RlStatus, "/rl_landing/status", self._st, QOS)
         self.create_subscription(RlObservation, "/rl_landing/observation", self._ob, QOS)
+        # Direct PX4 topics so rl_land can see nav_state without a new Rl* field.
+        self.create_subscription(VehicleStatus, VEHICLE_STATUS, self._vehicle_status, PX4_QOS)
+        self.create_subscription(VehicleLocalPosition, VEHICLE_LOCAL_POSITION, self._local, PX4_QOS)
+        self.create_subscription(VehicleLandDetected, VEHICLE_LAND_DETECTED, self._land, PX4_QOS)
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -88,6 +110,20 @@ class Grader(Node):  # type: ignore[misc]
                 float(m.runway_cross_m),
             )
         )
+
+    def _vehicle_status(self, m: Any) -> None:
+        self._nav_state = int(m.nav_state)
+        self._armed = int(m.arming_state) == 2
+
+    def _land(self, m: Any) -> None:
+        self._landed = bool(m.landed)
+
+    def _local(self, m: Any) -> None:
+        # Sample on position so the stop hold has a speed and a timestamp.
+        if self._nav_state is None:
+            return
+        speed = math.hypot(float(m.vx), float(m.vy))
+        self.nav.append(NavSample(self._now(), self._nav_state, self._armed, speed, self._landed))
 
     def done(self) -> bool:
         key = self.state
@@ -135,6 +171,7 @@ def main() -> int:
         Tolerances.from_env(),
         waypoints=waypoints,
         loiter_hold_s=hold_s,
+        nav=node.nav,
     )
     if timed_out and mode != "failure":
         res.passed = False

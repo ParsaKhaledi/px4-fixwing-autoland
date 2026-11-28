@@ -36,8 +36,12 @@ read `GRAPH_REPORT.md` anyway, then open the files it names.
   map-once, `TouchdownEnv`, and the `path_end` terminal. The plan is
   `docs/plans/rl_integration_plan.md`. The §1.4 harness is
   `scripts/rl_land_spike.py`; `docs/plans/rl_land_spike.md` says whether
-  a given machine actually flew it. The mission still logs RL commands
-  on the WP1–WP2 leg and does not fly the full RL landing.
+  a given machine actually flew it. Nominal RL landing, once the mission
+  flies it, must stay in PX4 Offboard from WP1 takeover until the aircraft
+  is stopped (groundspeed under 0.2 m/s, held). Only an RL-failure
+  fallback may leave Offboard. `fake_rl.grading` mode `rl_land` fails a
+  flight that leaves. The mission still logs RL commands on the WP1–WP2
+  leg and does not fly the full RL landing.
 
 When changing mission or SITL behavior, follow
 `.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against

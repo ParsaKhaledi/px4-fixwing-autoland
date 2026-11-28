@@ -23,6 +23,7 @@ import argparse
 import importlib
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -50,7 +51,36 @@ EXPERIMENTS = (
     "land_detector_flags",
     "coast_distance",
     "groundtruth_ulog",
+    # Owner decision 2026-11-28: Offboard must survive touchdown. Not one of
+    # the original six, and recorded the same way (null until a flight).
+    "offboard_held_to_stop",
 )
+
+# How long to keep commanding a pitch past the limit after Offboard engages,
+# so experiment 1 can see a clamp before the descent starts.
+CLAMP_WINDOW_S = 5.0
+# Stay armed and in Offboard this long after landed before the spike itself
+# sends a disarm. Anything earlier is PX4, not this script.
+LANDED_HOLD_BEFORE_DISARM_S = 8.0
+# CI tries these PX4_SIM_SPEED_FACTOR values, fastest first. 1 is realtime.
+SPEED_FACTOR_LADDER = (4.0, 2.0, 1.0)
+
+
+def speed_factor_schedule(requested: str | None = None) -> list[float]:
+    """Factors to try, fastest first, ending at realtime if the fast ones fail.
+
+    ``requested`` selects where the ladder starts. An unknown value snaps to
+    the nearest ladder step. The caller records which step actually ran.
+    """
+    ladder = list(SPEED_FACTOR_LADDER)
+    if requested is None or not str(requested).strip():
+        return ladder
+    try:
+        want = float(requested)
+    except ValueError:
+        return ladder
+    start = min(ladder, key=lambda step: abs(step - want))
+    return ladder[ladder.index(start) :]
 
 
 def ros_imports_ok() -> tuple[bool, str]:
@@ -139,6 +169,7 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "coast_distance_m": None,
         "groundtruth_in_ulog": None,
     }
+    out.update(_offboard_hold(samples))
     if not samples:
         return out
 
@@ -206,6 +237,112 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def _offboard_hold(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Whether Offboard survived touchdown, and whether PX4 changed mode or disarmed.
+
+    Null means that edge was not in the log. This does not invent a hold.
+    """
+    changes: list[dict[str, Any]] = []
+    previous: int | None = None
+    for sample in samples:
+        nav = sample.get("nav_state")
+        if isinstance(nav, bool) or not isinstance(nav, int | float):
+            continue
+        nav_i = int(nav)
+        if nav_i != previous:
+            changes.append({"t_s": float(sample["t_s"]), "nav_state": nav_i})
+            previous = nav_i
+    entered = any(row["nav_state"] == NAV_STATE_OFFBOARD for row in changes)
+
+    def at_flag(flag: str) -> bool | None:
+        for sample in samples:
+            if sample.get(flag) is not True:
+                continue
+            nav = sample.get("nav_state")
+            if isinstance(nav, bool) or not isinstance(nav, int | float):
+                return None
+            return int(nav) == NAV_STATE_OFFBOARD
+        return None
+
+    # A land-detector edge whose nav_state differs from the sample before it.
+    seen = {"ground_contact": False, "maybe_landed": False, "landed": False}
+    switches: list[str] = []
+    prev_nav: int | None = None
+    for sample in samples:
+        nav = sample.get("nav_state")
+        nav_i = None if isinstance(nav, bool) or not isinstance(nav, int | float) else int(nav)
+        for flag, already in seen.items():
+            if already or sample.get(flag) is not True:
+                continue
+            seen[flag] = True
+            if nav_i is not None and prev_nav is not None and nav_i != prev_nav:
+                switches.append(flag)
+        if nav_i is not None:
+            prev_nav = nav_i
+
+    touch_t: float | None = None
+    for sample in samples:
+        if sample.get("ground_contact") is True or sample.get("landed") is True:
+            touch_t = float(sample["t_s"])
+            break
+    non_offboard: int | None = None
+    if touch_t is not None:
+        non_offboard = 0
+        for sample in samples:
+            if float(sample["t_s"]) < touch_t:
+                continue
+            nav = sample.get("nav_state")
+            if isinstance(nav, bool) or not isinstance(nav, int | float):
+                continue
+            if int(nav) != NAV_STATE_OFFBOARD:
+                non_offboard += 1
+
+    cmd_t: float | None = None
+    for sample in samples:
+        if sample.get("disarm_command_sent") is True:
+            cmd_t = float(sample["t_s"])
+            break
+    auto_disarm: bool | None = None
+    if any(sample.get("landed") is True for sample in samples):
+        auto_disarm = False
+        for sample in samples:
+            if sample.get("landed") is not True or sample.get("armed") is not False:
+                continue
+            # The spike's own disarm is not an auto-disarm.
+            if cmd_t is None or float(sample["t_s"]) + 1e-3 < cmd_t:
+                auto_disarm = True
+                break
+
+    at_contact = at_flag("ground_contact")
+    at_maybe = at_flag("maybe_landed")
+    at_landed = at_flag("landed")
+    held: bool | None
+    if touch_t is None:
+        held = None
+    else:
+        held = (
+            entered
+            and at_contact is not False
+            and at_maybe is not False
+            and at_landed is not False
+            and non_offboard == 0
+            and not switches
+            and auto_disarm is not True
+        )
+    return {
+        "offboard_entered": entered,
+        "offboard_at_ground_contact": at_contact,
+        "offboard_at_maybe_landed": at_maybe,
+        "offboard_at_landed": at_landed,
+        "non_offboard_samples_after_touchdown": non_offboard,
+        "land_detector_mode_switch": bool(switches) if touch_t is not None else None,
+        "land_detector_switch_flags": switches,
+        "auto_disarm_before_command": auto_disarm,
+        "offboard_held_across_touchdown": held,
+        "nav_state_changes": changes,
+    }
+
+
 def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None, note: str) -> dict[str, Any]:
     """Build the public report. Ulog presence is passed in, not guessed."""
     reduced = reduce_samples(samples)
@@ -257,6 +394,21 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
             "status": "measured" if ulog_hit is not None else status,
             "measurements": {"groundtruth_name_in_file": ulog_hit},
         },
+        "offboard_held_to_stop": {
+            "status": status,
+            "measurements": {
+                "offboard_entered": reduced["offboard_entered"],
+                "offboard_at_ground_contact": reduced["offboard_at_ground_contact"],
+                "offboard_at_maybe_landed": reduced["offboard_at_maybe_landed"],
+                "offboard_at_landed": reduced["offboard_at_landed"],
+                "non_offboard_samples_after_touchdown": reduced["non_offboard_samples_after_touchdown"],
+                "land_detector_mode_switch": reduced["land_detector_mode_switch"],
+                "land_detector_switch_flags": reduced["land_detector_switch_flags"],
+                "auto_disarm_before_command": reduced["auto_disarm_before_command"],
+                "offboard_held_across_touchdown": reduced["offboard_held_across_touchdown"],
+                "nav_state_changes": reduced["nav_state_changes"],
+            },
+        },
     }
     return {"status": status, "reason": note, "experiments": experiments, "sample_count": reduced["sample_count"]}
 
@@ -268,11 +420,21 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"Status: `{report['status']}`.",
         "",
-        report.get("reason") or "",
-        "",
-        "| Experiment | Status | Measurements |",
-        "|---|---|---|",
     ]
+    if report.get("speed_factor"):
+        lines.append(f"PX4_SIM_SPEED_FACTOR: `{report['speed_factor']}`.")
+        lines.append("")
+    if report.get("speed_notes"):
+        lines.append(str(report["speed_notes"]))
+        lines.append("")
+    lines.extend(
+        [
+            report.get("reason") or "",
+            "",
+            "| Experiment | Status | Measurements |",
+            "|---|---|---|",
+        ]
+    )
     for name in EXPERIMENTS:
         row = report["experiments"][name]
         measured = row["measurements"]
@@ -324,6 +486,11 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
         ReliabilityPolicy,
     )
 
+    from mission_service.model import (
+        CMD_DO_SET_MODE,
+        MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+        PX4_CUSTOM_MAIN_MODE_OFFBOARD,
+    )
     from mission_service.topics import (
         FW_LATERAL_SETPOINT,
         FW_LONGITUDINAL_SETPOINT,
@@ -365,6 +532,11 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             self._started = self.get_clock().now().nanoseconds / 1e9
             self._disarm_sent = False
             self._throttle_cmd = 0.0
+            self._offboard_at: float | None = None
+            self._last_mode_cmd = -1.0
+            self._landed_at: float | None = None
+            self._pitch_min = math.radians(-2.0)
+            self._pitch_max = PITCH_LIMIT_RAD
 
         def _stamp(self) -> int:
             return int(self.get_clock().now().nanoseconds / 1000)
@@ -378,6 +550,10 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             latest["y_m"] = float(msg.y)
             latest["vx_mps"] = float(msg.vx)
             latest["vy_mps"] = float(msg.vy)
+            # PX4 local z is NED, down positive. Height above the origin is -z.
+            z = float(msg.z)
+            latest["z_m"] = z
+            latest["height_m"] = -z
 
         def _attitude(self, msg: Any) -> None:
             q = tuple(float(v) for v in msg.q)
@@ -393,17 +569,41 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             now = self.get_clock().now().nanoseconds / 1e9
             elapsed = now - self._started
             landed = bool(latest.get("landed"))
-            # Before touchdown, command a pitch past the published limit.
-            # After touchdown, alternate idle and a taxi throttle.
-            if not landed:
+            if landed and self._landed_at is None:
+                self._landed_at = elapsed
+            height = _finite(latest.get("height_m"))
+            in_offboard = latest.get("nav_state") == NAV_STATE_OFFBOARD
+            if in_offboard and self._offboard_at is None:
+                self._offboard_at = elapsed
+            # Clamp check first, then a real descent, then the ground throttle
+            # alternation. pitch_min opens up only for the descent so -6 deg
+            # is not clipped by the +12 deg experiment's -2 deg floor.
+            clamp = self._offboard_at is not None and (elapsed - self._offboard_at) < CLAMP_WINDOW_S
+            if not landed and clamp:
                 pitch = PITCH_COMMAND_RAD
                 self._throttle_cmd = 0.40
+                self._pitch_min = math.radians(-2.0)
+                self._pitch_max = PITCH_LIMIT_RAD
+            elif not landed and height is not None and height > 5.0:
+                pitch = math.radians(-6.0)
+                self._throttle_cmd = 0.0
+                self._pitch_min = math.radians(-8.0)
+                self._pitch_max = PITCH_LIMIT_RAD
+            elif not landed:
+                pitch = math.radians(2.0)
+                self._throttle_cmd = 0.15
+                self._pitch_min = math.radians(-2.0)
+                self._pitch_max = PITCH_LIMIT_RAD
             elif elapsed % 8.0 < 4.0:
                 pitch = math.radians(2.0)
                 self._throttle_cmd = 0.0
+                self._pitch_min = math.radians(-2.0)
+                self._pitch_max = math.radians(12.0)
             else:
                 pitch = math.radians(2.0)
                 self._throttle_cmd = 0.35
+                self._pitch_min = math.radians(-2.0)
+                self._pitch_max = math.radians(12.0)
             stamp = self._stamp()
             mode = OffboardControlMode()
             mode.timestamp = stamp
@@ -425,8 +625,8 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             self.pub_lon.publish(lon)
             lon_cfg = LongitudinalControlConfiguration()
             lon_cfg.timestamp = stamp
-            lon_cfg.pitch_min = math.radians(-2.0)
-            lon_cfg.pitch_max = PITCH_LIMIT_RAD
+            lon_cfg.pitch_min = float(self._pitch_min)
+            lon_cfg.pitch_max = float(self._pitch_max)
             lon_cfg.throttle_min = 0.0
             lon_cfg.throttle_max = THROTTLE_LIMIT
             self.pub_lon_cfg.publish(lon_cfg)
@@ -434,7 +634,25 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             lat_cfg.timestamp = stamp
             lat_cfg.lateral_accel_max = 2.0
             self.pub_lat_cfg.publish(lat_cfg)
-            if landed and latest.get("armed") is True and not self._disarm_sent and elapsed > 10.0:
+            # Command Offboard until it engages once, then stop. A later
+            # dropout has to show up as a nav_state change, not as this
+            # script switching the mode back.
+            if self._offboard_at is None and elapsed - self._last_mode_cmd >= 1.0:
+                mode_cmd = VehicleCommand()
+                mode_cmd.timestamp = stamp
+                mode_cmd.command = CMD_DO_SET_MODE
+                mode_cmd.param1 = float(MAV_MODE_FLAG_CUSTOM_MODE_ENABLED)
+                mode_cmd.param2 = float(PX4_CUSTOM_MAIN_MODE_OFFBOARD)
+                mode_cmd.param3 = 0.0
+                mode_cmd.target_system = 1
+                mode_cmd.target_component = 1
+                mode_cmd.source_system = 1
+                mode_cmd.source_component = 191
+                mode_cmd.from_external = True
+                self.pub_cmd.publish(mode_cmd)
+                self._last_mode_cmd = elapsed
+            held_long_enough = self._landed_at is not None and elapsed - self._landed_at >= LANDED_HOLD_BEFORE_DISARM_S
+            if landed and latest.get("armed") is True and not self._disarm_sent and held_long_enough:
                 cmd = VehicleCommand()
                 cmd.timestamp = stamp
                 cmd.command = DISARM_COMMAND
@@ -451,6 +669,7 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
                 row["t_s"] = elapsed
                 row["throttle_cmd"] = self._throttle_cmd
                 row["pitch_cmd_rad"] = pitch
+                row["disarm_command_sent"] = self._disarm_sent
                 samples.append(row)
 
     rclpy.init()
@@ -479,7 +698,26 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--ulog", default=None, help="Optional ulog file to scan for the ground-truth topic name.")
     parser.add_argument("--output", default=None, help="Write the JSON report here.")
     parser.add_argument("--markdown", default=None, help="Write the markdown report here.")
+    parser.add_argument(
+        "--merge-report",
+        default=None,
+        help="Update this existing JSON with a ulog scan. Does not start a capture.",
+    )
     return parser.parse_args(argv)
+
+
+def merge_ulog_report(report_path: str, ulog_path: str | None, markdown_path: str | None) -> int:
+    """Fill only the ground-truth row of a report that was captured before the ulog existed."""
+    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    hit, note = scan_ulog(ulog_path)
+    report.setdefault("experiments", {})
+    report["experiments"]["groundtruth_ulog"] = {
+        "status": "measured" if hit is not None else "not_executed",
+        "measurements": None if hit is None else {"groundtruth_name_in_file": hit},
+        "note": note,
+    }
+    _emit(report_path, markdown_path, report)
+    return 0 if hit is not None else 1
 
 
 def scan_ulog(path: str | None) -> tuple[bool | None, str]:
@@ -492,8 +730,19 @@ def scan_ulog(path: str | None) -> tuple[bool | None, str]:
     return ulog_contains_groundtruth(file.read_bytes()), f"scanned {path}"
 
 
+def _stamp_speed(report: dict[str, Any]) -> None:
+    factor = os.environ.get("SPIKE_SPEED_FACTOR", "").strip()
+    notes = os.environ.get("SPIKE_SPEED_NOTES", "").strip()
+    if factor:
+        report["speed_factor"] = factor
+    if notes:
+        report["speed_notes"] = notes
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.merge_report:
+        return merge_ulog_report(args.merge_report, args.ulog, args.markdown)
     ok, detail = ros_imports_ok()
     ulog_hit, ulog_note = scan_ulog(args.ulog)
     if not ok:
@@ -509,9 +758,11 @@ def main(argv: list[str] | None = None) -> int:
                 "measurements": None if ulog_hit is None else {"groundtruth_name_in_file": ulog_hit},
                 "note": ulog_note,
             }
+        _stamp_speed(report)
         _emit(args.output, args.markdown, report)
         return 2
     report = run_live(args.duration_s, args.ulog)
+    _stamp_speed(report)
     _emit(args.output, args.markdown, report)
     if report["status"] != "measured":
         return 3

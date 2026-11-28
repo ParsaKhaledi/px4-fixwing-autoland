@@ -9,6 +9,7 @@ run `graphify update .` from the repository root. Install with
 
 The MVP flow is `src/mission_service/mission_service/state_machine.py`. The
 RL I/O contract is `docs/rl_interface.md`. The RL core package is
-`src/rl_agent/` (C1–C5). The integration plan is
-`docs/plans/rl_integration_plan.md`. Mission/SITL changes:
+`src/rl_agent/` (C1–C5). Nominal RL landing must stay in Offboard from WP1
+takeover until stopped; `rl_land` grading fails if `nav_state` leaves.
+The integration plan is `docs/plans/rl_integration_plan.md`. Mission/SITL changes:
 `.cursor/rules/px4-upstream-docs.mdc` (`/search-web` → PX4 / px4_msgs docs).

@@ -1,7 +1,9 @@
 # RL landing SITL spike (§1.4)
 
-The harness is `scripts/rl_land_spike.py`. It records the six experiments
-from PX4 DDS and, when given a file, searches that ulog for the topic name
+The harness is `scripts/rl_land_spike.py`. It records the six §1.4
+experiments plus `offboard_held_to_stop` (nav_state stays OFFBOARD across
+touchdown and on the ground, no land-detector mode switch, no auto-disarm
+before the script's own disarm). It searches a ulog, when given one, for
 `vehicle_local_position_groundtruth`. It does not fill a missing measurement
 with a guessed number. Exit 2 means the flight experiments did not run.
 Exit 3 means ROS started but `vehicle_status` never arrived. Exit 0 means
@@ -50,7 +52,30 @@ They are not measurements from this stack's SITL.
   the same name. A spike that needs `COM_DISARM_LAND=-1` has to put that
   value in the params file the entrypoint reads.
 
-## How to run it
+## GitHub Actions
+
+`.github/workflows/rl-land-spike.yml` is `workflow_dispatch` only. It is not
+on push and it does not gate a merge. It rebuilds `px4_sitl`,
+`micro_xrce_agent` and `ros_apps` the same way the e2e job does, then
+`scripts/ci_rl_land_spike.sh`:
+
+1. Copy `gps_only_fw.params` and set `COM_DISARM_LAND -1` for that run only.
+2. Start the cpu profile with `PX4_SIM_SPEED_FACTOR` 4, then 2, then 1.
+   A factor is unstable if PX4 does not go healthy, the container restarts,
+   the climb never reaches `LOITER_WAIT_RL`, or the spike exits 3.
+3. Stop `mission_service` once the aircraft is in the loiter, so it cannot
+   fight the Offboard stream.
+4. Run `scripts/rl_land_spike.py`. It commands Offboard until `nav_state` is
+   14, then stops sending mode commands. It descends with `pitch_direct`,
+   and on the ground alternates throttle. It disarms only after 8 s on the
+   ground, so an earlier disarm is PX4's.
+5. Stop PX4, scan the ulog, print the JSON and markdown to the job log and
+   the step summary. The artifact upload is `continue-on-error`.
+
+The measured section below is whatever that workflow actually returned.
+If it failed, the failure is the result.
+
+## How to run it locally
 
 On a host that has Docker and a built `ros_apps` image (see
 `scripts/ci_build.sh`):
@@ -93,8 +118,8 @@ python3 scripts/rl_land_spike.py --ulog path/to/log.ulg
 ```
 
 If ROS is still missing, the process exits 2. Only the
-`groundtruth_ulog` row is filled, and only from that file. The other five
-rows stay unmeasured.
+`groundtruth_ulog` row is filled, and only from that file. The other rows
+stay unmeasured.
 
 What the live capture does while it is spinning (20 Hz, best-effort QoS,
 the same profile as `mission_service`):
@@ -103,15 +128,20 @@ the same profile as `mission_service`):
    of 0, and a longitudinal setpoint whose `pitch_direct` and
    `throttle_direct` are both finite. The TECS fields on that message are
    NaN.
-2. Publishes `LongitudinalControlConfiguration` with pitch from −2° to
-   +12° and throttle from 0 to 0.30, and
-   `LateralControlConfiguration` with `lateral_accel_max` 2 m/s².
-3. Before `landed`, commands pitch +28° (past the +12° limit) and
-   throttle 0.40 (past the 0.30 limit), so a clamp can show up as a
-   measured pitch that stays inside the limit.
-4. After `landed`, alternates 4 s at throttle 0 and 4 s at throttle 0.35,
-   then sends `VEHICLE_CMD_COMPONENT_ARM_DISARM` (400) with param1 0 once.
-5. Records `vehicle_status`, `vehicle_local_position_v1`,
+2. Sends `DO_SET_MODE` for Offboard once a second until `nav_state` is 14,
+   then stops. A later mode change is left in the log.
+3. For 5 s after Offboard engages, commands pitch +28° with the
+   configuration limit at +12°, so a clamp can show up in the measured
+   pitch. After that, if height above the origin is over 5 m, commands
+   pitch −6° with `pitch_min` −8° and throttle 0 so the aircraft can
+   descend while staying in Offboard.
+4. Publishes `LongitudinalControlConfiguration` and
+   `LateralControlConfiguration` (`lateral_accel_max` 2 m/s²). Throttle
+   limit stays 0.30.
+5. After `landed`, alternates 4 s at throttle 0 and 4 s at throttle 0.35.
+   After 8 s on the ground, sends `VEHICLE_CMD_COMPONENT_ARM_DISARM` (400)
+   with param1 0 once. An earlier disarm is recorded as PX4's.
+6. Records `vehicle_status` (`nav_state`, armed), `vehicle_local_position_v1`,
    `vehicle_attitude`, and `vehicle_land_detected`
    (`ground_contact`, `maybe_landed`, `landed`).
 
@@ -136,3 +166,6 @@ All six plan questions are unanswered by a flight:
 5. Coast distance versus touchdown speed.
 6. Whether a ulog from this image contains
    `vehicle_local_position_groundtruth`.
+7. Whether `nav_state` stays OFFBOARD across touchdown and on the ground,
+   with no land-detector mode switch and no auto-disarm
+   (`COM_DISARM_LAND=-1` on the spike run only).

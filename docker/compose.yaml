@@ -106,6 +106,9 @@ services:
       PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
+      # Gazebo lockstep speed. 1 is realtime. The spike workflow tries 4, then 2, then 1.
+      # https://docs.px4.io/v1.16/en/sim_gazebo_gz/ (Change Simulation Speed)
+      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-1}
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
       # Host 127.0.0.1 proxy from the Docker client is unreachable in the
       # container. Cleared so anything that still uses HTTP (not Baylands)
