@@ -270,15 +270,15 @@ def _offboard_hold(samples: list[dict[str, Any]]) -> dict[str, Any]:
     prev_nav: int | None = None
     for sample in samples:
         nav = sample.get("nav_state")
-        nav_i = None if isinstance(nav, bool) or not isinstance(nav, int | float) else int(nav)
+        edge_nav: int | None = None if isinstance(nav, bool) or not isinstance(nav, int | float) else int(nav)
         for flag, already in seen.items():
             if already or sample.get(flag) is not True:
                 continue
             seen[flag] = True
-            if nav_i is not None and prev_nav is not None and nav_i != prev_nav:
+            if edge_nav is not None and prev_nav is not None and edge_nav != prev_nav:
                 switches.append(flag)
-        if nav_i is not None:
-            prev_nav = nav_i
+        if edge_nav is not None:
+            prev_nav = edge_nav
 
     touch_t: float | None = None
     for sample in samples:
