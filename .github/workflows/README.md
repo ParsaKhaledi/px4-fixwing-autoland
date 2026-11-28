@@ -17,9 +17,10 @@ images, flies those exact tags, then keeps only that build in GHCR.
 | `e2e` | build | Headless `cpu` + `test` flight via `scripts/ci_e2e.sh`. Default mode is `px4_land`. `workflow_dispatch` can pass another mode and scenario. On `main` the job pulls the sha tags the build job pushed. On every other ref it rebuilds the three flight images with `load: true` and `cache-from` only (no `cache-to`), using the same script. Exports `HOST_UID`/`HOST_GID` from the runner (`id -u` / `id -g`; hosted runners are uid 1001, images are uid 1000) so the ROS services can write `./artifacts` |
 | `retain` | e2e, and only on `main` | `scripts/ghcr_retain.py` points the `latest` tag at the same digest as the sha, then deletes older versions and untagged manifests. Index children and attestations of the kept digest stay |
 
-`rl-land-spike.yml` is a separate workflow. It runs only from
-`workflow_dispatch` (not on push, not on a pull request) and is not a merge
-gate. It rebuilds the three flight images the same way the `e2e` job does,
+`rl-land-spike.yml` is a separate workflow. It is not on push and it is
+not a merge gate. `workflow_dispatch` is registered only after the file is
+on `main`. Until then, the label `run-rl-land-spike` on the pull request
+starts the same job. It rebuilds the three flight images the same way the `e2e` job does,
 then runs `scripts/ci_rl_land_spike.sh`. The report is printed to the step
 summary. The artifact upload is `continue-on-error`.
 
