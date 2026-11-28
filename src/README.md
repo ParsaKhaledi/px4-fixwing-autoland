@@ -5,6 +5,7 @@
 | `rl_landing_interfaces` | ament_cmake (messages) | the RL interface: `RlObservation`, `RlCommand`, `RlStatus`, `RlRequest`, `LandingTarget` |
 | `mission_service` | ament_python | the mission: takeoff → loiter → RL handshake → PX4 landing, failsafes |
 | `fake_rl` | ament_python | reference / fault-injecting RL client and the SITL grader (test profile) |
+| `rl_agent` | plain Python, not a ROS package | extracted RL core (`rl_agent.zip`, commit `46703f7`). Not wired to the mission yet |
 
 `docker/ros_apps/Dockerfile` builds all three with `px4_msgs` v1.17.0.
 
