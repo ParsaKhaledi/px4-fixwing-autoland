@@ -42,3 +42,6 @@ Where the work lives:
 - RL I/O contract: `docs/rl_interface.md`. Messages are under
   `src/rl_landing_interfaces/msg/`. The fake RL and the grader are `src/fake_rl/`.
 - Vehicle snapshot and PX4 commands: `src/mission_service/mission_service/model.py`.
+- RL core, not yet flown by the mission: `src/rl_agent/` (C1–C5). Plan:
+  `docs/plans/rl_integration_plan.md`. Spike harness:
+  `scripts/rl_land_spike.py`.
