@@ -168,14 +168,16 @@ Feature order is fixed by `RLConfig.OBSERVATION_KEYS`:
 | 13 | `wind_north_mps` | first item of `wind_ne_mps` | 20.0 |
 | 14 | `wind_east_mps` | second item of `wind_ne_mps` | 20.0 |
 
-The core computes `height_error_m` using a straight reference line through `(gate_along_m, gate_height_m)`:
+The core computes `height_error_m` from a straight reference line.
+
+If the telemetry does not include path endpoints, the line goes through the touchdown origin and `(gate_along_m, gate_height_m)`, and the nominal height is clipped to the configured altitude bounds before the error is calculated:
 
 ```text
 nominal_height = (gate_height_m / gate_along_m) * runway_along_m
 height_error   = height_above_touchdown_m - nominal_height
 ```
 
-The nominal height is clipped to the configured altitude bounds before calculating the error.
+If all four of `path_start_along_m`, `path_start_height_m`, `path_end_along_m`, and `path_end_height_m` are present (C2), the line goes through those two points and is not forced through the origin. That geometric height is not clipped to `MIN_ALTITUDE_M`. The altitude *command* is still clipped, and the clip box is expanded to include the two endpoint heights so a path that ends below `MIN_ALTITUDE_M` can be commanded. A partial set of `path_*` fields is rejected. This is the LEG and FINAL reference (WP1→WP2, then WP2→flare point). It is not a touchdown-point line.
 
 The normalized vector is:
 
@@ -273,23 +275,42 @@ Current failure/termination reasons include:
 - `touchdown_point_passed`
 
 Success reason:
-- `approach_gate_reached`
+- `approach_gate_reached` when `RLConfig.TERMINAL_MODE` is `approach_gate` (the default)
+
+`TERMINAL_MODE = "path_end"` (C5) is the air-policy episode for LEG and FINAL. Success reason is `path_end_reached` when the aircraft is inside the existing gate tolerances of the path end (`path_end_along_m` when the four path fields are present, otherwise `gate_along_m`). Passing that end outside the along tolerance is `path_end_missed`. `touchdown_point_passed` is still returned when `runway_along_m < 0`, and it is checked before the path-end miss, so the air policy still fails if it flies past the touchdown point. This mode does not mean the aircraft has landed. The ground phase is `TouchdownEnv`.
 
 Success is evaluated using the configured tolerances for along-runway position, cross-track position, height error, course alignment, and equivalent airspeed.
 
 The Gymnasium adapter also reports `truncated=True` when `MAX_EPISODE_STEPS` is reached without termination. The current configured maximum is 2000 steps.
 
-**Do not describe `approach_gate_reached` as a successful landing.** If the project objective is to learn the complete landing sequence, the task definition, observations, reward, terminal conditions, and test scenarios will need a separate design and validation phase.
+## 8a. TouchdownEnv (C4)
+
+`rl_agent/touchdown_env.py` is the ground-phase core for flare through stop. It is not the air policy.
+
+The plan's feature list is 15 scalars (position 2, vertical 2, speed 2, attitude 5, ground contact 1, phase one-hot 3). The same paragraph says "14 dims". The implementation uses 15 and does not drop a listed feature. `vertical_speed_mps` is ENU, positive up. `along_to_stop_m` is positive while the aircraft is still short of the stop point.
+
+Action `Box(3)` in `[-1, 1]` maps to pitch −2°…+12°, throttle 0…0.35, and course offset ±10°.
+
+Reward terms are named in `reward_terms`: sink at the contact transition, pitch outside the command band, bounce (once), coast-speed error against `sqrt(2 a_coast d)`, terminal `-STOP_ERROR_WEIGHT * |along|` with the weight at 1, overrun while past the target, cross-track, and throttle. `A_COAST_MPS2` defaults to 3.38 from the plan's 13 m/s over 25 m. That is not a system-identification fit.
+
+Termination reasons: `touchdown_sink` (sink > 2 m/s), `overrun` (more than 10 m past while groundspeed ≥ 0.2 m/s), `runway_excursion` (|cross| > 15 m), `pitch_on_ground` (pitch < −3° with contact or phase ground/taxi), `roll_low` (|roll| > 10° below 2 m), `stopped` (success: held < 0.2 m/s for 2 s, |along| ≤ 3, |cross| ≤ 3, contact sink ≤ 1 m/s, no bounce), `stop_outside_tolerance` (the hold completed without those conditions). The step limit sets `truncated` and reason `time_limit`. It is not a successful stop.
+
+`GymnasiumTouchdownEnv(backend, config=None)` maps each action once, same as C3.
+
+**Do not describe `approach_gate_reached` or `path_end_reached` as a successful landing.** If the project objective is to learn the complete landing sequence, the task definition, observations, reward, terminal conditions, and test scenarios will need a separate design and validation phase.
 
 ## 9. Gymnasium interaction lifecycle
 
 `GymnasiumLandingEnv` implements the Gymnasium API:
 
 ```python
+env = GymnasiumLandingEnv(backend, config=None)
 observation, info = env.reset(seed=..., options=...)
 observation, reward, terminated, truncated, info = env.step(action)
 env.close()
 ```
+
+`config` is an `RLConfig`. `None` uses `RLConfig()`. The same object is what `LandingEnv` stores (C1).
 
 Expected lifecycle:
 
@@ -346,7 +367,7 @@ Do not invent answers. Record the selected answers in the backend README/configu
 
 These are observations from the current source, not a request to silently rewrite the RL design during integration:
 
-- `GymnasiumLandingEnv.step()` calls `core.map_action()` to create the command, then calls `core.process_transition()`, which maps the same action again and returns a second command. The adapter currently ignores that second command. This duplicates action mapping and should be corrected or explicitly covered by a focused test before integration is considered complete.
+- `GymnasiumLandingEnv.step()` maps the action once and passes that command into `core.process_transition(..., command=...)`. `process_transition` maps only when no command was passed (C3). A unit test counts `map_action` calls on one `step()` and expects exactly one.
 - The `info["progress_m"]` value is computed from raw along-runway telemetry. Reward progress is clipped per step; these are intentionally/actually different values in the current code.
 - Wind data is optional and can silently become zero when malformed. Decide whether that is acceptable for the chosen simulation experiments; if not, change validation deliberately and update tests.
 - The environment's success condition is approach-gate handover only. It is not a full landing success condition.

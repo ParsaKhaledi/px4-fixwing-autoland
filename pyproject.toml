@@ -37,9 +37,13 @@ strict = false
 warn_unused_ignores = false
 ignore_missing_imports = true
 check_untyped_defs = true
-mypy_path = ["src/mission_service", "src/fake_rl"]
+mypy_path = ["src/mission_service", "src/fake_rl", "src/rl_agent"]
 explicit_package_bases = true
 exclude = ["docs/guide/build"]
+
+[[tool.mypy.overrides]]
+module = ["rl_agent", "rl_agent.*"]
+ignore_errors = true
 
 [tool.coverage.run]
 source = ["src/mission_service/mission_service", "src/fake_rl/fake_rl"]

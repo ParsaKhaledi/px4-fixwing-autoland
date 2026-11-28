@@ -72,14 +72,17 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
     # Gymnasium reads this dict. ClassVar marks it as shared, not per-episode state.
     metadata: ClassVar[dict[str, list[str]]] = {"render_modes": []}
 
-    def __init__(self, backend: LandingBackend):
+    def __init__(self, backend: LandingBackend, config: Any | None = None):
+        """``config`` is an ``RLConfig``. None keeps the default config."""
+
         super().__init__()
 
         if backend is None:
             raise ValueError("A backend is required. Do not train PPO without a validated simulation backend.")
 
         self.backend = backend
-        self.core = LandingEnv()
+        # C1: the wrapper forwards the config instead of always building a new one.
+        self.core = LandingEnv(config=config)
         self.config = self.core.config
 
         obs_dim = int(self.config.OBSERVATION_DIM)
@@ -180,8 +183,8 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
             "backend.step()",
         )
 
-        # Keep the existing core as the single source of truth for reward,
-        # termination, truncation and transition bookkeeping.
+        # Reward and termination stay in the core. Pass the command already
+        # mapped above so this step does not map the action a second time.
         (
             observation,
             _core_command,
@@ -193,6 +196,7 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
             self._current_data,
             action_array,
             next_data,
+            command=command,
         )
 
         observation = np.asarray(observation, dtype=np.float32)

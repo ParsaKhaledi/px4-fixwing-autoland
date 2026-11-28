@@ -98,7 +98,7 @@ jobs:
       - name: Install test dependencies
         run: |
           set -euo pipefail
-          python3 -m pip install pytest==9.2.0 pytest-cov==7.1.0 pyyaml==6.0.4
+          python3 -m pip install pytest==9.2.0 pytest-cov==7.1.0 pyyaml==6.0.4 numpy==1.26.4 gymnasium==1.1.1
       - name: Unit and contract tests
         run: scripts/ci_unit.sh
       - name: Upload unit results

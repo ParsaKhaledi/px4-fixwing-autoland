@@ -1,9 +1,10 @@
 """Framework-independent landing guidance core.
 
 No ROS, PX4, or simulator imports. The observation order is
-``RLConfig.OBSERVATION_KEYS``. The nominal glide path in this file is the
-straight line through the touchdown origin and
-``(gate_along_m, gate_height_m)``.
+``RLConfig.OBSERVATION_KEYS``. Without path endpoints, the nominal glide
+path is the straight line through the touchdown origin and
+``(gate_along_m, gate_height_m)``. When all four ``path_*`` fields are
+present, the line through those two points is used instead.
 """
 
 import math
@@ -166,20 +167,60 @@ class LandingEnv:
         if self.finite_float(data["gate_height_m"], "gate_height_m") < 0:
             raise ValueError("gate_height_m cannot be negative")
 
+    # Optional C2 endpoints. All four or none. They are not required fields.
+    _PATH_FIELDS = (
+        "path_start_along_m",
+        "path_start_height_m",
+        "path_end_along_m",
+        "path_end_height_m",
+    )
+
     # =========================================================
     # Glide path
     # =========================================================
 
-    def get_nominal_glide_height(self, runway_along_m, gate_along_m, gate_height_m):
-        """
-        Calculate nominal height on the straight reference glide path.
+    def reference_path(self, data):
+        """Return ``(start_along, start_height, end_along, end_height)`` or None.
 
-        The line passes through:
-            runway_along = gate_along
-            height = gate_height
-
-        This is consistent with the configured approach-gate geometry.
+        None keeps the original line through the touchdown origin. A partial
+        set of ``path_*`` fields is an error, not a silent fallback.
         """
+
+        present = [key for key in self._PATH_FIELDS if key in data and data[key] is not None]
+        if not present:
+            return None
+        if len(present) != len(self._PATH_FIELDS):
+            raise ValueError(
+                "A reference path needs path_start_along_m, path_start_height_m, "
+                "path_end_along_m and path_end_height_m together"
+            )
+        start_along = self.finite_float(data["path_start_along_m"], "path_start_along_m")
+        start_height = self.finite_float(data["path_start_height_m"], "path_start_height_m")
+        end_along = self.finite_float(data["path_end_along_m"], "path_end_along_m")
+        end_height = self.finite_float(data["path_end_height_m"], "path_end_height_m")
+        if start_along == end_along:
+            raise ValueError("path_start_along_m and path_end_along_m must differ")
+        return (start_along, start_height, end_along, end_height)
+
+    def get_nominal_glide_height(self, runway_along_m, gate_along_m, gate_height_m, path=None):
+        """
+        Nominal height on the reference path.
+
+        With ``path`` set, the line passes through the two endpoints and is
+        not forced through the touchdown origin. That height is not clipped:
+        a final segment may legally end below ``MIN_ALTITUDE_M``.
+
+        Without ``path``, the line passes through the origin and
+        ``(gate_along, gate_height)``, then is clipped to the configured
+        altitude limits. That is the original behaviour.
+        """
+
+        if path is not None:
+            start_along, start_height, end_along, end_height = path
+            span = end_along - start_along
+            if span == 0.0:
+                raise ValueError("path endpoints must differ in along-track")
+            return float(start_height + (runway_along_m - start_along) / span * (end_height - start_height))
 
         if gate_along_m <= 0:
             raise ValueError("gate_along_m must be positive")
@@ -221,6 +262,7 @@ class LandingEnv:
             along,
             gate_along,
             gate_height,
+            self.reference_path(data),
         )
 
         return actual_height - nominal_height
@@ -388,18 +430,29 @@ class LandingEnv:
             "gate_height_m",
         )
 
+        path = self.reference_path(current_data)
         nominal_height = self.get_nominal_glide_height(
             along,
             gate_along,
             gate_height,
+            path,
         )
 
         altitude_offset = float(action[1]) * self.config.MAX_ALTITUDE_OFFSET_M
 
+        # The origin-line command stays inside the configured altitude box.
+        # An explicit path may extend that box down to its own endpoints so
+        # a segment that ends at flare height can still be commanded.
+        alt_low = self.config.MIN_ALTITUDE_M
+        alt_high = self.config.MAX_ALTITUDE_M
+        if path is not None:
+            alt_low = min(alt_low, path[1], path[3])
+            alt_high = max(alt_high, path[1], path[3])
+
         desired_altitude = np.clip(
             nominal_height + altitude_offset,
-            self.config.MIN_ALTITUDE_M,
-            self.config.MAX_ALTITUDE_M,
+            alt_low,
+            alt_high,
         )
 
         # Action 2: equivalent airspeed
@@ -560,27 +613,36 @@ class LandingEnv:
         if distance > self.config.GEOFENCE_RADIUS_M:
             return True, False, "geofence_violation"
 
-        # The aircraft has passed the gate by more than its tolerance.
-        if along < (gate_along - self.config.GATE_ALONG_TOLERANCE_M):
-            return True, False, "approach_gate_missed"
-
-        # The aircraft has passed the touchdown point.
-        if along < 0:
-            return True, False, "touchdown_point_passed"
-
         course_error = abs(self.wrap_angle(course - runway_heading))
-
         cfg = self.config
-
-        success = (
-            abs(along - gate_along) <= cfg.GATE_ALONG_TOLERANCE_M
-            and abs(cross) <= cfg.GATE_CROSS_TOLERANCE_M
+        in_corridor = (
+            abs(cross) <= cfg.GATE_CROSS_TOLERANCE_M
             and abs(height_error) <= cfg.GATE_HEIGHT_TOLERANCE_M
             and course_error <= cfg.GATE_COURSE_TOLERANCE_RAD
             and cfg.MIN_VALID_EAS_MPS <= eas <= cfg.MAX_VALID_EAS_MPS
         )
 
-        if success:
+        # C5. The air episode can end at the path end instead of the gate.
+        # touchdown_point_passed stays a failure for this air policy.
+        if cfg.TERMINAL_MODE == "path_end":
+            path = self.reference_path(data)
+            end_along = gate_along if path is None else path[2]
+            if along < 0:
+                return True, False, "touchdown_point_passed"
+            if along < (end_along - cfg.GATE_ALONG_TOLERANCE_M):
+                return True, False, "path_end_missed"
+            if abs(along - end_along) <= cfg.GATE_ALONG_TOLERANCE_M and in_corridor:
+                return True, True, "path_end_reached"
+            return False, False, "running"
+
+        # Original order: a gate miss is reported before touchdown_point_passed.
+        if along < (gate_along - cfg.GATE_ALONG_TOLERANCE_M):
+            return True, False, "approach_gate_missed"
+
+        if along < 0:
+            return True, False, "touchdown_point_passed"
+
+        if abs(along - gate_along) <= cfg.GATE_ALONG_TOLERANCE_M and in_corridor:
             return True, True, "approach_gate_reached"
 
         return False, False, "running"
@@ -608,9 +670,15 @@ class LandingEnv:
         current_data,
         action,
         next_data,
+        command=None,
     ):
         """
         Process one transition.
+
+        Pass ``command`` when the caller already mapped the action (the
+        Gymnasium adapter does this before it asks the backend to step).
+        Omitting it maps the action once here. The same action is never
+        mapped twice in one call.
 
         Returns:
             observation,
@@ -624,10 +692,13 @@ class LandingEnv:
         self.validate_observation_data(current_data)
         self.validate_observation_data(next_data)
 
-        command = self.map_action(
-            action,
-            current_data,
-        )
+        if command is None:
+            command = self.map_action(
+                action,
+                current_data,
+            )
+        else:
+            command = dict(command)
 
         observation = self.build_observation(next_data)
 

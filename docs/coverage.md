@@ -34,5 +34,6 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | Gazebo worlds | `<world name>` matches the file stem; no remote `<uri>` in `includes/gz` | `tests/unit/test_gz_worlds.py` (U) |
 | GHCR retention | last successful build kept; index children and attestations not deleted | `tests/unit/test_ghcr_retain.py` (U) |
 | RL landing spike harness | not-executed report has null measurements; quaternion pitch; sample reducer; ulog name scan | `tests/unit/test_rl_land_spike.py` (U) |
+| RL core C1–C5 | gym config, two-point path, map-once, TouchdownEnv terms and terminations, path-end terminal | `tests/unit/test_rl_agent_core.py` (U) |
 | Takeoff → loiter in SITL | param read-back, arming gates, loiter radius and altitude | `tests/integration/test_sitl_integration.py` (I) |
 | Full mission in SITL | nominal landing tolerances; RL dropout → safe fallback | `tests/e2e/test_e2e_sitl.py` (E) |

@@ -100,6 +100,11 @@ class RLConfig:
     SUCCESS_REWARD: float = 100.0
     FAILURE_PENALTY: float = 100.0
 
+    # Air-policy episode end. "approach_gate" is the archive behaviour.
+    # "path_end" succeeds at the reference-path end (LEG / FINAL) and still
+    # treats passing the touchdown point as touchdown_point_passed.
+    TERMINAL_MODE: str = "approach_gate"
+
     # PPO hyperparameters
     LEARNING_RATE: float = 3e-4
     N_STEPS: int = 2048
@@ -129,3 +134,6 @@ class RLConfig:
 
         if self.MIN_AIRSPEED_MPS >= self.MAX_AIRSPEED_MPS:
             raise ValueError("Invalid airspeed limits")
+
+        if self.TERMINAL_MODE not in ("approach_gate", "path_end"):
+            raise ValueError("TERMINAL_MODE must be approach_gate or path_end")
