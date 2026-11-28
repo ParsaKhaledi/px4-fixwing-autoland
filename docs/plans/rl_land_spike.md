@@ -10,20 +10,34 @@ Exit 3 means ROS started but `vehicle_status` never arrived. Exit 0 means
 `vehicle_status` was received. Null fields inside an exit-0 report are still
 "not measured".
 
-## This run
+## Measured run
 
-The experiments were **not executed**.
+GitHub Actions run
+[46186283773](https://github.com/ParsaKhaledi/px4-fixwing-autoland/actions/runs/46186283773)
+on `feat/rl-landing` at `6ba614f` (2026-11-28). The job is `rl-land-spike`.
+It finished with exit 0. `PX4_SIM_SPEED_FACTOR` was **4**. The script did not
+fall back to 2 or 1: PX4 became healthy, it did not restart during the climb,
+`LOITER_WAIT_RL` was reached, and the capture exited 0. 4194 samples.
+Ulog `artifacts/20261128T203526Z-rl-land-spike-x4/ulog/2026-11-28/20_35_43.ulg`.
 
-Checked on this machine on 2026-11-28:
+| Experiment | Result |
+|---|---|
+| Offboard direct setpoints | `saw_offboard` true. Commanded pitch 0.489 rad (28°), published limit 0.209 rad (12°). Max measured pitch **1.314 rad (75°)**. `pitch_stayed_within_limit` **false**. |
+| Ground throttle | While `landed`, mean speed at throttle ≤ 0.05 was **0.0226 m/s** and at throttle ≥ 0.2 was **0.0228 m/s**. Delta **0.0002 m/s**. Throttle did not move the aircraft. |
+| `COM_DISARM_LAND=-1` | `auto_disarm_before_command` **false**. The capture did disarm later (`disarm_observed` true) because the script sends disarm 8 s after `landed`. `stayed_armed_5s_after_landed` is false for that reason: the post-land window includes that command. |
+| Land detector | `ground_contact` **never** true. `maybe_landed` **never** true. `landed` first true at **25.4 s**. |
+| Coast | Not measured. Coast is taken from the first `ground_contact` sample, and that flag never set. `touchdown_speed_mps` and `coast_distance_m` are null. |
+| Ground truth in the ulog | **true**. The file contains the name `vehicle_local_position_groundtruth`. |
+| Offboard held to stop | **false**. `nav_state` alternated between 4 (`AUTO_LOITER`) and 14 (`OFFBOARD`) from 13.4 s to 33.9 s (16 changes). `landed` went true during that interval. 130 samples after that flag were not Offboard. The last change was back to 14 at 33.9 s, and it stayed 14 for the rest of the capture. `land_detector_mode_switch` is false: the first `landed` sample itself did not change `nav_state` relative to the sample before it. |
 
-- `docker` is not on `PATH` (`docker info` exited 127, "command not found").
-  There is no Docker daemon and no PX4 SITL image to start.
-- `python3 scripts/rl_land_spike.py` exited **2**. The process cannot import
-  `rclpy` or `px4_msgs`. The JSON status was `not_executed`. Every experiment
-  row had `"measurements": null`. No coast distance, throttle response,
-  land-flag time, or stop error was produced.
+Owner stop rule from these numbers: ground throttle did not work, so the stop
+gate is the coast-only tolerance of about **±15 m**. This run did not measure
+a coast distance. Sim-only brakes stay unapproved.
 
-Nothing in this file is a flight result.
+The 75° pitch is what the attitude quaternion reached at speed factor 4. It
+is larger than both the 28° command and the 12° limit. The script's
+instability checks did not trip, so this was not retried at 1x. It is not a
+separate steady-flight clamp test.
 
 ## What was checked in the PX4 v1.17.0 sources (not a flight)
 
@@ -151,23 +165,20 @@ The reducer that turns those samples into coast distance and throttle
 delta is unit-tested with synthetic rows in
 `tests/unit/test_rl_land_spike.py`. Those rows are not a flight.
 
-## What is still unanswered
+## What this run answered
 
-All six plan questions are unanswered by a flight:
-
-1. Whether Offboard accepts `pitch_direct` and `throttle_direct` in the
-   air, and whether the configuration limits clamp them.
-2. Whether `throttle_direct` moves the aircraft after touchdown, and
-   whether PX4 forces idle when landed. Until that is measured, the stop
-   gate is not chosen. The owner decision is ±10 m if taxi works, and
-   about ±15 m coast-only if it does not. Sim-only brakes are not approved.
-3. Whether `COM_DISARM_LAND=-1` leaves the vehicle armed so the mission
-   can disarm. The params file on this branch is still `2.0`.
-4. When `ground_contact`, `maybe_landed`, and `landed` become true on
-   this fixed-wing SITL, and whether `ground_contact` is set at all.
-5. Coast distance versus touchdown speed.
-6. Whether a ulog from this image contains
-   `vehicle_local_position_groundtruth`.
-7. Whether `nav_state` stays OFFBOARD across touchdown and on the ground,
-   with no land-detector mode switch and no auto-disarm
-   (`COM_DISARM_LAND=-1` on the spike run only).
+1. Offboard did accept the direct setpoints long enough for `nav_state` 14.
+   On this 4x capture the measured pitch did **not** stay inside the 12°
+   configuration limit.
+2. After `landed`, `throttle_direct` did not move the aircraft (0.0002 m/s).
+   The stop gate is therefore the coast-only **±15 m**. Brakes stay off.
+3. With `COM_DISARM_LAND=-1` on the spike's params copy, PX4 did not disarm
+   on its own before the script's disarm command. The shipped params file
+   is still `2.0`.
+4. `landed` became true at 25.4 s. `ground_contact` and `maybe_landed` were
+   never set in this capture.
+5. Coast distance was not measured, because `ground_contact` never set.
+6. This image's ulog does contain `vehicle_local_position_groundtruth`.
+7. `nav_state` did **not** stay OFFBOARD across `landed`. It alternated
+   with `AUTO_LOITER` (4) until 33.9 s. No land-detector edge changed the
+   mode by itself, and there was no auto-disarm before the script's command.
