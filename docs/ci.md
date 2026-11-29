@@ -15,9 +15,10 @@ GitHub will not dispatch it before that, so a pull request that edits this
 workflow file also starts the job. It loads the same three flight
 images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
 including whether Offboard survives touchdown). A pull-request run flies
-`PX4_SIM_SPEED_FACTOR` 4, then 2, then 1. Realtime stays on that ladder:
-on `3263b6f` the 4x capture never set `landed`, and the 1x capture did.
-`workflow_dispatch` with `speed_factor` 1 runs realtime only. The e2e job
+`PX4_SIM_SPEED_FACTOR` 4 only: with ROS sim time and the gravity patch, the
+4/2/1 ladder on `142b065` landed at the same sim time at 4x and 1x with
+Offboard held to the stop. `workflow_dispatch` with `speed_factor` 2 or 1
+flies just that factor for a comparison. The e2e job
 flies at 4x: `scripts/ci_e2e.sh` exports `PX4_SIM_SPEED_FACTOR=4` unless it
 is already set. That needs the ROS sim-time path (`clock_bridge`,
 `USE_SIM_TIME`); the gravity fix is upstream in PX4 v1.18.0 (PX4#27488). See docs/plans/rl_land_spike.md. The JSON and markdown

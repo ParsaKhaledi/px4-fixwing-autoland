@@ -78,9 +78,13 @@ CLAMP_WINDOW_S = 5.0
 # Stay armed and in Offboard this long after landed before the spike itself
 # sends a disarm. Anything earlier is PX4, not this script.
 LANDED_HOLD_BEFORE_DISARM_S = 8.0
-# CI flies these PX4_SIM_SPEED_FACTOR values, fastest first. 1 is realtime
-# and stays on the ladder: the 4x capture on 3263b6f never set landed.
-SPEED_FACTOR_LADDER = (4.0, 2.0, 1.0)
+# Factors a manual dispatch may ask for (PX4_SIM_SPEED_FACTOR).
+KNOWN_SPEED_FACTORS = (4.0, 2.0, 1.0)
+# What CI flies: 4x only. The 4/2/1 ladder on 142b065 (run 46263595900,
+# ROS sim time + gravity patch) landed at 50.2 s sim at 4x vs 48.9 s at 1x
+# with Offboard held to the stop, so the slower steps are no longer flown
+# by default (owner decision 2026-11-29).
+SPEED_FACTOR_LADDER = (4.0,)
 
 
 def publish_period_s(speed_factor: float, loss_t_s: float = COM_OF_LOSS_T_S, *, sim_time: bool = False) -> float:
@@ -110,10 +114,11 @@ def pitch_dt_s(speed_factor: float, *, sim_time: bool = False) -> float:
 
 
 def speed_factor_schedule(requested: str | None = None) -> list[float]:
-    """Factors to try, fastest first, ending at realtime if the fast ones fail.
+    """Factors to fly. Default is the CI ladder (4x only).
 
-    ``requested`` selects where the ladder starts. An unknown value snaps to
-    the nearest ladder step. The caller records which step actually ran.
+    ``requested`` (a workflow_dispatch input) flies just that one factor,
+    snapped to the nearest of KNOWN_SPEED_FACTORS, e.g. "1" for a realtime
+    comparison. Unknown text falls back to the CI ladder.
     """
     ladder = list(SPEED_FACTOR_LADDER)
     if requested is None or not str(requested).strip():
@@ -122,8 +127,7 @@ def speed_factor_schedule(requested: str | None = None) -> list[float]:
         want = float(requested)
     except ValueError:
         return ladder
-    start = min(ladder, key=lambda step: abs(step - want))
-    return ladder[ladder.index(start) :]
+    return [min(KNOWN_SPEED_FACTORS, key=lambda step: abs(step - want))]
 
 
 def ros_imports_ok() -> tuple[bool, str]:
