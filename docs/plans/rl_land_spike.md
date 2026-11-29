@@ -43,6 +43,34 @@ heartbeat looks fresh again. The harness had already stopped `DO_SET_MODE`.
 The following commit stamps these messages with 0 so PX4 writes hrt on
 receipt. This table is the run before that stamp.
 
+## After the zero timestamp
+
+GitHub Actions run
+[46223998378](https://github.com/ParsaKhaledi/px4-fixwing-autoland/actions/runs/46223998378)
+on `3263b6f`. The same ladder, with `OffboardControlMode` and the setpoints
+stamped 0. CI on that commit is
+[46223998379](https://github.com/ParsaKhaledi/px4-fixwing-autoland/actions/runs/46223998379)
+(success). `mission_service` stayed stopped at every factor.
+
+| | factor 4 | factor 2 | factor 1 |
+|---|---|---|---|
+| samples | 4196 | 6000 | 9597 |
+| `nav_state` | 4 at 0.25 s, 14 at 1.15 s, then 14 for the rest of the capture | 4 at 0.10 s, 14 at 0.15 s, then 14 through landing | 4 at 0.25 s, 14 at 1.15 s, then 14 through landing |
+| held across touchdown | not measured: `landed` never set in the 210 s capture | true (0 non-Offboard samples after touchdown) | true (0 non-Offboard samples after touchdown) |
+| heartbeat wall median / max | 0.050 s / 0.085 s | 0.050 s / 0.052 s | 0.050 s / 0.052 s |
+| heartbeat PX4 max | 0.512 s | 0.508 s | 0.504 s |
+| `landed` | never | 24.85 s, in Offboard | 49.95 s, in Offboard |
+| `ground_contact` / `maybe_landed` | never | never | never |
+| throttle speed delta while landed | no landed window | −0.004 m/s | −0.001 m/s |
+| max measured pitch | 1.424 rad | 0.359 rad | 1.002 rad |
+
+No factor left `nav_state` 14 after the first Offboard sample. The PX4
+status gap stayed near 0.5 s, inside `COM_OF_LOSS_T` of 1.0 s. Factor 4
+did not reach `landed`, so the hold-through-touchdown check is only
+demonstrated at factors 2 and 1. `actuator_motors` was still absent at
+every factor. Groundspeed did not follow throttle where a landed window
+existed.
+
 `/fmu/out/actuator_motors` is not in the v1.17 `dds_topics.yaml`
 publications (only `/fmu/in/actuator_motors`), so the motor command was not
 visible. Groundspeed did not follow throttle at any factor. The stop gate
