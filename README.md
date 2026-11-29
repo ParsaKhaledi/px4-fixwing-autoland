@@ -148,6 +148,9 @@ docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 
 # the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
+
+# the RL end-to-end flight (rl_service + baseline policy, lands in Offboard)
+scripts/ci_e2e.sh rl_land
 ```
 
 ### 4. Watch, stop and clean up
@@ -182,6 +185,7 @@ to `main`, and from `workflow_dispatch`.
 | `unit` | `scripts/ci_unit.sh` |
 | `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
 | `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 
 Images are pushed to `ghcr.io/parsakhaledi/<name>:<sha>` only from `main`.

@@ -19,15 +19,25 @@ from typing import Any
 
 import rclpy  # type: ignore[import-not-found]
 import yaml
-from px4_msgs.msg import VehicleLandDetected, VehicleLocalPosition, VehicleStatus  # type: ignore[import-not-found]
+from px4_msgs.msg import (  # type: ignore[import-not-found]
+    FixedWingLongitudinalSetpoint,
+    VehicleLandDetected,
+    VehicleLocalPosition,
+    VehicleStatus,
+)
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
 from mission_service.sim_time import sim_time_overrides
-from mission_service.topics import VEHICLE_LAND_DETECTED, VEHICLE_LOCAL_POSITION, VEHICLE_STATUS
-from rl_landing_interfaces.msg import RlObservation, RlStatus  # type: ignore[import-not-found]
+from mission_service.topics import (
+    FW_LONGITUDINAL_SETPOINT,
+    VEHICLE_LAND_DETECTED,
+    VEHICLE_LOCAL_POSITION,
+    VEHICLE_STATUS,
+)
+from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus  # type: ignore[import-not-found]
 
-from .grading import NavSample, ObsSample, StatusSample, Tolerances, grade
+from .grading import NavSample, ObsSample, RlEvidence, StatusSample, Tolerances, grade
 
 QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
@@ -50,6 +60,7 @@ NAMES = [
     "FAILSAFE_HOLD",
     "ABORTED",
     "APPROACH",
+    "RL_ROLLOUT",
 ]
 DONE = {
     "integration": {"LOITER_WAIT_RL_READY", "ABORTED", "FAILSAFE_RTL", "FAILSAFE_HOLD"},
@@ -88,6 +99,14 @@ class Grader(Node):  # type: ignore[misc]
         self.create_subscription(VehicleStatus, VEHICLE_STATUS, self._vehicle_status, PX4_QOS)
         self.create_subscription(VehicleLocalPosition, VEHICLE_LOCAL_POSITION, self._local, PX4_QOS)
         self.create_subscription(VehicleLandDetected, VEHICLE_LAND_DETECTED, self._land, PX4_QOS)
+        # RL pipeline evidence (graded in rl_land when rl_service flies): the
+        # policy name+hash, the inference stream, and what reached PX4's input.
+        self.rl = RlEvidence()
+        self.create_subscription(RlRequest, "/rl_landing/request", self._rl_request, QOS)
+        self.create_subscription(RlCommand, "/rl_landing/command", self._rl_command, QOS)
+        self.create_subscription(
+            FixedWingLongitudinalSetpoint, FW_LONGITUDINAL_SETPOINT, self._fw_longitudinal, PX4_QOS
+        )
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -101,6 +120,23 @@ class Grader(Node):  # type: ignore[misc]
             return
         self.state = NAMES[m.state] if m.state < len(NAMES) else str(m.state)
         self.statuses.append(StatusSample(self._now(), self.state, bool(m.ready_for_rl), str(m.detail)))
+        self.rl.accepted_max = max(self.rl.accepted_max, int(m.accepted_cmds))
+        self.rl.rejected_max = max(self.rl.rejected_max, int(m.rejected_cmds))
+
+    def _rl_request(self, m: Any) -> None:
+        name = str(m.rl_name)
+        if name and name not in self.rl.policy_names:
+            self.rl.policy_names.append(name)
+
+    def _rl_command(self, m: Any) -> None:
+        if self._clock_ready():
+            self.rl.command_times.append(self._now())
+
+    def _fw_longitudinal(self, m: Any) -> None:
+        if math.isfinite(float(m.pitch_direct)):
+            self.rl.direct_pitch_n += 1
+        if math.isfinite(float(m.throttle_direct)):
+            self.rl.direct_throttle_n += 1
 
     def _ob(self, m: Any) -> None:
         if not self._clock_ready():
@@ -184,6 +220,8 @@ def main() -> int:
         waypoints=waypoints,
         loiter_hold_s=hold_s,
         nav=node.nav,
+        # rl_land is flown by rl_service: grade the whole RL pipeline too.
+        rl=node.rl if mode == "rl_land" else None,
     )
     if timed_out and mode != "failure":
         res.passed = False

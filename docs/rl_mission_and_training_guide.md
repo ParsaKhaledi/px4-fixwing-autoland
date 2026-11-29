@@ -40,8 +40,14 @@ The shell is:
   Running `agent.py` as a script only prints that training is not started.
 
 There is **no trained policy** in the repository (no weights, no
-`APPROVED.json`). Nothing in the default workflow learns, and nothing on
-`main` flies an RL policy in SITL.
+`APPROVED.json`). Nothing in the default workflow learns.
+
+What does fly in SITL is the **RL service pipeline** with a deterministic
+baseline policy (`src/rl_service`, CI job `e2e-rl`, `final_mode: rl_land`):
+hashed artifact load, 20 Hz inference, `RlCommand` through `rl_gate` into
+PX4 Offboard, touchdown, `RL_ROLLOUT`, stop and disarm. A trained PPO would
+plug in behind the same `Policy` interface once an SB3 adapter exists. See
+[e2e.md](e2e.md#the-rl-end-to-end-test-rl_land-ci-job-e2e-rl).
 
 CI's merge-gating flight is `px4_land`: PX4 flies its own waypoints and
 RTL landing. The fake RL service is not started for that job. Other e2e
@@ -193,9 +199,10 @@ Default geometry from `mission.yaml`:
 
 This is the important distinction. **The current mission does not take
 Offboard at waypoint 1 and does not hold it until the aircraft stops.** That
-behaviour is the v3 plan, and the `rl_land` grader already checks for it,
-but the state machine has not grown the `rl_land` phases yet
-(`LEG` / `FINAL` / `FLARE` / …, or a `RL_ROLLOUT` state).
+behaviour is the v3 plan. With `final_mode: rl_land` the state machine now
+keeps the RL in Offboard through touchdown (`RL_ROLLOUT`) to the stop; the
+`LEG` / `FINAL` / `FLARE` / `ROLLOUT` phases live in the baseline policy
+(`src/rl_service`), not in the mission. The default mode below is unchanged.
 
 **What happens today (default `final_mode: px4_mission_landing`, `px4_land` off):**
 

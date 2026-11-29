@@ -16,6 +16,7 @@ uint8 STATE_FAILSAFE_RTL = 10
 uint8 STATE_FAILSAFE_HOLD = 11
 uint8 STATE_ABORTED = 12
 uint8 STATE_APPROACH = 13          # px4_land: centreline waypoints, no RL
+uint8 STATE_RL_ROLLOUT = 14        # rl_land: landed, RL holds Offboard until the stop
 
 std_msgs/Header header
 uint8 state
@@ -28,4 +29,4 @@ uint32 accepted_cmds              # in this session
 uint32 rejected_cmds              # in this session
 string last_reject_reason         # see docs/rl_interface.md "Reject reasons"
 string detail                     # human-readable reason of the last transition / wait
-string final_mode                 # px4_mission_landing | rl_full
+string final_mode                 # px4_mission_landing | rl_full | rl_land

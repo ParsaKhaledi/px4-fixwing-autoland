@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "name": "baseline_v1",
+  "version": "1.0.0",
+  "kind": "deterministic_baseline",
+  "trained": false,
+  "artifact": "params.json",
+  "sha256": "9ef5680dc37ffdd8c60b47e9a6b7df8434c1c1eba0ed790a860805bf399d8a9d",
+  "description": "Hand-written plan §3.1 baseline (glide path, exponential flare, idle rollout). Not a learned policy."
+}

@@ -15,7 +15,8 @@ FUTURE_STAMP       command stamped in the future beyond max_future_skew_s
 NON_FINITE_TIME    stamp is NaN/inf/<=0
 NO_LATERAL         none of course / airspeed_direction / lateral_accel finite
 NO_LONGITUDINAL    neither altitude nor height_rate finite
-BAD_RANGE          a value is physically impossible (e.g. course > pi, EAS < 0)
+BAD_RANGE          a value is physically impossible (e.g. course > pi, EAS < 0,
+                   throttle outside [0, 1])
 =================  ===========================================================
 """
 
@@ -100,7 +101,7 @@ def check_command(
 
     ``in_control`` is True while the RL may command the vehicle (takeover warm-up
     or RL_GUIDED_APPROACH). ``allow_below_floor`` disables the altitude floor
-    (used only in ``rl_full`` mode below the approach gate). ``phase`` selects
+    (used only in ``rl_full`` / ``rl_land`` below the approach gate). ``phase`` selects
     the pitch box (GLOBAL, FINAL, FLARE, TOUCHDOWN, ROLLOUT). A command with
     NaN pitch does not fly pitch and is not clamped.
     """
@@ -138,6 +139,11 @@ def check_command(
     if _finite(cmd.equivalent_airspeed_mps) and not 0.0 < cmd.equivalent_airspeed_mps <= _ABS_MAX_EAS_MPS:
         return reject("BAD_RANGE", age)
     if math.isinf(cmd.course_rad) or math.isinf(cmd.altitude_m) or math.isinf(cmd.height_rate_mps):
+        return reject("BAD_RANGE", age)
+    # Throttle is normalised. Outside [0, 1] is impossible, not something to clamp.
+    if _finite(cmd.throttle) and not 0.0 <= cmd.throttle <= 1.0:
+        return reject("BAD_RANGE", age)
+    if math.isinf(cmd.throttle):
         return reject("BAD_RANGE", age)
 
     lateral_given = any(_finite(v) for v in (cmd.course_rad, cmd.airspeed_direction_rad, cmd.lateral_accel_mps2))
@@ -198,6 +204,14 @@ def check_command(
         gate.last_pitch_rad = pitch
         gate.last_pitch_stamp_s = now_s
 
+    # Throttle rides with pitch only. PX4 overrides TECS per field, so a lone
+    # throttle (or a client that left the ROS default 0.0 in the field while
+    # flying TECS) would cut the engine under TECS. Without a finite pitch the
+    # value is ignored and TECS keeps the throttle.
+    throttle = float("nan")
+    if _finite(cmd.throttle) and _finite(pitch):
+        throttle = _clamp(cmd.throttle, 0.0, lim.throttle_max, "throttle", clamped)
+
     gate.last_seq = cmd.seq
     gate.accepted += 1
     sp = FwSetpoint(
@@ -208,5 +222,6 @@ def check_command(
         height_rate_mps=hrate if _finite(hrate) else float("nan"),
         equivalent_airspeed_mps=eas if _finite(eas) else float("nan"),
         pitch_rad=pitch,
+        throttle=throttle,
     )
     return GateResult(True, "OK_CLAMPED" if clamped else "OK", tuple(clamped), sp, age)

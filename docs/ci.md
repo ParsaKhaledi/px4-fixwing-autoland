@@ -27,9 +27,10 @@ are printed in the job log and the step summary. The artifact upload uses
 
 ## Order
 
-`lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` waits for
-`build` and flies the images that job produced. `retain` runs only after a
-green flight on `main`.
+`lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` and
+`e2e-rl` both wait for `build` and fly the images that job produced, in
+parallel. `e2e-rl` is `continue-on-error` (non-gating) until it is reliably
+green. `retain` runs only after a green `e2e` on `main`.
 
 | Stage | Script | Workflow job |
 |---|---|---|
@@ -38,6 +39,7 @@ green flight on `main`.
 | Vendored RL tests | `scripts/ci_rl_unit.sh` | `rl-unit` |
 | Image build | `scripts/ci_build.sh`, plus the `qgc` image | `build` (Buildx, not the shell script) |
 | Headless flight | `scripts/ci_e2e.sh` / `scripts/e2e_runner.py` | `e2e` |
+| RL headless flight | `scripts/ci_e2e.sh rl_land` (`rl_service`, see [e2e.md](e2e.md)) | `e2e-rl` |
 | Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
 
 `scripts/ci_build.sh` is the local command for the cpu and test images. The
@@ -170,7 +172,8 @@ run is idempotent and finishes the cleanup.
 |---|---|---|
 | `lint`, `unit`, `rl-unit` | 15 min | static checks and pytest |
 | `build` | 150 min | cold PX4 compile, plus saving the image on a pull request |
-| `e2e` | 90 min | pull or load, then up to three 900 s flights |
+| `e2e` | 150 min | pull or load, then up to three 900 s flights |
+| `e2e-rl` | 150 min | same images, up to two 900 s `rl_land` flights |
 | `retain` | 20 min | a few registry and API calls per image |
 
 A new push to the same ref cancels the run already in progress.

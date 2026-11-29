@@ -472,3 +472,125 @@ def test_px4_land_rtl_when_past_wp2_or_mission_advances(cfg):
     early = _on_centreline(cfg, d2 + 40.0, 32.0, 30.0)
     acts = sm.step(replace(early, mission_seq=2))
     assert sm.state == S.FAILSAFE_RTL and commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
+
+
+# ---- final_mode rl_land: Offboard from takeover until the stop ---------------
+
+
+def _rl_land(cfg):
+    return replace(cfg, landing_target=replace(cfg.landing_target, final_mode="rl_land"))
+
+
+def _near_touchdown(cfg, snap, t, along_m=-20.0, speed=8.0, **kw):
+    lt = cfg.landing_target
+    lat, lon = geo.local_ned_to_global(
+        *geo.runway_point_to_ned(along_m, 0.0, lt.runway_heading_rad), lt.lat_deg, lt.lon_deg
+    )
+    return replace(
+        snap, now_s=t, lat_deg=lat, lon_deg=lon, alt_amsl_m=HOME[2] + 0.2, vel_ned_mps=(0.0, speed, 0.0), **kw
+    )
+
+
+def _ground_cmd(sm, t, seq):
+    return RlCommandIn(
+        stamp_s=t,
+        receive_s=t,
+        seq=seq,
+        obs_seq=seq,
+        session_id=sm.gate.session_id,
+        course_rad=math.pi / 2,
+        height_rate_mps=-0.5,
+        pitch_rad=math.radians(3.0),
+        throttle=0.0,
+    )
+
+
+def test_rl_land_holds_offboard_through_rollout_then_disarms(cfg):
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    # Touchdown: PX4 says landed. Offboard must stay on (no SetOffboardStream(False)).
+    acts = sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    assert sm.state == S.RL_ROLLOUT and sm.rl_in_control
+    assert SetOffboardStream(False) not in acts
+    # Ground roll: commands are still accepted and carry pitch + throttle to PX4.
+    seq = 501
+    for k in range(1, 20):
+        tk = t + k * 0.05
+        acts = sm.step(_near_touchdown(land, snap, tk, landed=True, speed=3.0), commands=[_ground_cmd(sm, tk, seq)])
+        seq += 1
+        fwd = [a for a in acts if isinstance(a, ForwardSetpoint)]
+        assert fwd and fwd[0].setpoint.throttle == 0.0 and fwd[0].setpoint.pitch_rad > 0
+    assert sm.state == S.RL_ROLLOUT
+    # Stopped for less than the hold: no disarm yet.
+    t0 = t + 1.0
+    for k in range(0, 80):  # 4 s at 20 Hz
+        tk = t0 + k * 0.05
+        acts = sm.step(_near_touchdown(land, snap, tk, landed=True, speed=0.05), commands=[_ground_cmd(sm, tk, seq)])
+        seq += 1
+        assert not commands(acts, CMD_COMPONENT_ARM_DISARM)
+    # Past the 5 s hold: disarm while still in Offboard.
+    disarmed = False
+    for k in range(80, 140):
+        tk = t0 + k * 0.05
+        acts = sm.step(_near_touchdown(land, snap, tk, landed=True, speed=0.05), commands=[_ground_cmd(sm, tk, seq)])
+        seq += 1
+        if commands(acts, CMD_COMPONENT_ARM_DISARM):
+            disarmed = True
+            break
+    assert disarmed and sm.state == S.RL_ROLLOUT and sm.detail == "RL_STOPPED"
+    acts = sm.step(_near_touchdown(land, snap, tk + 0.05, landed=True, speed=0.0, armed=False))
+    assert SetOffboardStream(False) in acts and sm.state == S.LANDED and sm.detail == "RL_STOPPED_DISARMED"
+    sm.step(_near_touchdown(land, snap, tk + 0.1, landed=True, speed=0.0, armed=False))
+    assert sm.state == S.DISARMED
+
+
+def test_rl_land_px4_leaving_offboard_on_ground_never_loiters(cfg):
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    assert sm.state == S.RL_ROLLOUT
+    acts = sm.step(_near_touchdown(land, snap, t + 0.05, landed=True, nav_state=NAV_STATE_AUTO_LOITER))
+    assert sm.state == S.LANDED and sm.detail == "PX4_LEFT_OFFBOARD_ON_GROUND"
+    assert SetOffboardStream(False) in acts and not commands(acts, CMD_DO_REPOSITION)
+
+
+def test_rl_land_silent_rl_on_ground_goes_landed(cfg):
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    sm.step(_near_touchdown(land, snap, t + 1.0, landed=True))
+    assert sm.state == S.LANDED and sm.detail.startswith("RL_LOST_ON_GROUND")
+
+
+def test_rl_land_stopped_without_land_flag_enters_rollout(cfg):
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s
+    seq = 500
+    for k in range(1, 120):  # 6 s stopped, landed flag never set
+        tk = t + k * 0.05
+        sm.step(_near_touchdown(land, snap, tk, landed=False, speed=0.0), commands=[_ground_cmd(sm, tk, seq)])
+        seq += 1
+        if sm.state == S.RL_ROLLOUT:
+            break
+    assert sm.state == S.RL_ROLLOUT and sm.detail == "RL_STOPPED_NO_LAND_FLAG"
+
+
+def test_rl_land_release_on_ground_stops_stream(cfg):
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    acts = sm.step(
+        _near_touchdown(land, snap, t + 0.05, landed=True),
+        [RlRequestIn(t + 0.05, RlRequestType.RELEASE, sm.gate.session_id)],
+    )
+    assert sm.state == S.LANDED and sm.detail == "RL_RELEASE_ON_GROUND" and SetOffboardStream(False) in acts

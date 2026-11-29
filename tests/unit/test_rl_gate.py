@@ -166,3 +166,27 @@ def test_pitch_is_boxed_and_rate_limited(gate, cfg):
     assert "pitch_rad" not in absent.clamped
     assert absent.setpoint is not None
     assert math.isnan(absent.setpoint.pitch_rad)
+
+
+# ---- throttle (rl_land) -------------------------------------------------------
+
+
+def test_throttle_forwarded_only_with_pitch_and_clamped(gate, cfg):
+    # With a finite pitch the throttle is the direct pair and is clamped to throttle_max.
+    r = run(cmd(pitch_rad=math.radians(3.0), throttle=0.9), gate, cfg)
+    assert r.accepted and r.setpoint is not None
+    assert r.setpoint.throttle == pytest.approx(cfg.rl_interface.limits.throttle_max)
+    assert "throttle" in r.clamped
+
+
+def test_throttle_without_pitch_is_ignored(gate, cfg):
+    # A TECS client that leaves the ROS default 0.0 in the field must not cut the engine.
+    r = run(cmd(throttle=0.0), gate, cfg)
+    assert r.accepted and r.setpoint is not None
+    assert math.isnan(r.setpoint.throttle) and "throttle" not in r.clamped
+
+
+@pytest.mark.parametrize("bad", [-0.1, 1.5, math.inf])
+def test_throttle_out_of_range_rejected(gate, cfg, bad):
+    r = run(cmd(pitch_rad=0.0, throttle=bad), gate, cfg)
+    assert not r.accepted and r.reason == "BAD_RANGE"

@@ -46,6 +46,9 @@ landing_target:
   # px4_mission_landing (default): RL flies to the approach gate, PX4 flies the
   #   final approach, flare and touchdown (mission landing pattern).
   # rl_full (experimental): RL keeps control down to touchdown, no PX4 flare.
+  # rl_land: RL holds Offboard from the takeover through flare, touchdown and
+  #   the ground roll until the aircraft stops (RL_ROLLOUT), then the mission
+  #   disarms. Needs COM_DISARM_LAND -1 (gps_only_fw_rl_land.params).
   final_mode: px4_mission_landing
 
 # Baseline MVP. Off unless MISSION_CFG__PX4_LAND__ENABLED=true.
@@ -112,6 +115,9 @@ rl_interface:
     pitch_flare_min_deg: 2.5
     pitch_flare_max_deg: 15.0
     pitch_rate_max_deg_s: 10.0
+    # RlCommand.throttle ceiling (normalised). Forwarded to throttle_direct only
+    # when the same command also sets pitch_rad.
+    throttle_max: 0.35
 
 failsafe:
   # After an RL loss, loiter this long to let the RL reconnect [s].

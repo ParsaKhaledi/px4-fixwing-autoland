@@ -20,3 +20,6 @@ float32 altitude_m                # desired height above the touchdown point [m]
 float32 height_rate_mps           # desired climb rate, up positive [m/s]
 float32 equivalent_airspeed_mps   # desired EAS [m/s]
 float32 pitch_rad                 # desired pitch [rad]. NaN = do not fly pitch_direct
+float32 throttle                  # direct throttle [0..1]. Used ONLY when pitch_rad is finite too
+                                  # (PX4 direct longitudinal pair). Set NaN when unused: the ROS
+                                  # default 0.0 together with a finite pitch_rad means idle.

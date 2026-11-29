@@ -4,6 +4,7 @@
 #   docker compose --profile gui up                       # + Gazebo GUI + QGroundControl (X11, software GL)
 #   docker compose --profile gpu up                       # + GUI with NVIDIA GPU (not tested here)
 #   docker compose --profile cpu --profile test up        # + fake RL + grader (CI e2e)
+#   ... --profile rl --scale fake_rl=0                     # rl_service instead (rl_land, e2e-rl)
 # Configuration: .env (copy from .env.example). Paths below are relative to docker/.
 # Image names are ${IMAGE_REGISTRY:-fwrl}/<name>:${IMAGE_TAG:-0.1.0}.
 # Unset, that is the local fwrl/<name>:0.1.0 tag. CI sets IMAGE_REGISTRY to
@@ -219,6 +220,27 @@ services:
       FAKE_RL_RATE_HZ: ${FAKE_RL_RATE_HZ:-20}
       FAKE_RL_DROPOUT_AFTER_S: ${FAKE_RL_DROPOUT_AFTER_S:-15}
       FAKE_RL_TAKEOVER_DELAY_S: ${FAKE_RL_TAKEOVER_DELAY_S:-0}
+
+  # ------------------------------------------------------------------ rl profile
+  # The RL landing service: loads the hashed policy artifact (default: the
+  # packaged deterministic baseline, NOT a trained policy) and streams
+  # RlCommand at 20 Hz of sim time. Used by the rl_land e2e (e2e-rl job) with
+  # MISSION_FINAL_MODE=rl_land and PX4_PARAMS_NAME=gps_only_fw_rl_land.params.
+  rl_service:
+    <<: *ros-app
+    profiles: [rl]
+    depends_on:
+      mission_service:
+        condition: service_healthy
+    command: ["ros2", "run", "rl_service", "rl_service_node"]
+    environment:
+      <<: *common-env
+      HOME: /tmp
+      RL_POLICY_DIR: ${RL_POLICY_DIR:-}
+      RL_APPROVALS_FILE: ${RL_APPROVALS_FILE:-}
+      RL_RATE_HZ: ${RL_RATE_HZ:-20}
+    # A policy that fails to load or verify exits 2 and is not restarted.
+    restart: "no"
 
   e2e_grader:
     <<: *ros-app

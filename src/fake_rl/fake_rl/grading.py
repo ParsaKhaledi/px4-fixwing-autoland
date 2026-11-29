@@ -25,7 +25,13 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
                  vehicle must stay armed. A second window ends earlier, at
                  groundspeed under 0.5 m/s held for 3 s, and fails the same
                  way. Leaving Offboard is allowed only for an RL-failure
-                 fallback, which is not this mode.
+                 fallback, which is not this mode. When the grader also
+                 recorded :class:`RlEvidence` (the ``e2e-rl`` job with
+                 ``rl_service``), the whole RL pipeline is graded too:
+                 policy loaded with a hash, inference rate while in control,
+                 commands accepted by the gate, direct pitch and throttle
+                 forwarded to PX4, the rl_land state sequence without a
+                 failsafe, and the stop point inside the touchdown window.
 
 All runs also check observation timestamps: delay >= 0 and bounded, PX4
 sample time monotonic.
@@ -124,6 +130,37 @@ class NavSample:
 
 
 @dataclass
+class RlEvidence:
+    """What the grader saw of the RL pipeline itself (rl_land with rl_service).
+
+    ``policy_names`` are ``RlRequest.rl_name`` values (rl_service sends
+    ``<name>@sha256:<hash12>`` once the artifact is loaded and verified).
+    ``command_times`` are grader receive times of ``/rl_landing/command``.
+    ``accepted_max`` / ``rejected_max`` are the largest per-session counters
+    seen on ``/rl_landing/status``. ``direct_pitch_n`` / ``direct_throttle_n``
+    count mission messages on ``/fmu/in/fixed_wing_longitudinal_setpoint``
+    with a finite ``pitch_direct`` / ``throttle_direct``: proof that the RL
+    outputs reached PX4's input topic, not just the gate.
+    """
+
+    policy_names: list[str] = field(default_factory=list)
+    command_times: list[float] = field(default_factory=list)
+    accepted_max: int = 0
+    rejected_max: int = 0
+    direct_pitch_n: int = 0
+    direct_throttle_n: int = 0
+
+
+# rl_land pipeline gates. 10 Hz is rl_interface.min_command_rate_hz; the
+# service runs at 20 Hz of sim time. 5 % rejections allows a few STALE
+# commands around a sim-time hiccup, not a broken stream.
+MIN_INFERENCE_RATE_HZ = 10.0
+MIN_ACCEPTED_CMDS = 100
+MAX_REJECTED_FRACTION = 0.05
+RL_LAND_SEQUENCE = ("TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "RL_ROLLOUT", "LANDED", "DISARMED")
+
+
+@dataclass
 class GradeResult:
     passed: bool
     mode: str
@@ -214,6 +251,62 @@ def _closest_waypoint(obs: list[ObsSample], along_m: float, alt_m: float) -> tup
     return best_h, best_alt
 
 
+def _grade_rl_pipeline(
+    res: GradeResult,
+    rl: RlEvidence,
+    visited: list[str],
+    obs: list[ObsSample],
+    tol: Tolerances,
+    nav: list[NavSample],
+    takeover_i: int | None,
+) -> None:
+    """rl_land checks that need rl_service: load, inference, outputs, touchdown."""
+    c, m = res.checks, res.metrics
+    loaded = [n for n in rl.policy_names if "sha256:" in n]
+    c["policy_loaded"] = bool(loaded)
+    if loaded:
+        res.notes.append(f"policy: {loaded[-1]}")
+    # Inference rate over the Offboard window (takeover until stopped, or the end).
+    if takeover_i is not None:
+        t0 = nav[takeover_i].t
+        stopped = _stopped_at(nav, t0)
+        t1 = stopped if stopped is not None else nav[-1].t
+        n = sum(1 for t in rl.command_times if t0 <= t <= t1)
+        span = max(t1 - t0, 1e-6)
+        m["inference_rate_hz"] = n / span
+        m["inference_window_s"] = span
+        c["inference_rate"] = n / span >= MIN_INFERENCE_RATE_HZ
+    else:
+        c["inference_rate"] = False
+    m["accepted_cmds"] = float(rl.accepted_max)
+    m["rejected_cmds"] = float(rl.rejected_max)
+    c["commands_accepted"] = (
+        rl.accepted_max >= MIN_ACCEPTED_CMDS and rl.rejected_max <= MAX_REJECTED_FRACTION * rl.accepted_max
+    )
+    m["direct_pitch_msgs"] = float(rl.direct_pitch_n)
+    m["direct_throttle_msgs"] = float(rl.direct_throttle_n)
+    c["direct_pitch_forwarded"] = rl.direct_pitch_n > 0
+    c["direct_throttle_forwarded"] = rl.direct_throttle_n > 0
+    idx = [visited.index(s) if s in visited else -1 for s in RL_LAND_SEQUENCE]
+    c["rl_land_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
+    c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited)
+    # Touchdown = first ground sample (RL_ROLLOUT); stop = last LANDED/DISARMED sample.
+    first_ground = next((o for o in obs if o.state == "RL_ROLLOUT"), None)
+    if first_ground is not None:
+        m["touchdown_along_m"] = first_ground.along
+        m["touchdown_cross_m"] = first_ground.cross
+    stop = [o for o in obs if o.state in ("LANDED", "DISARMED")]
+    if stop:
+        last = stop[-1]
+        m["stop_along_m"] = last.along
+        m["stop_cross_m"] = last.cross
+        # along < 0 is past the touchdown point (unbraked roll); both directions count.
+        c["stop_along"] = abs(last.along) <= tol.touchdown_along_m
+        c["stop_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+    else:
+        c["stop_along"] = c["stop_cross"] = False
+
+
 def grade(
     mode: str,
     statuses: list[StatusSample],
@@ -225,6 +318,7 @@ def grade(
     waypoints: list[tuple[float, float]] | None = None,
     loiter_hold_s: float = 10.0,
     nav: list[NavSample] | None = None,
+    rl: RlEvidence | None = None,
 ) -> GradeResult:
     """Grade one run. See module docstring for the modes."""
     res = GradeResult(False, mode)
@@ -373,6 +467,8 @@ def grade(
                 res.metrics["stopped_t_s"] = stopped_t
             if slow_t is not None:
                 res.metrics["slow_t_s"] = slow_t
+        if rl is not None:
+            _grade_rl_pipeline(res, rl, visited, obs, tol, samples, takeover_i)
     else:
         res.notes.append(f"unknown mode {mode}")
         return res

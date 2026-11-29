@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- RL landing service: policy loading + inference loop on the mission RL interface. -->
+<package format="3">
+  <name>rl_service</name>
+  <version>0.1.0</version>
+  <description>Loads a hashed landing-policy artifact and streams RlCommand from RlObservation.</description>
+  <maintainer email="parsakhaledi1997@gmail.com">ParsaKhaledi</maintainer>
+  <license>Apache-2.0</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>rl_landing_interfaces</exec_depend>
+  <exec_depend>mission_service</exec_depend>
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

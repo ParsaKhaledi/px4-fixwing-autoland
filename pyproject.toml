@@ -7,7 +7,7 @@ description = "PX4 fixed-wing GPS-only SITL with a mission service that hands la
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src/mission_service", "src/fake_rl", "src/rl_agent", "."]
+pythonpath = ["src/mission_service", "src/fake_rl", "src/rl_agent", "src/rl_service", "."]
 markers = [
   "unit: fast tests, no Docker or ROS",
   "contract: RL interface contract tests (offline, kinematic PX4 mock)",
@@ -37,7 +37,7 @@ strict = false
 warn_unused_ignores = false
 ignore_missing_imports = true
 check_untyped_defs = true
-mypy_path = ["src/mission_service", "src/fake_rl", "src/rl_agent"]
+mypy_path = ["src/mission_service", "src/fake_rl", "src/rl_agent", "src/rl_service"]
 explicit_package_bases = true
 exclude = ["docs/guide/build"]
 
@@ -46,5 +46,5 @@ module = ["rl_agent", "rl_agent.*"]
 ignore_errors = true
 
 [tool.coverage.run]
-source = ["src/mission_service/mission_service", "src/fake_rl/fake_rl"]
+source = ["src/mission_service/mission_service", "src/fake_rl/fake_rl", "src/rl_service/rl_service"]
 omit = ["*/node.py", "*/px4_bridge.py", "*/grader_node.py", "*/mavlink_link.py"]

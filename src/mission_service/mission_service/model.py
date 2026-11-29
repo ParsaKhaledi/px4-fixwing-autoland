@@ -32,6 +32,10 @@ class MissionState(enum.IntEnum):
     # Baseline profile only: the two centreline waypoints before NAV_LAND.
     # Appended so the existing values stay stable.
     APPROACH = 13
+    # final_mode rl_land only: PX4 reports landed, the RL still holds Offboard
+    # and flies the ground roll until the aircraft has stopped. The mission
+    # then disarms and stops the Offboard stream. Appended (stable values).
+    RL_ROLLOUT = 14
 
 
 TERMINAL_STATES = frozenset({MissionState.DISARMED, MissionState.ABORTED, MissionState.FAILSAFE_HOLD})
@@ -150,6 +154,9 @@ class RlCommandIn:
     height_rate_mps: float = NAN  # up positive [m/s]
     equivalent_airspeed_mps: float = NAN
     pitch_rad: float = NAN  # NaN: this command does not fly pitch_direct
+    # Normalised throttle [0, 1]. Forwarded only together with a finite pitch
+    # (the direct longitudinal pair); otherwise TECS keeps the throttle.
+    throttle: float = NAN
 
 
 @dataclass
@@ -176,6 +183,7 @@ class FwSetpoint:
     height_rate_mps: float = NAN
     equivalent_airspeed_mps: float = NAN
     pitch_rad: float = NAN  # NaN: leave pitch_direct unset so TECS still flies pitch
+    throttle: float = NAN  # NaN: leave throttle_direct unset so TECS still flies throttle
 
 
 # ---- actions emitted by the state machine and executed by the node ----------
