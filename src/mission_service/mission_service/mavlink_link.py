@@ -1,6 +1,6 @@
 """MAVLink side channel (pymavlink): param read-back and landing-pattern upload.
 
-uXRCE-DDS in PX4 v1.17 exposes neither the parameter protocol nor the mission
+uXRCE-DDS in PX4 v1.18 exposes neither the parameter protocol nor the mission
 protocol, so these ground tasks use MAVLink on PX4's SITL "onboard" link
 (UDP 14580 in the PX4 container). Home altitude is requested here too: PX4
 publishes ``home_position`` once, often before the DDS writer exists, so a

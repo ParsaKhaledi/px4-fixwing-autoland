@@ -45,7 +45,7 @@ Done on this host, with the limits in [validation_report.md](validation_report.m
    (touchdown along/cross error, approach stability).
 4. Decide on `final_mode`. `rl_full` should stay research-only until it is proven.
 
-## Phase 3: hardware (fixed-wing with PX4 v1.17 FMU)
+## Phase 3: hardware (fixed-wing with PX4 v1.18 FMU)
 1. Same params file (minus SITL-only ones); companion computer runs mission
    service + agent over serial (`UXRCE_DDS_CFG`); RL on the companion.
 2. A physical RC kill switch and manual override. Revisit `COM_RC_IN_MODE` (4 = no

@@ -57,7 +57,7 @@ class RlRequestType(enum.IntEnum):
     ABORT = 3  # abort the approach now (mission loiters, counts an attempt)
 
 
-# PX4 constants (px4_msgs VehicleStatus / VehicleCommand, PX4 v1.17).
+# PX4 constants (px4_msgs VehicleStatus / VehicleCommand, PX4 v1.18).
 NAV_STATE_AUTO_MISSION = 3
 NAV_STATE_AUTO_LOITER = 4
 NAV_STATE_AUTO_RTL = 5

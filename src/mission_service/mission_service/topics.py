@@ -2,9 +2,11 @@
 
 PX4 v1.16+ appends ``_v<N>`` to the DDS topic of every message whose
 ``MESSAGE_VERSION`` is non-zero (``uxrce_dds_client/utilities.hpp``,
-``generate_topic_name``). In PX4 v1.17.0 that applies to VehicleStatus,
-VehicleLocalPosition, HomePosition and AirspeedValidated (all version 1).
-If PX4 or px4_msgs is bumped, re-check ``msg/versioned/*.msg`` and update here.
+``generate_topic_name``). In PX4 / px4_msgs v1.18.0 that applies to
+VehicleStatus (version 4), VehicleLocalPosition, HomePosition and
+AirspeedValidated (version 1), and VehicleCommandAck (version 1).
+If PX4 or px4_msgs is bumped, re-check ``MESSAGE_VERSION`` in ``msg/*.msg``
+and update here.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ def _fmu(path: str) -> str:
 
 
 # ---- PX4 -> mission service ----
-VEHICLE_STATUS = _fmu("out/vehicle_status_v1")
+VEHICLE_STATUS = _fmu("out/vehicle_status_v4")
 VEHICLE_LOCAL_POSITION = _fmu("out/vehicle_local_position_v1")
 VEHICLE_GLOBAL_POSITION = _fmu("out/vehicle_global_position")
 VEHICLE_ATTITUDE = _fmu("out/vehicle_attitude")
@@ -29,9 +31,9 @@ VEHICLE_LAND_DETECTED = _fmu("out/vehicle_land_detected")
 HOME_POSITION = _fmu("out/home_position_v1")
 AIRSPEED_VALIDATED = _fmu("out/airspeed_validated_v1")
 WIND = _fmu("out/wind")
-VEHICLE_COMMAND_ACK = _fmu("out/vehicle_command_ack")
+VEHICLE_COMMAND_ACK = _fmu("out/vehicle_command_ack_v1")
 # Not in the default uXRCE topic list of this PX4 build. Subscribed anyway so a
-# build that does publish them is logged. Neither message is versioned in px4_msgs v1.17.
+# build that does publish them is logged. Neither message is versioned in px4_msgs v1.18.0.
 MISSION_RESULT = _fmu("out/mission_result")
 POSITION_CONTROLLER_STATUS = _fmu("out/position_controller_status")
 

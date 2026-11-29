@@ -28,7 +28,7 @@ case "${image}" in
     # and the loaded image include the same Baylands models.
     build_args="$(printf '%s\n' \
       'UBUNTU_TAG=24.04' \
-      'PX4_TAG=v1.17.0' \
+      'PX4_TAG=v1.18.0' \
       'APP_UID=1000' \
       'APP_GID=1000' \
       'GZ_BAYLANDS=1')"
@@ -45,7 +45,7 @@ case "${image}" in
     dockerfile="docker/ros_apps/Dockerfile"
     build_args="$(printf '%s\n' \
       'ROS_TAG=jazzy-ros-base-noble' \
-      'PX4_MSGS_TAG=v1.17.0' \
+      'PX4_MSGS_TAG=v1.18.0' \
       'PYMAVLINK_VERSION=2.4.50' \
       'APP_UID=1000' \
       'APP_GID=1000')"

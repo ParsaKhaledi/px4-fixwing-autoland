@@ -184,6 +184,11 @@ def test_grade_timestamp_checks():
     assert not grade("integration", st, late, 120, 80, True, Tolerances()).checks["obs_delay_bounded"]
     early = circle_obs("LOITER_WAIT_RL", 0.0, delay=-0.5)
     assert not grade("integration", st, early, 120, 80, True, Tolerances()).checks["obs_delay_non_negative"]
+    # First sample arrived before /clock (t_receive=0, stamp already at 73.6 s),
+    # as on the v1.18 e2e run. The rest of the stream is on time and must pass.
+    zero_clock = circle_obs("LOITER_WAIT_RL", 4.0)
+    zero_clock.insert(0, ObsSample(0.0, 73.652, 1, "LOITER_WAIT_RL", 500.0, -100.0, 80.0, 600.0, 0.0))
+    assert grade("integration", st, zero_clock, 120, 80, True, Tolerances()).checks["obs_delay_non_negative"]
     back = circle_obs("LOITER_WAIT_RL", 0.0)
     back[50].px4_us = 1
     assert not grade("integration", st, back, 120, 80, True, Tolerances()).checks["px4_time_monotonic"]

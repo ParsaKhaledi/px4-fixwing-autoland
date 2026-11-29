@@ -1,6 +1,6 @@
 """Sim-time switch shared by every ROS 2 node in this repo.
 
-PX4's ROS 2 guide (v1.17, "ROS, Gazebo and PX4 time synchronization") says the
+PX4's ROS 2 guide (v1.18, "ROS, Gazebo and PX4 time synchronization") says the
 default wall-clock setup only holds near real time. For any other Gazebo
 speed it asks for three things together:
 

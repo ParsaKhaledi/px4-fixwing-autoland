@@ -1,4 +1,4 @@
-# PX4 v1.17 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
+# PX4 v1.18 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
 #
 # Format: NAME VALUE   (one per line, '#' starts a comment)
 #   * VALUE "?" means "read back and log only" (no override, used for consistency checks).
@@ -16,11 +16,12 @@ EKF2_GPS_CTRL 7
 # Height reference = GPS. The stock barometer is still fused but aligned to GPS.
 EKF2_HGT_REF 1
 EKF2_BARO_CTRL 1
-# No external pose, optical flow, range finder, aux global position or drag fusion.
+# No external pose, optical flow, range finder, aux global position (EKF2_AGP0_CTRL;
+# renamed from EKF2_AGP_CTRL in v1.18) or drag fusion.
 EKF2_EV_CTRL 0
 EKF2_OF_CTRL 0
 EKF2_RNG_CTRL 0
-EKF2_AGP_CTRL 0
+EKF2_AGP0_CTRL 0
 EKF2_DRAG_CTRL 0
 # Stock magnetometer on the vehicle stays enabled (automatic heading/3D fusion).
 EKF2_MAG_TYPE 0
@@ -48,11 +49,14 @@ FW_LND_USETER 0
 FW_LND_ABORT 0
 # Offboard: stream must be < 1 s old; on loss PX4 holds (5 = Hold mode).
 COM_OF_LOSS_T 1.0
-# uXRCE-DDS timestamp sync off. PX4 v1.17 ROS 2 guide: with ROS nodes on
+# uXRCE-DDS timestamp sync off. PX4 v1.18 ROS 2 guide: with ROS nodes on
 # Gazebo's /clock (USE_SIM_TIME), PX4 must not shift timestamps toward the
 # host clock, which runs at a different rate when PX4_SIM_SPEED_FACTOR != 1.
 # Offboard setpoints are stamped 0, so PX4 stamps them on receipt either way.
 UXRCE_DDS_SYNCT 0
+# v1.18: stick-speed override (replaces COM_RC_OVERRIDE / COM_RC_STICK_OV).
+# Negative disables it, including in offboard. No RC in this sim.
+MAN_OVERRIDE_SPD -1
 COM_OBL_RC_ACT 5
 # No RC in simulation: disable manual control input so RC loss never triggers.
 COM_RC_IN_MODE 4

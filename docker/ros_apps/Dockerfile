@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
-# ROS 2 Jazzy image with px4_msgs (v1.17.0), rl_landing_interfaces, mission_service
+# ROS 2 Jazzy image with px4_msgs (v1.18.0), rl_landing_interfaces, mission_service
 # and fake_rl (fake RL + e2e grader). One image, several compose services.
 # ros-base, not ros-desktop or the perception metapackage.
 ARG ROS_TAG=jazzy-ros-base-noble
 FROM ros:${ROS_TAG} AS build
-ARG PX4_MSGS_TAG=v1.17.0
+ARG PX4_MSGS_TAG=v1.18.0
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008

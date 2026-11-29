@@ -40,13 +40,14 @@ def test_shipped_params_are_gps_only(root, name):
     specs = {s.name: s.value for s in load_params_file(root / "includes/px4_params" / name)}
     assert specs["EKF2_GPS_CTRL"] == 7  # lat/lon + alt + 3D velocity
     assert specs["EKF2_HGT_REF"] == 1  # GPS height reference
-    for aiding in ("EKF2_EV_CTRL", "EKF2_OF_CTRL", "EKF2_RNG_CTRL", "EKF2_AGP_CTRL", "EKF2_DRAG_CTRL"):
+    for aiding in ("EKF2_EV_CTRL", "EKF2_OF_CTRL", "EKF2_RNG_CTRL", "EKF2_AGP0_CTRL", "EKF2_DRAG_CTRL"):
         assert specs[aiding] == 0, aiding
     assert specs["COM_ARM_WO_GPS"] == 0
     assert specs["RTL_TYPE"] == 1 and specs["MIS_TKO_LAND_REQ"] == 2
     # No rangefinder: terrain-relative landing and its abort bits stay off.
     assert specs["FW_LND_USETER"] == 0 and specs["FW_LND_ABORT"] == 0
     assert specs["COM_RC_IN_MODE"] == 4 and specs["NAV_DLL_ACT"] == 0
+    assert specs["MAN_OVERRIDE_SPD"] == -1
     assert "FW_AIRSPD_MIN" in specs and specs["FW_AIRSPD_MIN"] is None
 
 

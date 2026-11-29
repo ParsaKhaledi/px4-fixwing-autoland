@@ -6,11 +6,11 @@ memory. If ROS 2 or px4_msgs cannot be imported, it writes a report whose
 status is ``not_executed`` and exits 2. A live run that never sees
 ``vehicle_status`` exits 3 and leaves the measurements null.
 
-Message fields used here were checked against px4_msgs v1.17.0
+Message fields used here were checked against px4_msgs v1.18.0
 (``FixedWingLongitudinalSetpoint``, ``LongitudinalControlConfiguration``,
-``VehicleLandDetected``) and against PX4 v1.17.0 ``dds_topics.yaml``.
+``VehicleLandDetected``) and against PX4 v1.18.0 ``dds_topics.yaml``.
 ``vehicle_local_position_groundtruth`` is not a DDS topic in that file.
-PX4 v1.17.0 ``logged_topics.cpp`` does add it for the SITL board, which is
+PX4 v1.18.0 ``logged_topics.cpp`` does add it for the SITL board, which is
 a compile-time fact, not a measurement of a log from this stack.
 
 Run it only from a machine that can start the headless stack. This file
@@ -39,7 +39,7 @@ from mission_service.pitch_limits import bounds_rad, clamp_pitch_command  # noqa
 from mission_service.sim_time import sim_time_overrides, use_sim_time_enabled  # noqa: E402
 
 # Topic strings that mission_service.topics does not publish yet.
-# PX4 v1.17.0 dds_topics.yaml subscriptions, MESSAGE_VERSION 0 (no _v1).
+# PX4 v1.18.0 dds_topics.yaml subscriptions; these three stay MESSAGE_VERSION 0 (no suffix).
 LONGITUDINAL_CONTROL_CONFIGURATION = "/fmu/in/longitudinal_control_configuration"
 LATERAL_CONTROL_CONFIGURATION = "/fmu/in/lateral_control_configuration"
 ACTUATOR_MOTORS = "/fmu/out/actuator_motors"
@@ -260,9 +260,9 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     out["heartbeat_px4_dt_median_s"] = _median(px4_gaps)
     out["actuator_topic_seen"] = any(s.get("actuator_0") is not None for s in samples)
     if not out["actuator_topic_seen"]:
-        # PX4 v1.17 dds_topics.yaml has /fmu/in/actuator_motors only.
+        # PX4 v1.18 dds_topics.yaml has /fmu/in/actuator_motors only.
         # There is no bridged actuator output, so this subscription stays empty.
-        out["actuator_note"] = "no actuator output on the v1.17 DDS bridge; /fmu/out/actuator_motors is not published"
+        out["actuator_note"] = "no actuator output on the v1.18 DDS bridge; /fmu/out/actuator_motors is not published"
 
     for key, flag in (
         ("first_ground_contact_t_s", "ground_contact"),
@@ -721,7 +721,7 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             self._last_px4_us: int | None = None
 
         def _stamp(self) -> int:
-            # Zero asks PX4 v1.17 to write hrt_absolute_time() on receipt.
+            # Zero asks PX4 to write hrt_absolute_time() on receipt (unchanged in v1.18).
             # A host stamp is shifted by the uXRCE offset, which falls behind
             # lockstep when PX4_SIM_SPEED_FACTOR is above 1, and OffboardChecks
             # then drops Offboard inside COM_OF_LOSS_T. See px4_bridge.px4_time_us.

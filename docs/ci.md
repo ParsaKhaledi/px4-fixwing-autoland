@@ -15,13 +15,13 @@ GitHub will not dispatch it before that, so a pull request that edits this
 workflow file also starts the job. It loads the same three flight
 images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
 including whether Offboard survives touchdown). A pull-request run flies
-`PX4_SIM_SPEED_FACTOR` 4 only: with ROS sim time and the gravity patch, the
+`PX4_SIM_SPEED_FACTOR` 4 only: with ROS sim time (gravity fix is upstream in v1.18.0), the
 4/2/1 ladder on `142b065` landed at the same sim time at 4x and 1x with
 Offboard held to the stop. `workflow_dispatch` with `speed_factor` 2 or 1
 flies just that factor for a comparison. The e2e job
 flies at 4x: `scripts/ci_e2e.sh` exports `PX4_SIM_SPEED_FACTOR=4` unless it
 is already set. That needs the ROS sim-time path (`clock_bridge`,
-`USE_SIM_TIME`) and the v1.17 gravity patch; see docs/plans/rl_land_spike.md. The JSON and markdown
+`USE_SIM_TIME`); the gravity fix is upstream in PX4 v1.18.0 (PX4#27488). See docs/plans/rl_land_spike.md. The JSON and markdown
 are printed in the job log and the step summary. The artifact upload uses
 `continue-on-error`.
 
@@ -116,8 +116,8 @@ still succeeds. Provenance (`mode=min`) is on only when the image is pushed.
 Loading an image into the local docker engine cannot carry attestations, so
 pull-request builds turn provenance off.
 
-Build-args are the pinned versions from `.env.example`: PX4 `v1.17.0`,
-px4_msgs `v1.17.0`, ROS `jazzy-ros-base-noble`, Micro XRCE-DDS Agent `v2.4.3`,
+Build-args are the pinned versions from `.env.example`: PX4 `v1.18.0`,
+px4_msgs `v1.18.0`, ROS `jazzy-ros-base-noble`, Micro XRCE-DDS Agent `v2.4.3`,
 QGroundControl `v5.1.5`, pymavlink `2.4.50`, Ubuntu `24.04`, and
 `GZ_BAYLANDS=1` so the `gz_assets` stage is baked into `px4_sitl`. The
 pull-request flight rebuild passes that same list.

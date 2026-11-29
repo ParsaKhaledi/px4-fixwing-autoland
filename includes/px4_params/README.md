@@ -10,6 +10,12 @@
 - The PX4 entrypoint applies the values at boot through `PX4_PARAM_*`. The mission
   service reads every one back over MAVLink and aborts on a mismatch before arming.
 - `NAV_LOITER_RAD` must equal `loiter.radius_m` in mission.yaml (checked).
+- These files use the `NAME VALUE` format consumed by the entrypoint, not a
+  QGroundControl `.params` file, so PX4's `Tools/migrate_param_file.py` is not
+  run on them directly. For v1.18: `EKF2_AGP_CTRL` was renamed to
+  `EKF2_AGP0_CTRL` (kept at 0), and `MAN_OVERRIDE_SPD -1` disables the new
+  stick-speed RC override that replaced `COM_RC_OVERRIDE` / `COM_RC_STICK_OV`.
+  Other names were checked against the v1.18.0 parameter reference.
 
 Each line has a comment that cites the reason. See also
 [../../docs/design_decisions.md](../../docs/design_decisions.md).

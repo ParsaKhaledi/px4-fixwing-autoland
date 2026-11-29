@@ -7,11 +7,11 @@
   <h1>PX4 Fixed-Wing RL Landing Simulation</h1>
   <p class="sub">GPS-only navigation · mission service · RL interface · Docker Compose</p>
   <p>Project guide: what it is, how it is built, how to run it, and the step-by-step plan.<br>
-  Version 0.1.0 · PX4 v1.17.0 · ROS 2 Jazzy · Gazebo Harmonic · November 2026</p>
+  Version 0.1.0 · PX4 v1.18.0 · ROS 2 Jazzy · Gazebo Harmonic · November 2026</p>
   <div class="box">
     <b>In one paragraph.</b>
     <ul>
-      <li>A simulated fixed-wing plane (PX4 v1.17 SITL, Gazebo <code>rc_cessna</code>) navigates with GPS as its only position aid.</li>
+      <li>A simulated fixed-wing plane (PX4 v1.18 SITL, Gazebo <code>rc_cessna</code>) navigates with GPS as its only position aid.</li>
       <li>A <b>mission service</b> takes off, flies to a loiter circle and waits there.</li>
       <li>A separate <b>RL service</b> then takes over and steers the plane towards a runway-style landing at a chosen point.</li>
       <li>Near the runway, PX4 itself flies the final approach and flare.</li>
@@ -74,7 +74,7 @@
   <table>
     <tr><th>Service</th><th>Profiles</th><th>What it does</th></tr>
     <tr><td><code>micro_xrce_agent</code></td><td>cpu, gpu, gui</td><td>Micro XRCE-DDS Agent v2.4.3: bridges PX4's internal uORB topics to ROS 2</td></tr>
-    <tr><td><code>px4_sitl</code></td><td>cpu, gpu, gui</td><td>PX4 v1.17.0 SITL + Gazebo Harmonic server (headless), airframe 4003 <code>gz_rc_cessna</code> with stock sensors</td></tr>
+    <tr><td><code>px4_sitl</code></td><td>cpu, gpu, gui</td><td>PX4 v1.18.0 SITL + Gazebo Harmonic server (headless), airframe 4003 <code>gz_rc_cessna</code> with stock sensors</td></tr>
     <tr><td><code>mission_service</code></td><td>cpu, gpu, gui</td><td>ROS 2 node: state machine, RL command gate, Offboard bridge, MAVLink side channel for params and the landing pattern</td></tr>
     <tr><td><code>fake_rl</code>, <code>e2e_grader</code></td><td>test</td><td>stand-in RL (9 scenarios, including failures) and the automatic grader</td></tr>
     <tr><td><code>gz_gui</code>, <code>qgc</code></td><td>gui</td><td>Gazebo GUI and QGroundControl over X11 with software rendering; they share the <code>px4_sitl</code> network namespace</td></tr>
@@ -286,14 +286,14 @@ xhost -local:docker</pre>
 <section>
   <h2>9. Key design decisions</h2>
   <h3>Fixed-wing Offboard: lateral/longitudinal setpoints</h3>
-  <p>The RL's natural action is <i>where to go, how high, how fast</i>. PX4 v1.17 has fixed-wing setpoint messages
+  <p>The RL's natural action is <i>where to go, how high, how fast</i>. PX4 v1.18 has fixed-wing setpoint messages
   for exactly that: <code>FixedWingLateralSetpoint</code> (course, air direction, lateral acceleration) and
   <code>FixedWingLongitudinalSetpoint</code> (altitude, climb rate, airspeed). Both are exposed over DDS.</p>
   <ul>
-    <li>With <code>OffboardControlMode{velocity=true}</code>, PX4 v1.17 routes them to its fixed-wing
+    <li>With <code>OffboardControlMode{velocity=true}</code>, PX4 v1.18 routes them to its fixed-wing
       lateral/longitudinal controller.</li>
     <li>PX4 keeps enforcing its own stall, roll and pitch limits.</li>
-    <li>This was verified by reading the PX4 v1.17.0 source (commander control-mode mapping, FW mode manager,
+    <li>This was verified by reading the PX4 v1.18.0 source (commander control-mode mapping, FW mode manager,
       FW lateral/longitudinal control). It still needs confirming in SITL.</li>
   </ul>
   <h3>PX4 flies the flare</h3>
@@ -351,7 +351,7 @@ xhost -local:docker</pre>
     <tr><th>Item</th><th>Status</th></tr>
     <tr><td>Unit + contract tests (offline)</td><td class="ok">run: 147 unit + 13 contract tests pass; 98% line coverage of the pure-Python modules</td></tr>
     <tr><td>ruff, ruff format, mypy, shellcheck, hadolint, yamllint, README and coverage checks</td><td class="ok">run, passing</td></tr>
-    <tr><td>Upstream tags exist (PX4 v1.17.0, px4_msgs v1.17.0, XRCE Agent v2.4.3, QGC v5.1.5)</td><td class="ok">checked with git ls-remote</td></tr>
+    <tr><td>Upstream tags exist (PX4 v1.18.0, px4_msgs v1.18.0, XRCE Agent v2.4.3, QGC v5.1.5)</td><td class="ok">checked with git ls-remote</td></tr>
     <tr><td>Docker image builds, compose up, healthchecks</td><td class="no">not run (no Docker on the build machine)</td></tr>
     <tr><td>SITL integration and e2e</td><td class="no">not run</td></tr>
     <tr><td>FW lateral/longitudinal Offboard in flight</td><td class="no">not flown; source-verified only</td></tr>
@@ -384,7 +384,7 @@ xhost -local:docker</pre>
   </ol>
   <h3>Phase 3: real fixed-wing</h3>
   <ol>
-    <li>Same parameters on a PX4 v1.17 flight controller. The companion computer runs the agent (over serial), the mission service and the RL.</li>
+    <li>Same parameters on a PX4 v1.18 flight controller. The companion computer runs the agent (over serial), the mission service and the RL.</li>
     <li>A physical RC kill switch and manual override. Revisit the SITL-only settings (no RC, no data-link action).</li>
     <li>HITL, then flights with the RL only in loiter, then gate approaches with a safety pilot, then landings.</li>
     <li>GPS-only height without a rangefinder limits the flare. Consider RTK or a larger landing box.</li>
