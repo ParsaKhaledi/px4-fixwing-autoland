@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# ROS 2 Jazzy image with px4_msgs (v1.18.0), rl_landing_interfaces, mission_service
-# and fake_rl (fake RL + e2e grader). One image, several compose services.
+# ROS 2 Jazzy image with px4_msgs (v1.18.0), rl_landing_interfaces, mission_service,
+# fake_rl (fake RL + e2e grader) and rl_service (policy loader + inference loop).
+# One image, several compose services.
 # ros-base, not ros-desktop or the perception metapackage.
 ARG ROS_TAG=jazzy-ros-base-noble
 FROM ros:${ROS_TAG} AS build
@@ -16,6 +17,7 @@ RUN git clone --depth 1 --branch "${PX4_MSGS_TAG}" https://github.com/PX4/px4_ms
 COPY src/rl_landing_interfaces src/rl_landing_interfaces
 COPY src/mission_service src/mission_service
 COPY src/fake_rl src/fake_rl
+COPY src/rl_service src/rl_service
 RUN source /opt/ros/jazzy/setup.bash \
     && colcon build --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release --event-handlers console_direct- \
     && rm -rf build log

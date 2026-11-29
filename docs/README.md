@@ -13,6 +13,7 @@ the grader tables are in [validation_report.md](validation_report.md).
 | [px4_and_mission.md](px4_and_mission.md) | GPS-only parameters and the waypoint mission |
 | [ros_nodes.md](ros_nodes.md) | ROS 2 nodes and the RL command listener |
 | [rl_interface.md](rl_interface.md) | RL topics, fields, units, and the handshake |
+| [rl_simulation_connection.md](rl_simulation_connection.md) | How the RL connects to the simulation (Gazebo → PX4 → DDS → mission → rl_service and back) and the commands to run it |
 | [scripts.md](scripts.md) | Build, lint, e2e, and plot scripts |
 | [e2e.md](e2e.md) | Unit, integration, and end-to-end tests |
 | [analysis.md](analysis.md) | How the flight plots and ulog numbers are made |

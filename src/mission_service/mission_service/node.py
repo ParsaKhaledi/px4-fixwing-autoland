@@ -200,6 +200,8 @@ class MissionNode(Node):  # type: ignore[misc]
             equivalent_airspeed_mps=float(msg.equivalent_airspeed_mps),
             # Absent on a message built before pitch_rad existed: treat as "no pitch".
             pitch_rad=float(getattr(msg, "pitch_rad", float("nan"))),
+            # Same for throttle (added with rl_land).
+            throttle=float(getattr(msg, "throttle", float("nan"))),
         )
         with self.lock:
             self.cmd_buf.append(cmd)

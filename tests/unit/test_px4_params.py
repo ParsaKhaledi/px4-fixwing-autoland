@@ -80,3 +80,15 @@ def test_consistency_problems():
         consistency_problems({"NAV_LOITER_RAD": 120.0, "FW_AIRSPD_MIN": 10.0, "FW_AIRSPD_MAX": 20.0}, 120.0, 12.0, 20.0)
         == []
     )
+
+
+def test_rl_land_params_equal_default_except_disarm(root):
+    # The rl_land file is a copy of the default with one change. Keep them in sync.
+    from mission_service.px4_params import load_params_file
+
+    base = {s.name: s.value for s in load_params_file(root / "includes" / "px4_params" / "gps_only_fw.params")}
+    rl = {s.name: s.value for s in load_params_file(root / "includes" / "px4_params" / "gps_only_fw_rl_land.params")}
+    assert rl["COM_DISARM_LAND"] == -1.0
+    assert {k: v for k, v in rl.items() if k != "COM_DISARM_LAND"} == {
+        k: v for k, v in base.items() if k != "COM_DISARM_LAND"
+    }

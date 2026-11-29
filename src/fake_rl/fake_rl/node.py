@@ -88,6 +88,8 @@ class FakeRlNode(Node):  # type: ignore[misc]
             )
             # The fake air policy does not fly pitch. NaN keeps the gate off that path.
             c.pitch_rad = float("nan")
+            # No direct throttle either. NaN, not the ROS default 0.0.
+            c.throttle = float("nan")
             self.pub_cmd.publish(c)
 
 

@@ -4,7 +4,16 @@ import math
 
 import pytest
 
-from fake_rl.grading import GradeResult, NavSample, ObsSample, StatusSample, Tolerances, fit_circle, grade
+from fake_rl.grading import (
+    GradeResult,
+    NavSample,
+    ObsSample,
+    RlEvidence,
+    StatusSample,
+    Tolerances,
+    fit_circle,
+    grade,
+)
 from mission_service.health import HealthBeacon, is_healthy
 
 pytestmark = pytest.mark.unit
@@ -193,3 +202,63 @@ def test_grade_timestamp_checks():
     back[50].px4_us = 1
     assert not grade("integration", st, back, 120, 80, True, Tolerances()).checks["px4_time_monotonic"]
     assert isinstance(grade("weird", st, back, 120, 80, True, Tolerances()), GradeResult)
+
+
+def _rl_pipeline_run(**over):
+    """A passing rl_land run with rl_service evidence; ``over`` replaces RlEvidence fields."""
+    st = statuses("TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "RL_ROLLOUT", "LANDED", "DISARMED")
+    obs = [
+        ObsSample(1.0, 1.0, 10, "RL_GUIDED_APPROACH", 0, 0, 20, 40, 0),
+        ObsSample(3.0, 3.0, 20, "RL_ROLLOUT", 0, 0, 0.3, 5.0, 1.0),  # touchdown 5 m short
+        ObsSample(6.5, 6.5, 30, "DISARMED", 0, 0, 0.3, -12.0, 2.0),  # stopped 12 m past
+    ]
+    ev = RlEvidence(
+        policy_names=["baseline_v1@sha256:9ef5680dc37f"],
+        command_times=[i * 0.05 for i in range(140)],  # 20 Hz over the 7 s window
+        accepted_max=140,
+        rejected_max=2,
+        direct_pitch_n=60,
+        direct_throttle_n=60,
+    )
+    for k, v in over.items():
+        setattr(ev, k, v)
+    return grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav(), rl=ev)
+
+
+def test_grade_rl_land_pipeline_pass():
+    res = _rl_pipeline_run()
+    assert res.passed, res.checks
+    for k in ("policy_loaded", "inference_rate", "commands_accepted", "direct_pitch_forwarded"):
+        assert res.checks[k]
+    assert res.checks["rl_land_sequence"] and res.checks["stop_along"] and res.checks["stop_cross"]
+    assert res.metrics["inference_rate_hz"] == pytest.approx(20.0, rel=0.1)
+    assert res.metrics["touchdown_along_m"] == 5.0 and res.metrics["stop_along_m"] == -12.0
+
+
+@pytest.mark.parametrize(
+    ("over", "check"),
+    [
+        ({"policy_names": ["baseline_v1"]}, "policy_loaded"),  # no verified hash
+        ({"command_times": [i * 0.5 for i in range(14)]}, "inference_rate"),  # 2 Hz
+        ({"accepted_max": 50}, "commands_accepted"),
+        ({"rejected_max": 20}, "commands_accepted"),  # > 5 % rejected
+        ({"direct_pitch_n": 0}, "direct_pitch_forwarded"),
+        ({"direct_throttle_n": 0}, "direct_throttle_forwarded"),
+    ],
+)
+def test_grade_rl_land_pipeline_each_gate_fails(over, check):
+    res = _rl_pipeline_run(**over)
+    assert not res.checks[check]
+    assert not res.passed
+
+
+def test_grade_rl_land_pipeline_needs_rollout_and_stop_near_target():
+    st = statuses("TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "LANDING", "LANDED", "DISARMED")
+    far = [ObsSample(6.5, 6.5, 30, "DISARMED", 0, 0, 0.3, -90.0, 2.0)]
+    ev = RlEvidence(["p@sha256:abc"], [i * 0.05 for i in range(140)], 140, 0, 5, 5)
+    res = grade("rl_land", st, far, 120, 80, True, Tolerances(), nav=_rl_land_nav(), rl=ev)
+    assert not res.checks["rl_land_sequence"]  # PX4 LANDING instead of RL_ROLLOUT
+    assert not res.checks["stop_along"]
+    # Without rl evidence (the spike) the pipeline checks are not added.
+    spike = grade("rl_land", st, far, 120, 80, True, Tolerances(), nav=_rl_land_nav())
+    assert "policy_loaded" not in spike.checks

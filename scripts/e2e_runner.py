@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Run one headless SITL job (px4_land / integration / nominal / failure / rl_land) with crash recovery.
 
+``rl_land`` is the RL end-to-end flight: ``rl_service`` (compose profile ``rl``)
+loads the hashed baseline policy artifact and flies from the loiter takeover
+through flare, touchdown and the ground roll in Offboard
+(``MISSION_FINAL_MODE=rl_land``, params ``gps_only_fw_rl_land.params`` with
+``COM_DISARM_LAND -1``). ``fake_rl`` is not started.
+
 For each attempt (bounded by E2E_MAX_RETRIES):
   1. ``docker compose down -v`` -> fresh Gazebo world and PX4 state (world reset).
   2. ``docker compose --profile cpu --profile test up --exit-code-from e2e_grader``
@@ -35,10 +41,13 @@ DEFAULT_SCENARIO = {
     "integration": "silent",
     "nominal": "nominal",
     "failure": "dropout",
-    # The mission does not fly this yet. The grader already rejects a nominal
-    # run whose nav_state leaves OFFBOARD before the stop.
-    "rl_land": "nominal",
+    # Flown by rl_service, not fake_rl. The scenario is only a run-id label.
+    "rl_land": "rl_service",
 }
+# rl_land: mission final mode and the params file that keeps PX4 armed after
+# touchdown (COM_DISARM_LAND -1) so Offboard can hold until the stop.
+RL_LAND_FINAL_MODE = "rl_land"
+RL_LAND_PARAMS_NAME = "gps_only_fw_rl_land.params"
 # One orbit at the commanded 120 m radius and 15 m/s trim is about 50 s.
 # The grader fits the loiter circle only on samples taken after ready_for_rl.
 # Taking over immediately (the old default) left it a ~1 s entry arc, which
@@ -105,7 +114,10 @@ def log(msg: str, **fields: object) -> None:
 def compose(
     *args: str, env: dict[str, str], timeout: float | None = None, capture: bool = False
 ) -> subprocess.CompletedProcess[str]:
-    cmd = ["docker", "compose", "--profile", "cpu", "--profile", "test", *args]
+    profiles = ["--profile", "cpu", "--profile", "test"]
+    if env.get("E2E_MODE") == "rl_land":
+        profiles += ["--profile", "rl"]  # rl_service
+    cmd = ["docker", "compose", *profiles, *args]
     return subprocess.run(cmd, cwd=ROOT, env=env, timeout=timeout, text=True, capture_output=capture, check=False)
 
 
@@ -160,7 +172,8 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     grader_rc: int | None = None
     # Nothing sends RL commands in this scenario. The mission service still
     # logs any that arrive on the waypoint leg, and does not fly them.
-    scale = ["--scale", "fake_rl=0"] if mode == "px4_land" else []
+    # rl_land is flown by rl_service; a second RL client would fight it.
+    scale = ["--scale", "fake_rl=0"] if mode in ("px4_land", "rl_land") else []
     try:
         proc = compose("up", "--no-build", *scale, "--exit-code-from", "e2e_grader", env=env, timeout=timeout_s + 300)
         grader_rc = proc.returncode
@@ -206,6 +219,10 @@ def main(argv: list[str] | None = None) -> int:
         # Mission service reads this at startup. The yaml default stays false so
         # the RL scenarios are unchanged.
         base_env["MISSION_CFG__PX4_LAND__ENABLED"] = "true"
+    if args.mode == "rl_land":
+        base_env["MISSION_FINAL_MODE"] = RL_LAND_FINAL_MODE
+        base_env["PX4_PARAMS_NAME"] = RL_LAND_PARAMS_NAME
+        base_env["MISSION_CFG__PX4_LAND__ENABLED"] = "false"
     # .env ships delay 0. Nominal needs one full orbit before the circle fit.
     # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
     # longer than that or the sample window is the entry arc again.

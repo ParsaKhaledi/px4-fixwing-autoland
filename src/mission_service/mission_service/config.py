@@ -20,7 +20,7 @@ import yaml
 # Prefix for env overrides: MISSION_CFG__<SECTION>__<KEY>[__<SUBKEY>]
 ENV_PREFIX = "MISSION_CFG__"
 SUPPORTED_SCHEMA = 1
-FINAL_MODES = ("px4_mission_landing", "rl_full")
+FINAL_MODES = ("px4_mission_landing", "rl_full", "rl_land")
 FINAL_ACTIONS = ("rtl", "hold")
 
 
@@ -117,6 +117,9 @@ class RlLimitsCfg:
     pitch_flare_min_deg: float
     pitch_flare_max_deg: float
     pitch_rate_max_deg_s: float
+    # Ceiling for RlCommand.throttle (normalised 0..1). Only used when the
+    # command also flies pitch_direct. Same 0.35 the ground env trains with.
+    throttle_max: float
 
 
 @dataclass(frozen=True)
@@ -384,6 +387,7 @@ def validate(cfg: MissionConfig) -> list[str]:
         e,
     )
     _check(lim.pitch_rate_max_deg_s > 0, "limits.pitch_rate_max_deg_s must be > 0", e)
+    _check(0.0 < lim.throttle_max <= 1.0, "limits.throttle_max must be in (0, 1]", e)
     _check(
         lim.pitch_min_deg <= lim.pitch_final_min_deg and lim.pitch_final_max_deg <= lim.pitch_max_deg,
         "limits: the FINAL pitch box must lie inside the global box",

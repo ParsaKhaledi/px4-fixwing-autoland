@@ -1,7 +1,8 @@
 # CI for the PX4 fixed-wing SITL stack.
 #
-# Order: lint and unit together, then image build, then one headless flight,
-# then (main only) GHCR retention. GUI and GPU profiles are never selected.
+# Order: lint and unit together, then image build, then two headless flights
+# in parallel (e2e: PX4 landing; e2e-rl: RL policy lands in Offboard,
+# non-gating for now), then (main only) GHCR retention after e2e. GUI and GPU profiles are never selected.
 # QGroundControl is built and, on main, pushed. It is not started.
 #
 # Images: ghcr.io/parsakhaledi/<name>:<commit sha>
@@ -382,6 +383,176 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: e2e-ulog-${{ github.sha }}
+          path: artifacts/**/ulog/**
+          retention-days: 3
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true
+
+  e2e-rl:
+    # The RL end-to-end flight: rl_service loads the packaged policy artifact
+    # (deterministic baseline, NOT a trained model), takes over in Offboard and
+    # flies approach, flare, touchdown and rollout to a stop. PX4's own landing
+    # is disabled (final_mode rl_land). Separate from e2e so it can fail
+    # without hiding the PX4-landing result. Non-gating until it is
+    # reliably green.
+    needs: build
+    runs-on: ubuntu-24.04
+    # A cache hit is three attempts of E2E_TIMEOUT_S (900) plus the runner's
+    # 300 s grace, plus a pull or a cache load. A cache miss compiles PX4
+    # in this job, so the limit matches the build job.
+    timeout-minutes: 150
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+      # write includes read. The pull-request rebuild reads the Actions
+      # cache, and the upload steps need write. read alone cannot upload.
+      actions: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      E2E_TIMEOUT_S: "900"
+      # One retry: a real RL regression should be seen, not retried away.
+      E2E_MAX_RETRIES: "1"
+      E2E_MODE: rl_land
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the images this commit pushed
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker pull "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}"
+          done
+      - name: Free disk for a cold image rebuild
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          # Same hosted-runner cleanup as the build job. A cache miss
+          # compiles PX4 on this runner.
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Setup Buildx
+        if: github.ref != 'refs/heads/main'
+        # Same driver as the build job so the gha cache imports cleanly.
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Resolve flight image inputs
+        if: github.ref != 'refs/heads/main'
+        id: flight
+        run: |
+          set -euo pipefail
+          # Prefixed outputs: <image>_dockerfile and <image>_build_args.
+          # qgc is built in the build job and is not loaded for the flight.
+          scripts/ci_image_build.sh px4_sitl
+          scripts/ci_image_build.sh micro_xrce_agent
+          scripts/ci_image_build.sh ros_apps
+      - name: Rebuild px4_sitl from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # cache-to is omitted: this job only reads the cache the build job wrote.
+        # DOCKER_BUILD_RECORD_UPLOAD=false skips the *.dockerbuild artifact.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.px4_sitl_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/px4_sitl:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.px4_sitl_build_args }}
+          cache-from: type=gha,scope=px4_sitl
+      - name: Rebuild micro_xrce_agent from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # Same action as px4_sitl. Scope matches the build job's cache-to.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.micro_xrce_agent_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/micro_xrce_agent:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.micro_xrce_agent_build_args }}
+          cache-from: type=gha,scope=micro_xrce_agent
+      - name: Rebuild ros_apps from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        # Same action as px4_sitl. Scope matches the build job's cache-to.
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.ros_apps_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/ros_apps:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.ros_apps_build_args }}
+          cache-from: type=gha,scope=ros_apps
+      - name: Headless RL flight (rl_land)
+        run: |
+          set -euo pipefail
+          # Images are built as uid 1000. ubuntu-24.04 runners are uid 1001 and
+          # create ./artifacts/<RUN_ID> as themselves. ROS services run as
+          # HOST_UID (docker/compose.yaml). px4_sitl stays uid 1000; the runner
+          # opens that directory (GITHUB_ACTIONS) so the ulog copy still works.
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
+          done
+          scripts/ci_e2e.sh rl_land
+      - name: Upload flight logs
+        if: always()
+        # Quota errors are warnings. The flight result is the step above.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-rl-logs-${{ github.sha }}
+          # The ulog is a separate artifact. These files are a few hundred KB.
+          path: |
+            artifacts/**
+            !artifacts/**/ulog/**
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true
+      - name: Upload flight ulog
+        # Pull requests keep the ulog only when the flight failed. main
+        # keeps it for the validation notes. Three days, then it expires.
+        if: failure() || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-rl-ulog-${{ github.sha }}
           path: artifacts/**/ulog/**
           retention-days: 3
           compression-level: 9

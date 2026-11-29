@@ -79,6 +79,7 @@ the deliberate failure cases, and it is the reference client.
 | `height_rate_mps` | m/s | climb rate (up is positive); wins over altitude; clamped to [-4, 3] |
 | `equivalent_airspeed_mps` | m/s | clamped to [12, 20]; NaN = PX4 trim airspeed |
 | `pitch_rad` | rad | desired pitch. NaN leaves TECS in charge. A finite value is clamped to the phase box and to 10°/s. PX4 does not clamp `pitch_direct` in Offboard |
+| `throttle` | 0..1 | direct throttle (`throttle_direct`). Used only together with a finite `pitch_rad`, clamped to `limits.throttle_max` (0.35). NaN (the client default) leaves TECS in charge. Outside [0, 1] is `BAD_RANGE` |
 
 You need at least one lateral field and one longitudinal field (altitude or
 height rate). The mission forwards each accepted command as a
@@ -121,6 +122,11 @@ Clamped commands are accepted with reason `OK_CLAMPED` and the clamped field nam
    and later commands are rejected with `NOT_IN_CONTROL`. Stop sending.
 7. In `final_mode: rl_full` (experimental) there is no handover: the RL keeps
    control to touchdown, and the altitude floor is not applied.
+8. In `final_mode: rl_land` there is no handover either. On touchdown (PX4
+   landed flag, or 5 s stopped below 5 m) the state becomes `RL_ROLLOUT`
+   (`STATE_RL_ROLLOUT = 14`); the RL keeps Offboard through the ground roll.
+   After 5 s under 0.2 m/s the mission disarms. Needs
+   `gps_only_fw_rl_land.params` (`COM_DISARM_LAND -1`).
 
 `HELLO` is only logged. `RELEASE` and `ABORT` return control to the mission,
 which then loiters (each counts as one attempt).
@@ -178,6 +184,9 @@ class Rl(Node):
                 altitude_m=height,
                 height_rate_mps=math.nan,
                 equivalent_airspeed_mps=eas,
+                # The ROS default 0.0 would be a finite pitch / idle throttle: send NaN.
+                pitch_rad=math.nan,
+                throttle=math.nan,
             )
             c.header.stamp = self.get_clock().now().to_msg()
             self.cmd.publish(c)

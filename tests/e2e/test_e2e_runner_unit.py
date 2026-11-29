@@ -117,3 +117,32 @@ def test_actions_run_dir_is_world_writable(monkeypatch, tmp_path):
     attempt = e2e_runner.run_attempt("nominal", "nominal", 10, {})
     mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o777
     assert mode == 0o777
+
+
+def test_rl_land_runs_rl_service_not_fake_rl(monkeypatch, tmp_path):
+    (tmp_path / ".env.example").write_text("X=1\n")
+    for key in ("MISSION_FINAL_MODE", "PX4_PARAMS_NAME"):
+        monkeypatch.delenv(key, raising=False)
+    fake = FakeCompose(ps(e2e_grader=0))
+    monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(e2e_runner, "compose", fake)
+    assert e2e_runner.main(["--mode", "rl_land", "--retries", "0", "--timeout", "1"]) == 0
+    up_args, up_env = next((a, e) for a, e in zip(fake.calls, fake.envs, strict=True) if a[0] == "up")
+    assert "fake_rl=0" in up_args
+    assert up_env["MISSION_FINAL_MODE"] == "rl_land"
+    assert up_env["PX4_PARAMS_NAME"] == "gps_only_fw_rl_land.params"
+    assert up_env["E2E_MODE"] == "rl_land"
+
+
+def test_compose_adds_rl_profile_only_for_rl_land(monkeypatch):
+    calls: list[list[str]] = []
+
+    def spy(cmd, **kw):  # docker is never run
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(e2e_runner.subprocess, "run", spy)
+    e2e_runner.compose("ps", env={"E2E_MODE": "rl_land"})
+    e2e_runner.compose("ps", env={"E2E_MODE": "nominal"})
+    assert calls[0][:8] == ["docker", "compose", "--profile", "cpu", "--profile", "test", "--profile", "rl"]
+    assert "rl" not in calls[1]

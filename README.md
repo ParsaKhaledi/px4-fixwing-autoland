@@ -10,7 +10,9 @@ waypoint 2, then RTL. The aircraft stops past the red landing target. Video:
 A Docker Compose simulation of a fixed-wing landing for an external
 reinforcement-learning service. PX4 v1.18 SITL flies the `gz_rc_cessna` in
 Gazebo Harmonic. ROS 2 Jazzy talks to PX4 through Micro XRCE-DDS. The RL
-policy is not in this repository. A fake RL covers the tests.
+policy is not in this repository yet: `src/rl_service` flies a
+deterministic baseline policy behind the RL interface (the `rl_land` e2e),
+and a fake RL covers the fault tests.
 
 The mission service is the only component that commands the aircraft.
 
@@ -18,7 +20,10 @@ How that service runs, when an RL client can take Offboard, what the two
 policies see and command, how training is planned, and what you can run
 today are in
 [docs/rl_mission_and_training_guide.md](docs/rl_mission_and_training_guide.md).
-There is no trained policy in this repository yet.
+There is no trained policy in this repository yet. How the RL connects to
+the simulation, with the commands for the baseline, a custom policy and the
+`rl_land` e2e, is in
+[docs/rl_simulation_connection.md](docs/rl_simulation_connection.md).
 
 ## MVP mission
 
@@ -148,6 +153,9 @@ docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 
 # the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
+
+# the RL end-to-end flight (rl_service + baseline policy, lands in Offboard)
+scripts/ci_e2e.sh rl_land
 ```
 
 ### 4. Watch, stop and clean up
@@ -182,6 +190,7 @@ to `main`, and from `workflow_dispatch`.
 | `unit` | `scripts/ci_unit.sh` |
 | `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
 | `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 
 Images are pushed to `ghcr.io/parsakhaledi/<name>:<sha>` only from `main`.
@@ -198,6 +207,7 @@ this needs are in [docs/ci.md](docs/ci.md).
 | [docs/ci.md](docs/ci.md) | GitHub Actions, GHCR tags, and retention |
 | [docs/architecture.md](docs/architecture.md) | Containers, data paths, and the state machine |
 | [docs/rl_interface.md](docs/rl_interface.md) | RL topics, units, and the handshake |
+| [docs/rl_simulation_connection.md](docs/rl_simulation_connection.md) | How the RL connects to the simulation, and the commands to run it (baseline, custom policy, rl_land e2e, CI) |
 | [docs/validation_report.md](docs/validation_report.md) | Every graded SITL run |
 | [docker/](docs/docker.md) | Images and Compose services |
 | [includes/px4_params/](docs/px4_and_mission.md) | GPS-only PX4 parameters and the mission |

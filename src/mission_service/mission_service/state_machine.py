@@ -10,6 +10,7 @@ State diagram (see docs/architecture.md for the rendered version)::
     IDLE -> PREFLIGHT_CHECKS -> ARM -> TAKEOFF -> LOITER_WAIT_RL
     LOITER_WAIT_RL --(handshake + warm-up + offboard)--> RL_GUIDED_APPROACH
     RL_GUIDED_APPROACH --(inside approach gate)--> LANDING --> LANDED --> DISARMED
+    rl_land: RL_GUIDED_APPROACH --(PX4 landed)--> RL_ROLLOUT --(stopped, disarmed)--> LANDED --> DISARMED
     px4_land (no RL): LOITER_WAIT_RL --(10 s)--> APPROACH --(waypoint 2)--> FAILSAFE_RTL
     RL_GUIDED_APPROACH --(RL silent/stale/invalid/abort, geofence)--> FAILSAFE_LOITER
     FAILSAFE_LOITER --(RL re-handshake, attempts left)--> RL_GUIDED_APPROACH
@@ -67,6 +68,16 @@ from .rl_gate import GateState, check_command
 
 S = MissionState
 log = get_logger("state_machine")
+
+# rl_land stop rule. The e2e grader calls the aircraft stopped after 0.2 m/s
+# held for 3 s (fake_rl.grading.STOP_SPEED_MPS / STOP_HOLD_S). The mission
+# waits longer (5 s) before it disarms, so Offboard and the armed state both
+# cover the grader's whole stop window.
+RL_STOP_SPEED_MPS = 0.2
+RL_STOP_HOLD_S = 5.0
+# Fallback when PX4's land detector never sets ``landed``: stopped this long
+# and this close to the touchdown height counts as on the ground.
+RL_GROUND_HEIGHT_M = 5.0
 rl_log = get_logger("rl_gate")
 
 
@@ -117,6 +128,8 @@ class MissionStateMachine:
         self._loiter_lat = NAN
         self._loiter_lon = NAN
         self._touchdown_alt = NAN
+        # rl_land: when groundspeed first went under RL_STOP_SPEED_MPS (None = moving).
+        self._slow_since: float | None = None
 
     # ------------------------------------------------------------------ helpers
     def _go(self, new: MissionState, now: float, reason: str) -> None:
@@ -294,7 +307,12 @@ class MissionStateMachine:
                 out.append(SetOffboardStream(True))
                 event(rl_log, "rl_takeover_started", session_id=self.gate.session_id)
             elif req.request in (RlRequestType.RELEASE, RlRequestType.ABORT):
-                if self.state == S.RL_GUIDED_APPROACH:
+                if self.state == S.RL_ROLLOUT:
+                    # On the ground: never loiter. Stop the stream and disarm (LANDED nudges).
+                    out.append(SetOffboardStream(False))
+                    self.rl_in_control = False
+                    self._go(S.LANDED, now, f"RL_{RlRequestType(req.request).name}_ON_GROUND")
+                elif self.state == S.RL_GUIDED_APPROACH:
                     self._enter_failsafe_loiter(snap, now, f"RL_{RlRequestType(req.request).name}", out)
                 elif self.takeover.active:
                     self.takeover = _Takeover()
@@ -324,9 +342,11 @@ class MissionStateMachine:
                     self._rl_leg_n += 1
                     self._rl_last = cmd
             return
-        in_control = self.state == S.RL_GUIDED_APPROACH or self.takeover.active
+        in_control = self.state in (S.RL_GUIDED_APPROACH, S.RL_ROLLOUT) or self.takeover.active
         allow_below = False
-        if self.cfg.landing_target.final_mode == "rl_full" and self.state == S.RL_GUIDED_APPROACH:
+        if self.state == S.RL_ROLLOUT:
+            allow_below = True  # on the ground: the 15 m floor would be meaningless
+        elif self.cfg.landing_target.final_mode in ("rl_full", "rl_land") and self.state == S.RL_GUIDED_APPROACH:
             rc = self.runway_coords(snap)
             allow_below = rc.along_m <= self.cfg.landing_target.approach_gate_distance_m
         for cmd in cmds:
@@ -658,10 +678,63 @@ class MissionStateMachine:
                 out.append(SetOffboardStream(False))
                 self.rl_in_control = False
                 self._go(S.LANDING, now, "HANDOVER_GATE_REACHED")
+        elif cfg.landing_target.final_mode == "rl_land":
+            # Offboard stays on: the RL flies the ground roll too (RL_ROLLOUT).
+            stopped_for = self._stopped_for(snap, now)
+            height = snap.alt_amsl_m - self._touchdown_alt
+            if snap.landed:
+                self._go(S.RL_ROLLOUT, now, "RL_TOUCHDOWN")
+            elif stopped_for >= RL_STOP_HOLD_S and math.isfinite(height) and height < RL_GROUND_HEIGHT_M:
+                self._go(S.RL_ROLLOUT, now, "RL_STOPPED_NO_LAND_FLAG")
         elif snap.landed:
             out.append(SetOffboardStream(False))
             self.rl_in_control = False
             self._go(S.LANDED, now, "RL_FULL_TOUCHDOWN")
+
+    def _stopped_for(self, snap: VehicleSnapshot, now: float) -> float:
+        """Seconds the groundspeed has stayed under RL_STOP_SPEED_MPS (0 while moving)."""
+        gs = snap.groundspeed_mps
+        if math.isfinite(gs) and gs < RL_STOP_SPEED_MPS:
+            if self._slow_since is None:
+                self._slow_since = now
+            return now - self._slow_since
+        self._slow_since = None
+        return 0.0
+
+    def _state_rl_rollout(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
+        """rl_land ground roll: RL keeps Offboard until stopped, then the mission disarms.
+
+        PX4 does not auto-disarm here (COM_DISARM_LAND -1 in the rl_land params),
+        so the aircraft stays armed and in Offboard until the stop. Any loss on
+        the ground (PX4 left Offboard, RL silent) stops the stream and lands in
+        LANDED, which nudges a disarm. It never loiters from the ground.
+        """
+        cfg = self.cfg
+        if not snap.armed:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self._go(S.LANDED, now, "RL_STOPPED_DISARMED")
+            return
+        if snap.nav_state != NAV_STATE_OFFBOARD:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self._go(S.LANDED, now, "PX4_LEFT_OFFBOARD_ON_GROUND")
+            return
+        if now - self.last_valid_cmd_s > cfg.rl_interface.command_timeout_s:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self._go(S.LANDED, now, f"RL_LOST_ON_GROUND:{self.last_reject_reason or 'SILENT'}")
+            return
+        stopped_for = self._stopped_for(snap, now)
+        timed_out = self._elapsed(now) > cfg.timeouts.landing_s
+        if stopped_for >= RL_STOP_HOLD_S or timed_out:
+            self.detail = "RL_STOPPED" if not timed_out else "RL_ROLLOUT_TIMEOUT"
+            if self._retry_due(now):
+                out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (0.0, 0, 0, 0, 0, 0, 0), "disarm_after_stop"))
+            elif self._retries_exhausted(now):
+                out.append(SetOffboardStream(False))
+                self.rl_in_control = False
+                self._go(S.LANDED, now, "RL_STOP_DISARM_RETRIES_EXHAUSTED")
 
     def _state_failsafe_loiter(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
         fs = self.cfg.failsafe
