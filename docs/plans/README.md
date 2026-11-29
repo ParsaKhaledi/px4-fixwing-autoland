@@ -12,3 +12,4 @@ A plan here is not a flight procedure.
 | [ci_artifact_quota.md](ci_artifact_quota.md) | Items 1–5 are in the workflow. Items 6 and 7 are not done |
 | [rl_integration_plan.md](rl_integration_plan.md) | v3 text plus a Decisions section. C1–C5 are approved. Brakes are not. The rangefinder and the params change are later |
 | [rl_land_spike.md](rl_land_spike.md) | §1.4 harness. Measured on Actions run 46186283773 at speed factor 4: throttle did not taxi, Offboard did not hold through `landed`, ground truth is in the ulog |
+| [offboard_flap_fix.md](offboard_flap_fix.md) | Fix the Offboard flap, diagnose ground throttle, and clamp pitch in `rl_gate` to the airframe limits. Committed before that code |
