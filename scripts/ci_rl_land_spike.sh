@@ -3,8 +3,8 @@
 #
 # Brings up the same images the e2e job uses, flies the stock mission until
 # the loiter (airborne), stops the mission so it cannot fight Offboard, then
-# runs scripts/rl_land_spike.py. Every factor on the ladder is flown (default
-# 4, then 2, then 1) so the Offboard flap can be compared. A factor is
+# runs scripts/rl_land_spike.py at 4x only (speed_factor_schedule); a manual
+# dispatch with speed_factor 2 or 1 flies just that factor. A factor is
 # unstable when PX4 never goes healthy, restarts, the climb times out, or
 # the spike never sees vehicle_status. The JSON is printed either way.
 set -euo pipefail

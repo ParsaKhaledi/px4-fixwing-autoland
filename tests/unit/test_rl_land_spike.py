@@ -200,14 +200,16 @@ def test_main_scans_a_ulog_without_claiming_a_flight(monkeypatch, tmp_path, caps
     assert text.count('"measurements": null') == len(EXPERIMENTS) - 1
 
 
-def test_speed_factor_schedule_starts_at_the_requested_step():
-    assert speed_factor_schedule(None) == [4.0, 2.0, 1.0]
-    assert speed_factor_schedule("4") == [4.0, 2.0, 1.0]
-    assert speed_factor_schedule("2") == [2.0, 1.0]
+def test_speed_factor_schedule_flies_4x_only_unless_one_is_requested():
+    # CI default: 4x only, since 4x matched 1x on sim time.
+    assert speed_factor_schedule(None) == [4.0]
+    assert speed_factor_schedule("4") == [4.0]
+    # A manual dispatch flies exactly the factor it asks for.
+    assert speed_factor_schedule("2") == [2.0]
     assert speed_factor_schedule("1") == [1.0]
     # 3 is equally far from 4 and 2; the ladder's first minimum wins (4).
     assert speed_factor_schedule("3")[0] == 4.0
-    assert speed_factor_schedule("nope") == [4.0, 2.0, 1.0]
+    assert speed_factor_schedule("nope") == [4.0]
 
 
 def test_offboard_hold_requires_nav_state_through_touchdown():

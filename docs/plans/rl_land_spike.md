@@ -319,7 +319,8 @@ every factor (patched `px4-rc.gzsim` log line).
 | 1 | 1.00 | 1.00 | 48.9 s / 49.0 s | 14 to the end, 0 | 21.5 deg | -0.0010 m/s |
 
 4x now lands at the same sim time as 1x with Offboard held, so e2e moved to
-4x (`scripts/ci_e2e.sh`). The runner only reaches about 3.4x, which is
+4x (`scripts/ci_e2e.sh`) and the spike workflow flies 4x only (a manual
+dispatch can still ask for 2 or 1). The runner only reaches about 3.4x, which is
 fine because everything runs on sim time. Still open: the pitch overshoot
 (the 2x peak is 77 deg, and no factor stays inside the box) and throttle
 having no effect on the ground (`/fmu/out/actuator_motors` is not on the

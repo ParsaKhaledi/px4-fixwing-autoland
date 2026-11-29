@@ -18,6 +18,6 @@
 | `build_validation_report.py` | renders `docs/validation_report.md` to PDF the same way |
 | `check_readmes.py` | every folder has a README |
 | `rl_land_spike.py` | record the §1.4 Offboard ground experiments, including whether Offboard survives touchdown; writes no numbers when ROS is absent |
-| `ci_rl_land_spike.sh` | dispatch-only cpu-profile runner for that spike (`PX4_SIM_SPEED_FACTOR` 4, then 2, then 1). See [docs/plans/rl_land_spike.md](../docs/plans/rl_land_spike.md) |
+| `ci_rl_land_spike.sh` | dispatch-only cpu-profile runner for that spike (`PX4_SIM_SPEED_FACTOR` 4 only; a manual dispatch can fly 2 or 1). See [docs/plans/rl_land_spike.md](../docs/plans/rl_land_spike.md) |
 | `check_coverage_table.py` | every row in docs/coverage.md names an existing test |
 | `cleanup/` | modular Python cleanup (`python3 -m scripts.cleanup --help`) |
