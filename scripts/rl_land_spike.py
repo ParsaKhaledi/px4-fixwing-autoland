@@ -28,7 +28,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mission_service.pitch_limits import bounds_rad, clamp_pitch_command
+# The CI host imports this file to read the speed ladder before Docker starts.
+# mission_service is not installed there. The flight container has the package.
+_MISSION_SRC = Path(__file__).resolve().parents[1] / "src" / "mission_service"
+if _MISSION_SRC.is_dir() and str(_MISSION_SRC) not in sys.path:
+    sys.path.insert(0, str(_MISSION_SRC))
+
+from mission_service.pitch_limits import bounds_rad, clamp_pitch_command  # noqa: E402
 
 # Topic strings that mission_service.topics does not publish yet.
 # PX4 v1.17.0 dds_topics.yaml subscriptions, MESSAGE_VERSION 0 (no _v1).
