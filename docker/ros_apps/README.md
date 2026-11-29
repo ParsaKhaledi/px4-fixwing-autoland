@@ -13,4 +13,5 @@ One image for all ROS 2 Python apps (`mission_service`, `fake_rl`, `e2e_grader`)
 | File | Purpose |
 |---|---|
 | `entrypoint.sh` | sources ROS 2 and the overlay, then runs the command |
+| `clock_healthcheck.py` | `clock_bridge` healthcheck: healthy once one non-zero `/clock` message reaches ROS 2; the failure reason lands in `docker inspect` `.State.Health.Log` |
 | `healthcheck.py` | reads the heartbeat file written by the node (`HEALTH_FILE`) and fails if it is stale or the PX4 link is down |

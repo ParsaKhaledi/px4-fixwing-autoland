@@ -36,11 +36,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-pip pyt
 COPY --from=build /ws/install /ws/install
 COPY docker/ros_apps/entrypoint.sh /usr/local/bin/ros_entrypoint.sh
 COPY docker/ros_apps/healthcheck.py /usr/local/bin/ros_healthcheck.py
+COPY docker/ros_apps/clock_healthcheck.py /usr/local/bin/clock_healthcheck.py
 ARG APP_UID=1000
 ARG APP_GID=1000
 RUN (getent group "${APP_GID}" || groupadd -g "${APP_GID}" app) \
     && (id -u "${APP_UID}" >/dev/null 2>&1 || useradd -l -m -u "${APP_UID}" -g "${APP_GID}" app) \
-    && chmod +x /usr/local/bin/ros_entrypoint.sh /usr/local/bin/ros_healthcheck.py \
+    && chmod +x /usr/local/bin/ros_entrypoint.sh /usr/local/bin/ros_healthcheck.py /usr/local/bin/clock_healthcheck.py \
     && mkdir -p /artifacts && chown "${APP_UID}:${APP_GID}" /artifacts
 USER ${APP_UID}:${APP_GID}
 ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp \

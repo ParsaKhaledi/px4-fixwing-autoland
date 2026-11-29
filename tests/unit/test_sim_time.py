@@ -35,6 +35,9 @@ def test_compose_bridges_gazebo_clock_and_turns_sim_time_on(compose):
     assert bridge["network_mode"] == "service:px4_sitl"
     assert set(bridge["profiles"]) == {"cpu", "gpu", "gui"}
     assert svcs["mission_service"]["depends_on"]["clock_bridge"]["condition"] == "service_healthy"
+    # Different users get different default gz partitions: pin one name.
+    for name in ("px4_sitl", "clock_bridge", "gz_gui", "gz_gui_gpu"):
+        assert svcs[name]["environment"]["GZ_PARTITION"] == "${GZ_PARTITION:-fwrl}", name
     # Every ROS node reads the same switch, so their clocks agree.
     for name in ("mission_service", "fake_rl", "e2e_grader", "clock_bridge"):
         assert svcs[name]["environment"][ENV_VAR] == "${USE_SIM_TIME:-true}", name

@@ -97,6 +97,23 @@ gz_physics() {
     | sed -E 's/^[^|]*\| //' | tr '\n' ' ' || true
 }
 
+# Why the stack did not come up: clock_bridge health log (stderr of
+# clock_healthcheck.py), its own output, and whether Gazebo publishes /clock.
+dump_clock_bridge() {
+  local cid
+  cid="$(first_line "$(compose ps -a -q clock_bridge || true)")"
+  echo "----- clock_bridge health -----"
+  if [[ -n "${cid}" ]]; then
+    docker inspect -f '{{json .State.Health}}' "${cid}" 2>/dev/null || true
+    docker logs --tail 40 "${cid}" 2>&1 || true
+  fi
+  cid="$(first_line "$(compose ps -q px4_sitl || true)")"
+  if [[ -n "${cid}" ]]; then
+    echo "----- gz topics in px4_sitl -----"
+    docker exec "${cid}" bash -c 'timeout 10 gz topic -l 2>&1 | head -20; timeout 10 gz topic -e -t /clock -n 1 2>&1 | head -5' || true
+  fi
+}
+
 first_line() {
   local text="$1"
   printf '%s\n' "${text}" | awk 'NF { print; exit }'
@@ -150,7 +167,12 @@ for factor in "${FACTORS[@]}"; do
   SPIKE_SPEED_NOTES="${NOTES}"
   export SPIKE_SPEED_NOTES
   compose down -v --remove-orphans >/dev/null 2>&1 || true
-  compose up -d --no-build micro_xrce_agent px4_sitl mission_service
+  if ! compose up -d --no-build micro_xrce_agent px4_sitl mission_service; then
+    dump_clock_bridge
+    NOTES="${NOTES}factor ${factor}: compose up failed (see clock_bridge dump). "
+    echo "spike: ${factor} compose up failed"
+    continue
+  fi
 
   healthy=0
   for _ in $(seq 1 36); do

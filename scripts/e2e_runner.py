@@ -127,6 +127,23 @@ def exited_services(env: dict[str, str]) -> dict[str, int]:
     return codes
 
 
+def log_clock_bridge_health(env: dict[str, str]) -> None:
+    """Print clock_bridge's healthcheck log, so an unhealthy /clock bridge says why."""
+    cid = compose("ps", "-a", "-q", "clock_bridge", env=env, capture=True).stdout.strip().splitlines()
+    if not cid:
+        return
+    try:
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{json .State.Health}}", cid[0]],
+            text=True,
+            capture_output=True,
+            check=False,
+        ).stdout.strip()
+    except OSError:  # no docker CLI (unit tests mock compose only)
+        return
+    log("clock_bridge_health", health=out[-2000:])
+
+
 def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, str]) -> Attempt:
     run_id = f"{dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%SZ')}-{mode}-{scenario}"
     env = base_env | {
@@ -150,6 +167,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     except subprocess.TimeoutExpired:
         timed_out = True
     codes = exited_services(env)
+    log_clock_bridge_health(env)
     logs = compose("logs", "--no-color", "--timestamps", env=env, capture=True).stdout
     (run_dir / "compose.log").write_text(logs, encoding="utf-8")
     (run_dir / "exit_codes.json").write_text(json.dumps(codes, indent=2), encoding="utf-8")
