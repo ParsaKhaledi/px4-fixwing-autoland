@@ -305,5 +305,22 @@ Diagnostics: each ladder report now has `clock_source`, `sim_clock`
 (PX4 vs wall span, achieved speed factor, landed time on both clocks),
 `gz_stats` (`real_time_factor` from `gz topic -e /world/default/stats`) and
 `gz_physics` (the gravity and step size the patched script sent). The
-spike's `--duration-s` stays a wall-clock budget. Results go here after the
-next ladder run; until then the tests stay at 1x.
+spike's `--duration-s` stays a wall-clock budget.
+
+Ladder on `142b065`, run
+[46263595900](https://github.com/ParsaKhaledi/px4-fixwing-autoland/actions/runs/46263595900),
+all on ROS sim time. Gazebo got gravity (0, 0, -9.8) and step 0.004 s at
+every factor (patched `px4-rc.gzsim` log line).
+
+| Factor | Achieved speed (PX4/wall) | gz RTF during climb | Landed (sim / wall) | nav_state after first Offboard | Peak pitch | Ground throttle delta |
+|---|---|---|---|---|---|---|
+| 4 | 3.37 | 1.24 to 3.19 | 50.2 s / 14.6 s | 14 to the end, 0 non-Offboard samples after touchdown | 26.4 deg | -0.0003 m/s |
+| 2 | 1.97 | 2.00 | 51.9 s / 26.3 s | 14 to the end, 0 | 77.3 deg | +0.0027 m/s |
+| 1 | 1.00 | 1.00 | 48.9 s / 49.0 s | 14 to the end, 0 | 21.5 deg | -0.0010 m/s |
+
+4x now lands at the same sim time as 1x with Offboard held, so e2e moved to
+4x (`scripts/ci_e2e.sh`). The runner only reaches about 3.4x, which is
+fine because everything runs on sim time. Still open: the pitch overshoot
+(the 2x peak is 77 deg, and no factor stays inside the box) and throttle
+having no effect on the ground (`/fmu/out/actuator_motors` is not on the
+v1.17 DDS bridge, so the motor output is still unseen).

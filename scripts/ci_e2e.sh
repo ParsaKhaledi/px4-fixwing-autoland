@@ -27,4 +27,9 @@ if [[ ! -f .env ]]; then
       -e "s/^HOST_GID=.*/HOST_GID=${HOST_GID}/" \
       .env.example > .env
 fi
+# e2e flies at 4x by default (owner decision 2026-11-29). Run 46263595900 on
+# 142b065, with ROS sim time and the gravity patch, landed at 50.2 s sim at 4x
+# against 48.9 s at 1x, Offboard held to the stop at both, peak pitch 26 vs
+# 22 deg. Set PX4_SIM_SPEED_FACTOR=1 to fly realtime.
+export PX4_SIM_SPEED_FACTOR="${PX4_SIM_SPEED_FACTOR:-4}"
 exec python3 scripts/e2e_runner.py --mode "${1:-px4_land}" ${2:+--scenario "$2"}

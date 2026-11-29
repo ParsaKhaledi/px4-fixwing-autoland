@@ -18,7 +18,9 @@ including whether Offboard survives touchdown). A pull-request run flies
 `PX4_SIM_SPEED_FACTOR` 4, then 2, then 1. Realtime stays on that ladder:
 on `3263b6f` the 4x capture never set `landed`, and the 1x capture did.
 `workflow_dispatch` with `speed_factor` 1 runs realtime only. The e2e job
-does not set the variable, so Compose keeps it at 1. The JSON and markdown
+flies at 4x: `scripts/ci_e2e.sh` exports `PX4_SIM_SPEED_FACTOR=4` unless it
+is already set. That needs the ROS sim-time path (`clock_bridge`,
+`USE_SIM_TIME`) and the v1.17 gravity patch; see docs/plans/rl_land_spike.md. The JSON and markdown
 are printed in the job log and the step summary. The artifact upload uses
 `continue-on-error`.
 
