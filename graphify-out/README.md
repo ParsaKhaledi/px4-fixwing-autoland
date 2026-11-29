@@ -1,8 +1,8 @@
 # graphify knowledge graph
 
-Code knowledge graph of this repository, built with `graphifyy` 0.9.114
-(`pip install graphifyy`). This run is AST only: 1061 nodes, 2302 edges,
-62 communities, from commit `6d59932`. No LLM was used, so communities stay
+Code knowledge graph of this repository, built with `graphifyy` 0.9.122
+(`pip install graphifyy`). This run is AST only: 1647 nodes, 3530 edges,
+96 communities, from commit `4d4ecaf`. No LLM was used, so communities stay
 numbered. Docs, Dockerfiles, and images are not in the graph.
 
 | File | What it is |
