@@ -1,4 +1,4 @@
-# EXPERIMENTAL strict GPS-only variant (not verified in this repo).
+# PX4 v1.18. EXPERIMENTAL strict GPS-only variant (not verified in this repo).
 # Same as gps_only_fw.params but the EKF uses *nothing* except GNSS and the IMU:
 # no barometer, no magnetometer heading, no airspeed/sideslip fusion. Heading is
 # aligned from GNSS velocity after takeoff, which makes a runway takeoff risky.
@@ -10,7 +10,7 @@ EKF2_BARO_CTRL 0
 EKF2_EV_CTRL 0
 EKF2_OF_CTRL 0
 EKF2_RNG_CTRL 0
-EKF2_AGP_CTRL 0
+EKF2_AGP0_CTRL 0
 EKF2_DRAG_CTRL 0
 EKF2_MAG_TYPE 5
 EKF2_ARSP_THR 0
@@ -26,11 +26,14 @@ FW_LND_ANG 5
 FW_LND_USETER 0
 FW_LND_ABORT 0
 COM_OF_LOSS_T 1.0
-# uXRCE-DDS timestamp sync off. PX4 v1.17 ROS 2 guide: with ROS nodes on
+# uXRCE-DDS timestamp sync off. PX4 v1.18 ROS 2 guide: with ROS nodes on
 # Gazebo's /clock (USE_SIM_TIME), PX4 must not shift timestamps toward the
 # host clock, which runs at a different rate when PX4_SIM_SPEED_FACTOR != 1.
 # Offboard setpoints are stamped 0, so PX4 stamps them on receipt either way.
 UXRCE_DDS_SYNCT 0
+# v1.18: stick-speed override (replaces COM_RC_OVERRIDE / COM_RC_STICK_OV).
+# Negative disables it, including in offboard. No RC in this sim.
+MAN_OVERRIDE_SPD -1
 COM_OBL_RC_ACT 5
 COM_RC_IN_MODE 4
 NAV_DLL_ACT 0

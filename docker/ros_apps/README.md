@@ -3,7 +3,7 @@
 One image for all ROS 2 Python apps (`mission_service`, `fake_rl`, `e2e_grader`).
 
 **Build stage** (`ros:jazzy-ros-base-noble`): colcon-builds `px4_msgs`
-(tag `v1.17.0`, which matches the PX4 firmware) and the three packages in `src/`.
+(tag `v1.18.0`, which matches the PX4 firmware) and the three packages in `src/`.
 
 **Runtime stage**:
 - the install space, `python3-yaml`, `pymavlink==2.4.50` and `ros-jazzy-ros-gz-bridge` (the `clock_bridge` service: Gazebo `/clock` to ROS 2 for `use_sim_time`)

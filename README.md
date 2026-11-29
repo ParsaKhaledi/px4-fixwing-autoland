@@ -8,7 +8,7 @@ waypoint 2, then RTL. The aircraft stops past the red landing target. Video:
 [docs/media/demo.mp4](docs/media/demo.mp4).*
 
 A Docker Compose simulation of a fixed-wing landing for an external
-reinforcement-learning service. PX4 v1.17 SITL flies the `gz_rc_cessna` in
+reinforcement-learning service. PX4 v1.18 SITL flies the `gz_rc_cessna` in
 Gazebo Harmonic. ROS 2 Jazzy talks to PX4 through Micro XRCE-DDS. The RL
 policy is not in this repository. A fake RL covers the tests.
 
@@ -77,7 +77,7 @@ ones you are most likely to touch (all keys are in
 COMPOSE_PROFILES=cpu          # cpu (headless) | gui (X11) | gpu (NVIDIA, untested)
 IMAGE_REGISTRY=fwrl           # keep fwrl so a local build stays on this machine
 IMAGE_TAG=0.1.0
-PX4_TAG=v1.17.0
+PX4_TAG=v1.18.0
 ROS_TAG=jazzy-ros-base-noble
 XRCE_AGENT_TAG=v2.4.3
 QGC_VERSION=v5.1.5
@@ -200,7 +200,7 @@ this needs are in [docs/ci.md](docs/ci.md).
 | [docs/media/](docs/media.md) | Flight GIF, MP4, and stills |
 | [graphify-out/](docs/graphify.md) | Code knowledge graph for agents |
 
-Pinned: PX4 `v1.17.0`, px4_msgs `v1.17.0`, ROS 2 Jazzy, Gazebo Harmonic,
+Pinned: PX4 `v1.18.0`, px4_msgs `v1.18.0`, ROS 2 Jazzy, Gazebo Harmonic,
 Micro XRCE-DDS Agent `v2.4.3`, QGroundControl `v5.1.5`, pymavlink `2.4.50`.
 
 Troubleshooting: [docs/troubleshooting.md](docs/troubleshooting.md).

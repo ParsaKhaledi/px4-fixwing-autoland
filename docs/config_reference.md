@@ -57,7 +57,7 @@ the mission service exits with code 2.
 | `COMPOSE_PROFILES` | cpu | `cpu`, `gui`, `gpu`, with `,test` optional |
 | `IMAGE_REGISTRY` | fwrl | image name prefix. CI sets `ghcr.io/parsakhaledi`. Empty uses `fwrl` |
 | `IMAGE_TAG` | 0.1.0 | tag. Local builds use `0.1.0`. CI sets the commit sha |
-| `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.17.0, v1.17.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
+| `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.18.0, v1.18.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
 | `HOST_UID` / `HOST_GID` | 1000 | runtime user of `mission_service`, `fake_rl` and `e2e_grader`, and the build-time uid of the images. Scripts set this from `id -u` / `id -g`. CI images stay uid 1000; the e2e job overrides the runtime user |
 | `RUN_ID` | generated | names the artifacts folder |
 | `ARTIFACTS_HOST_DIR` | ../artifacts | host artifacts folder, relative to `docker/` |

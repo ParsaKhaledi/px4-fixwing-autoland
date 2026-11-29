@@ -63,7 +63,7 @@ def test_dockerfiles_multistage_and_non_root(root):
 
 def test_pinned_versions(root):
     env = (root / ".env.example").read_text()
-    assert "PX4_TAG=v1.17.0" in env and "PX4_MSGS_TAG=v1.17.0" in env and "ROS_TAG=jazzy-ros-base-noble" in env
+    assert "PX4_TAG=v1.18.0" in env and "PX4_MSGS_TAG=v1.18.0" in env and "ROS_TAG=jazzy-ros-base-noble" in env
     px4 = (root / "docker/px4_sitl/Dockerfile").read_text()
     # Harmonic via the sim packages. The gz-harmonic metapackage is every -dev package.
     assert "gz-sim8-cli" in px4 and "libgz-transport13-dev" in px4

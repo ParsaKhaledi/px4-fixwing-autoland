@@ -22,7 +22,7 @@ x-common-env: &common-env
   RMW_IMPLEMENTATION: rmw_fastrtps_cpp
   # Every ROS node runs on Gazebo's /clock (clock_bridge service). Read by
   # mission_service.sim_time. All nodes must agree, or rl_gate rejects every
-  # RlCommand as stale. https://docs.px4.io/v1.17/en/ros2/user_guide.html
+  # RlCommand as stale. https://docs.px4.io/v1.18/en/ros2/user_guide.html
   USE_SIM_TIME: ${USE_SIM_TIME:-true}
 
 x-ros-app: &ros-app
@@ -36,7 +36,7 @@ x-ros-app: &ros-app
     dockerfile: docker/ros_apps/Dockerfile
     args:
       ROS_TAG: ${ROS_TAG:-jazzy-ros-base-noble}
-      PX4_MSGS_TAG: ${PX4_MSGS_TAG:-v1.17.0}
+      PX4_MSGS_TAG: ${PX4_MSGS_TAG:-v1.18.0}
       APP_UID: ${HOST_UID:-1000}
       APP_GID: ${HOST_GID:-1000}
   networks: [simnet]
@@ -84,7 +84,7 @@ services:
       context: ..
       dockerfile: docker/px4_sitl/Dockerfile
       args:
-        PX4_TAG: ${PX4_TAG:-v1.17.0}
+        PX4_TAG: ${PX4_TAG:-v1.18.0}
         APP_UID: ${HOST_UID:-1000}
         APP_GID: ${HOST_GID:-1000}
         # 0 skips the Fuel download. Baylands then has no meshes.
@@ -106,7 +106,7 @@ services:
       PX4_GZ_WORLD: ${PX4_GZ_WORLD:-default}
       PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
       PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
-      # 0 m, not 488 m: see .env.example. TECS in PX4 v1.17 does not absorb the step.
+      # 0 m, not 488 m: see .env.example. Kept as the safe default (v1.17 TECS did not absorb the step).
       PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"

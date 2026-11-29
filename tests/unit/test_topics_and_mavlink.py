@@ -1,4 +1,4 @@
-"""Topic names (PX4 v1.17 versioned suffixes) and MAVLink param decoding."""
+"""Topic names (PX4 v1.18 versioned suffixes) and MAVLink param decoding."""
 
 import struct
 
@@ -11,11 +11,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_versioned_px4_topics_have_suffix():
-    # MESSAGE_VERSION = 1 in PX4 v1.17.0 msg/versioned/*.msg
-    assert topics.VEHICLE_STATUS.endswith("vehicle_status_v1")
+    # MESSAGE_VERSION in PX4 / px4_msgs v1.18.0
+    assert topics.VEHICLE_STATUS.endswith("vehicle_status_v4")
     assert topics.VEHICLE_LOCAL_POSITION.endswith("vehicle_local_position_v1")
     assert topics.HOME_POSITION.endswith("home_position_v1")
     assert topics.AIRSPEED_VALIDATED.endswith("airspeed_validated_v1")
+    assert topics.VEHICLE_COMMAND_ACK.endswith("vehicle_command_ack_v1")
     # version 0 -> no suffix
     for t in (
         topics.VEHICLE_GLOBAL_POSITION,

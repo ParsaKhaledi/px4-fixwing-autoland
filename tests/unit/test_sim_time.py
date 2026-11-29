@@ -1,4 +1,4 @@
-"""Sim-time wiring: one env switch, /clock bridge, PX4 sync off, gravity patch."""
+"""Sim-time wiring: one env switch, /clock bridge, PX4 sync off; gravity fix is upstream in v1.18."""
 
 import pytest
 import yaml
@@ -29,7 +29,7 @@ def compose(root):
 def test_compose_bridges_gazebo_clock_and_turns_sim_time_on(compose):
     svcs = compose["services"]
     bridge = svcs["clock_bridge"]
-    # PX4 v1.17 ROS 2 guide: /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock.
+    # PX4 v1.18 ROS 2 guide: /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock.
     assert "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock" in bridge["command"]
     # gz-transport discovery on localhost with Gazebo, like gz_gui.
     assert bridge["network_mode"] == "service:px4_sitl"
@@ -49,12 +49,10 @@ def test_shipped_params_turn_uxrce_time_sync_off(root, name):
     assert specs["UXRCE_DDS_SYNCT"] == 0.0
 
 
-def test_px4_image_applies_the_gravity_patch(root):
-    patch = (root / "docker/px4_sitl/patches/0001-gzsim-preserve-physics-on-speed-factor.patch").read_text()
-    # The set_physics request carries gravity and the step size, not only the factor.
-    request = "real_time_factor: ${PX4_SIM_SPEED_FACTOR}, max_step_size: ${MAX_STEP_SIZE}, gravity:"
-    assert any(line.startswith("+") and request in line for line in patch.splitlines())
+def test_px4_v118_includes_upstream_gravity_fix(root):
+    # PX4#27488 is in v1.18.0, so the v1.17 backport patch is not applied.
+    patch = root / "docker/px4_sitl/patches/0001-gzsim-preserve-physics-on-speed-factor.patch"
+    assert not patch.exists()
     dockerfile = (root / "docker/px4_sitl/Dockerfile").read_text()
-    assert "git apply --verbose /tmp/px4_patches/*.patch" in dockerfile
-    # Applied before the compile, so ROMFS reaches build/.../etc.
-    assert dockerfile.index("px4_patches") < dockerfile.index("make px4_sitl_default")
+    assert "git apply --verbose /tmp/px4_patches/*.patch" not in dockerfile
+    assert "27488" in dockerfile and "v1.18.0" in dockerfile

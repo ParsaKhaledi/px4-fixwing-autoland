@@ -7,7 +7,7 @@ Run Compose from the repository root so `.env` is read.
 | Image | What it contains |
 |---|---|
 | `fwrl/micro_xrce_agent:0.1.0` | Micro XRCE-DDS Agent v2.4.3, UDP port 8888 |
-| `fwrl/px4_sitl:0.1.0` | PX4 v1.17.0 SITL and Gazebo Harmonic, airframe 4003 `gz_rc_cessna` |
+| `fwrl/px4_sitl:0.1.0` | PX4 v1.18.0 SITL and Gazebo Harmonic, airframe 4003 `gz_rc_cessna` |
 | `fwrl/ros_apps:0.1.0` | ROS 2 Jazzy, `mission_service`, `fake_rl`, and the grader |
 | `fwrl/qgc:0.1.0` | QGroundControl v5.1.5 |
 

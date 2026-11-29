@@ -49,5 +49,5 @@ read `GRAPH_REPORT.md` anyway, then open the files it names.
 
 When changing mission or SITL behavior, follow
 `.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against
-`docs.px4.io` (prefer the v1.17 guide) and `PX4/px4_msgs` before inventing
+`docs.px4.io` (prefer the v1.18 guide) and `PX4/px4_msgs` before inventing
 modes, topics, or message fields.

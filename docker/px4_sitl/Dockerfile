@@ -1,16 +1,16 @@
 # syntax=docker/dockerfile:1.7
-# PX4 SITL (v1.17.0) + Gazebo Harmonic, headless by default.
+# PX4 SITL (v1.18.0) + Gazebo Harmonic, headless by default.
 # Stage 1 compiles the SITL binary. Stage 2 keeps only that binary, the Gazebo
 # models and the Harmonic runtime libraries the GPS-only plane actually loads.
 # No OpenCV, no camera/GStreamer stack, no gz-harmonic metapackage: that
 # metapackage is every Gazebo -dev package plus Python bindings.
-# Pinned versions: Ubuntu 24.04 (noble), PX4 v1.17.0, Gazebo Harmonic
+# Pinned versions: Ubuntu 24.04 (noble), PX4 v1.18.0, Gazebo Harmonic
 # (gz-sim 8). For fully reproducible builds replace the base tag with its
 # digest (ubuntu:24.04@sha256:...).
 
 ARG UBUNTU_TAG=24.04
 FROM ubuntu:${UBUNTU_TAG} AS build
-ARG PX4_TAG=v1.17.0
+ARG PX4_TAG=v1.18.0
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -55,12 +55,9 @@ RUN grep -Ev '^(matplotlib|pandas|sympy)([=<>!]|$)' \
     && rm /tmp/requirements.txt
 
 WORKDIR /px4
-# Local patches on the pinned tag, applied before the compile so ROMFS changes
-# reach build/px4_sitl_default/etc. See docker/px4_sitl/patches/README.md.
-# 0001: PX4_SIM_SPEED_FACTOR no longer zeroes gravity (PX4 #27480 / #27488).
-COPY docker/px4_sitl/patches /tmp/px4_patches
-RUN git apply --verbose /tmp/px4_patches/*.patch \
-    && grep -q 'Preserving physics' ROMFS/px4fmu_common/init.d-posix/px4-rc.gzsim
+# No local patches on v1.18.0: PX4#27488 (fix for #27480) is already in this
+# tag, so PX4_SIM_SPEED_FACTOR no longer zeroes Gazebo gravity/max_step_size.
+# See docker/px4_sitl/patches/README.md if a future backport is needed.
 # The optical-flow plugin's CMake does find_package(OpenCV REQUIRED) and the
 # camera plugin needs GStreamer. Neither is used. A dummy target remains
 # because the gz_<model> helper targets DEPENDS on the name px4_gz_plugins.

@@ -38,7 +38,7 @@ import math
 import os
 from dataclasses import dataclass, field
 
-# PX4 v1.17 VehicleStatus.nav_state (NAVIGATION_STATE_OFFBOARD).
+# PX4 v1.18 VehicleStatus.nav_state (NAVIGATION_STATE_OFFBOARD is still 14).
 NAV_STATE_OFFBOARD = 14
 # Owner decision 2026-11-28: nominal control stays in Offboard until this stop.
 STOP_SPEED_MPS = 0.2

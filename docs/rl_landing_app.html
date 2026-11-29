@@ -165,7 +165,7 @@
 
 <p>Put the app on the same ROS 2 graph as <code>mission_service</code>. Transport is ROS 2 Jazzy DDS. <code>ROS_DOMAIN_ID</code> defaults to 0. The RMW is <code>rmw_fastrtps_cpp</code>. Containers set <code>FASTDDS_BUILTIN_TRANSPORTS</code> to <code>UDPv4</code>, because shared memory does not cross container boundaries.</p>
 
-<p>The Docker network is the bridge named <code>fwrl_simnet</code>. The image that already builds the messages is <code>fwrl/ros_apps</code>, from <code>docker/ros_apps/Dockerfile</code>. That image builds <code>px4_msgs</code> at v1.17.0 and the package <code>rl_landing_interfaces</code>.</p>
+<p>The Docker network is the bridge named <code>fwrl_simnet</code>. The image that already builds the messages is <code>fwrl/ros_apps</code>, from <code>docker/ros_apps/Dockerfile</code>. That image builds <code>px4_msgs</code> at v1.18.0 and the package <code>rl_landing_interfaces</code>.</p>
 
 <p>Copy the <code>fake_rl</code> service in <code>docker/compose.yaml</code>. Use your image, or that image with your command. Join <code>simnet</code>. Start after <code>mission_service</code> is healthy. You can also run the node on the host if the domain id matches.</p>
 

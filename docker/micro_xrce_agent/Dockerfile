@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Micro XRCE-DDS Agent v2.4.3 (the version PX4's ROS 2 user guide pins for v1.17).
+# Micro XRCE-DDS Agent v2.4.3 (PX4 v1.18 ROS 2 guide pin for Jazzy, default DDS v2 client).
 ARG UBUNTU_TAG=24.04
 FROM ubuntu:${UBUNTU_TAG} AS build
 ARG XRCE_AGENT_TAG=v2.4.3

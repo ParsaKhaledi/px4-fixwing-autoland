@@ -7,7 +7,7 @@
 | `fake_rl` | ament_python | reference / fault-injecting RL client and the SITL grader (test profile) |
 | `rl_agent` | plain Python, not a ROS package | extracted RL core (`rl_agent.zip`, commit `46703f7`). Not wired to the mission yet |
 
-`docker/ros_apps/Dockerfile` builds all three with `px4_msgs` v1.17.0.
+`docker/ros_apps/Dockerfile` builds all three with `px4_msgs` v1.18.0.
 
 The core logic in `mission_service/mission_service/{state_machine,rl_gate,config,geo,…}.py`
 and `fake_rl/fake_rl/{brain,grading}.py` does not depend on ROS. It is unit tested

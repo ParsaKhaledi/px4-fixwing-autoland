@@ -23,7 +23,7 @@ NAN = float("nan")
 def px4_time_us(node: Any) -> int:
     """Stamp ``/fmu/in`` messages with 0 so PX4 writes its own clock.
 
-    PX4 v1.17 ``Tools/msg/templates/ucdr/msg.h.em`` sets a zero ``timestamp``
+    PX4 ``Tools/msg/templates/ucdr/msg.h.em`` sets a zero ``timestamp``
     to ``hrt_absolute_time()`` when the uXRCE client deserializes it. A
     non-zero stamp is shifted by the bridge time offset. That offset does
     not track lockstep when ``PX4_SIM_SPEED_FACTOR`` is above 1, and
@@ -61,7 +61,7 @@ def offboard_mode_msg(stamp_us: int) -> OffboardControlMode:
     climb-rate, velocity, attitude and rate control while leaving the
     FixedWingModeManager in FW_POSCTRL_MODE_OTHER, so it does not publish its own
     lateral/longitudinal setpoints; FwLateralLongitudinalControl then follows ours.
-    (PX4 v1.17: commander ModeUtil/control_mode.cpp, FixedWingModeManager.cpp.)
+    (PX4 v1.18: commander ModeUtil/control_mode.cpp, FixedWingModeManager.cpp.)
     """
     m = OffboardControlMode()
     m.timestamp = stamp_us

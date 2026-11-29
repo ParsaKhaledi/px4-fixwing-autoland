@@ -33,6 +33,6 @@ setpoints, then switches PX4 to Offboard. The contract, units, and rates are
 | `/rl_landing/request` | RL to mission | `TAKEOVER`, `RELEASE`, `ABORT` |
 | `/rl_landing/command` | RL to mission | course, height, airspeed while in control |
 
-PX4 topics use the v1.17 `_v1` names where the firmware versions them. The
+PX4 topics use the v1.18 versioned names (`vehicle_status_v4`, `vehicle_command_ack_v1`, and `_v1` for the other versioned messages). The
 list is [architecture.md](architecture.md). MAVLink on UDP 14580 is only for
 parameter read-back, the home position, and the mission upload.
