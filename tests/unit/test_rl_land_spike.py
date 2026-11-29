@@ -8,10 +8,12 @@ from scripts.rl_land_spike import (
     EXPERIMENTS,
     main,
     not_executed_report,
+    pitch_dt_s,
     pitch_rad_from_quaternion,
     publish_period_s,
     reduce_samples,
     render_markdown,
+    sim_clock_summary,
     speed_factor_schedule,
     ulog_contains_groundtruth,
 )
@@ -45,6 +47,40 @@ def test_publish_period_stays_inside_the_offboard_timeout():
     assert publish_period_s(4.0) == pytest.approx(0.05)
     # Factor 8 would be 0.025 s wall so the sim gap is still 0.2 s.
     assert publish_period_s(8.0) == pytest.approx(0.025)
+
+
+def test_sim_time_period_ignores_the_speed_factor():
+    # On Gazebo's /clock the timer is already in PX4 seconds: 20 Hz everywhere.
+    for factor in (1.0, 2.0, 4.0, 8.0):
+        assert publish_period_s(factor, sim_time=True) == pytest.approx(0.05)
+        assert pitch_dt_s(factor, sim_time=True) == pytest.approx(0.05)
+
+
+def test_wall_clock_pitch_dt_is_px4_seconds_per_heartbeat():
+    # One 0.05 s wall period is 0.2 s of PX4 time at factor 4.
+    assert pitch_dt_s(1.0) == pytest.approx(0.05)
+    assert pitch_dt_s(4.0) == pytest.approx(0.2)
+
+
+def test_sim_clock_summary_measures_the_achieved_speed():
+    # 10 wall seconds, 40 PX4 seconds: the sim really ran at 4x. Landed at
+    # 5 s wall / 20 s PX4.
+    rows = [
+        {"wall_s": 100.0, "px4_timestamp_us": 1_000_000, "landed": False},
+        {"wall_s": 105.0, "px4_timestamp_us": 21_000_000, "landed": True},
+        {"wall_s": 110.0, "px4_timestamp_us": 41_000_000, "landed": True},
+    ]
+    out = sim_clock_summary(rows)
+    assert out["px4_span_s"] == pytest.approx(40.0)
+    assert out["wall_span_s"] == pytest.approx(10.0)
+    assert out["achieved_speed_factor"] == pytest.approx(4.0)
+    assert out["first_landed_wall_s"] == pytest.approx(5.0)
+    assert out["first_landed_px4_s"] == pytest.approx(20.0)
+
+
+def test_sim_clock_summary_stays_null_without_both_clocks():
+    out = sim_clock_summary([{"wall_s": 1.0}, {"px4_timestamp_us": 5}])
+    assert all(value is None for value in out.values())
 
 
 def test_pitch_of_identity_and_pure_pitch():

@@ -74,6 +74,29 @@ services:
 EOF
 }
 
+# Achieved real_time_factor from Gazebo's world stats (diagnostic A).
+# Prints "rtf=<min>..<max> n=<count>" from a few stats messages, or a note.
+gz_rtf() {
+  local cid
+  cid="$(first_line "$(compose ps -q px4_sitl || true)")"
+  if [[ -z "${cid}" ]]; then
+    echo "px4_sitl not running"
+    return 0
+  fi
+  docker exec "${cid}" bash -c \
+    'timeout 15 gz topic -e -t "/world/${PX4_GZ_WORLD:-default}/stats" -n 5 2>&1' \
+    | awk '/real_time_factor:/ { v=$2; n++; if (min=="" || v<min) min=v; if (max=="" || v>max) max=v }
+           END { if (n) printf "rtf=%s..%s n=%d\n", min, max, n; else print "no stats message" }' \
+    || echo "gz topic failed"
+}
+
+# The physics request the patched px4-rc.gzsim sent (gravity, step, factor).
+gz_physics() {
+  compose logs --no-color px4_sitl 2>/dev/null \
+    | grep -E 'Setting simulation speed factor|Preserving physics' \
+    | sed -E 's/^[^|]*\| //' | tr '\n' ' ' || true
+}
+
 first_line() {
   local text="$1"
   printf '%s\n' "${text}" | awk 'NF { print; exit }'
@@ -179,6 +202,10 @@ for factor in "${FACTORS[@]}"; do
     continue
   fi
 
+  # Measured, not requested: what Gazebo reached and the physics PX4 sent.
+  SPIKE_GZ_STATS="climb: $(gz_rtf)"
+  SPIKE_GZ_PHYSICS="$(gz_physics)"
+  echo "spike: x${factor} ${SPIKE_GZ_STATS} | ${SPIKE_GZ_PHYSICS:-no physics log line}"
   compose stop mission_service || true
   duration=$((120 + 360 / factor))
   set +e
@@ -186,6 +213,8 @@ for factor in "${FACTORS[@]}"; do
     -v "${PWD}/scripts:/ws/scripts:ro" \
     -e "SPIKE_SPEED_FACTOR=${factor}" \
     -e "SPIKE_SPEED_NOTES=${SPIKE_SPEED_NOTES}" \
+    -e "SPIKE_GZ_STATS=${SPIKE_GZ_STATS}" \
+    -e "SPIKE_GZ_PHYSICS=${SPIKE_GZ_PHYSICS}" \
     -e HOME=/tmp \
     mission_service \
     python3 /ws/scripts/rl_land_spike.py \

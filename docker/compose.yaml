@@ -20,6 +20,10 @@ x-common-env: &common-env
   # Shared-memory transport does not work across containers; force UDP.
   FASTDDS_BUILTIN_TRANSPORTS: UDPv4
   RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+  # Every ROS node runs on Gazebo's /clock (clock_bridge service). Read by
+  # mission_service.sim_time. All nodes must agree, or rl_gate rejects every
+  # RlCommand as stale. https://docs.px4.io/v1.17/en/ros2/user_guide.html
+  USE_SIM_TIME: ${USE_SIM_TIME:-true}
 
 x-ros-app: &ros-app
   image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
@@ -135,11 +139,45 @@ services:
     # restart (vehicle back on ground, disarmed) and resets, also bounded.
     restart: on-failure:${PX4_MAX_RESTARTS:-3}
 
+  # Gazebo /clock -> ROS 2 /clock. Same network namespace as px4_sitl, so
+  # gz-transport discovery stays on localhost (as gz_gui does). ROS DDS then
+  # leaves through px4_sitl's simnet interface. Only needed with USE_SIM_TIME,
+  # and harmless without it.
+  clock_bridge:
+    profiles: [cpu, gpu, gui]
+    image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    network_mode: "service:px4_sitl"
+    command: ["ros2", "run", "ros_gz_bridge", "parameter_bridge", "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
+    environment:
+      <<: *common-env
+      HOME: /tmp
+    # Healthy only once a /clock message has actually crossed into ROS, so a
+    # broken gz-transport link fails here instead of freezing every sim-time
+    # node at t=0.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          bash -c 'source /opt/ros/jazzy/setup.bash
+          && timeout 8 ros2 topic echo --once /clock rosgraph_msgs/msg/Clock >/dev/null'
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 15s
+    restart: on-failure:3
+
   mission_service:
     <<: *ros-app
     profiles: [cpu, gpu, gui]
     depends_on:
       px4_sitl:
+        condition: service_healthy
+      # With USE_SIM_TIME the node clock is 0 until /clock arrives.
+      clock_bridge:
         condition: service_healthy
     command: ["ros2", "run", "mission_service", "mission_node"]
     environment:

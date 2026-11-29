@@ -25,6 +25,7 @@ import json
 import math
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ if _MISSION_SRC.is_dir() and str(_MISSION_SRC) not in sys.path:
     sys.path.insert(0, str(_MISSION_SRC))
 
 from mission_service.pitch_limits import bounds_rad, clamp_pitch_command  # noqa: E402
+from mission_service.sim_time import sim_time_overrides, use_sim_time_enabled  # noqa: E402
 
 # Topic strings that mission_service.topics does not publish yet.
 # PX4 v1.17.0 dds_topics.yaml subscriptions, MESSAGE_VERSION 0 (no _v1).
@@ -81,16 +83,30 @@ LANDED_HOLD_BEFORE_DISARM_S = 8.0
 SPEED_FACTOR_LADDER = (4.0, 2.0, 1.0)
 
 
-def publish_period_s(speed_factor: float, loss_t_s: float = COM_OF_LOSS_T_S) -> float:
-    """Wall-clock timer period for the Offboard heartbeat.
+def publish_period_s(speed_factor: float, loss_t_s: float = COM_OF_LOSS_T_S, *, sim_time: bool = False) -> float:
+    """Timer period for the Offboard heartbeat, in the node clock's seconds.
 
-    Lockstep advances PX4's clock by ``speed_factor`` for each wall second.
-    The target gap in that clock is ``loss_t_s / 5`` (0.2 s at the shipped
-    1.0 s timeout). The period is also never slower than 20 Hz, so factor 1
-    still publishes at 20 Hz rather than at 5 Hz.
+    With ``sim_time`` the ROS timer already runs on Gazebo's ``/clock``, so
+    20 Hz is 20 Hz of PX4 time at every speed factor and the factor is
+    ignored. Without it (wall clock), lockstep advances PX4's clock by
+    ``speed_factor`` for each wall second: the target gap in that clock is
+    ``loss_t_s / 5`` (0.2 s at the shipped 1.0 s timeout), and the period is
+    never slower than 20 Hz, so factor 1 still publishes at 20 Hz.
     """
+    if sim_time:
+        return 0.05
     factor = speed_factor if speed_factor > 0.0 else 1.0
     return min(0.05, (loss_t_s / 5.0) / factor)
+
+
+def pitch_dt_s(speed_factor: float, *, sim_time: bool = False) -> float:
+    """PX4-time seconds between two heartbeats, for the pitch step limit.
+
+    Sim time: one timer period is already PX4 time. Wall clock: one wall
+    period covers ``speed_factor`` PX4 seconds.
+    """
+    period = publish_period_s(speed_factor, sim_time=sim_time)
+    return period if sim_time else period * max(speed_factor, 1.0)
 
 
 def speed_factor_schedule(requested: str | None = None) -> list[float]:
@@ -424,6 +440,45 @@ def _offboard_hold(samples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def sim_clock_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How far PX4's clock moved against the wall clock in one capture.
+
+    Each sample carries ``wall_s`` (host monotonic) and ``px4_timestamp_us``
+    (vehicle_status.timestamp, PX4 hrt time, which is Gazebo time in SITL).
+    The ratio of the two spans is the speed the sim actually reached, which
+    PX4_SIM_SPEED_FACTOR only requests. Landed times are given on both clocks
+    so a ladder row can be compared across factors. Missing data stays None.
+    """
+    out: dict[str, Any] = {
+        "px4_first_us": None,
+        "px4_last_us": None,
+        "px4_span_s": None,
+        "wall_span_s": None,
+        "achieved_speed_factor": None,
+        "first_landed_wall_s": None,
+        "first_landed_px4_s": None,
+    }
+    # Only rows that have both clocks can be used.
+    rows = [r for r in samples if isinstance(r.get("px4_timestamp_us"), int) and _finite(r.get("wall_s")) is not None]
+    if not rows:
+        return out
+    first, last = rows[0], rows[-1]
+    out["px4_first_us"] = first["px4_timestamp_us"]
+    out["px4_last_us"] = last["px4_timestamp_us"]
+    px4_span = (last["px4_timestamp_us"] - first["px4_timestamp_us"]) / 1e6
+    wall_span = float(last["wall_s"]) - float(first["wall_s"])
+    out["px4_span_s"] = px4_span
+    out["wall_span_s"] = wall_span
+    if wall_span > 0.0:
+        out["achieved_speed_factor"] = px4_span / wall_span
+    for row in rows:
+        if row.get("landed"):
+            out["first_landed_wall_s"] = float(row["wall_s"]) - float(first["wall_s"])
+            out["first_landed_px4_s"] = (row["px4_timestamp_us"] - first["px4_timestamp_us"]) / 1e6
+            break
+    return out
+
+
 def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None, note: str) -> dict[str, Any]:
     """Build the public report. Ulog presence is passed in, not guessed."""
     reduced = reduce_samples(samples)
@@ -501,7 +556,14 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
             },
         },
     }
-    return {"status": status, "reason": note, "experiments": experiments, "sample_count": reduced["sample_count"]}
+    return {
+        "status": status,
+        "reason": note,
+        "experiments": experiments,
+        "sample_count": reduced["sample_count"],
+        # Achieved sim speed and landed time on both clocks (diagnostic A).
+        "sim_clock": sim_clock_summary(samples),
+    }
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -518,6 +580,11 @@ def render_markdown(report: dict[str, Any]) -> str:
     if report.get("speed_notes"):
         lines.append(str(report["speed_notes"]))
         lines.append("")
+    # Clock source, measured sim speed and Gazebo physics, when recorded.
+    for key in ("clock_source", "sim_clock", "gz_stats", "gz_physics"):
+        if report.get(key):
+            lines.append(f"{key}: `{json.dumps(report[key], sort_keys=True)}`")
+            lines.append("")
     lines.extend(
         [
             report.get("reason") or "",
@@ -606,7 +673,10 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
         """One Offboard stream plus the subscriptions the six experiments need."""
 
         def __init__(self) -> None:
-            super().__init__("rl_land_spike")
+            # USE_SIM_TIME=true puts the timer, elapsed time and the
+            # ground-throttle phase on Gazebo's /clock (clock_bridge service).
+            super().__init__("rl_land_spike", parameter_overrides=sim_time_overrides())
+            self._sim_time = use_sim_time_enabled()
             self.pub_mode = self.create_publisher(OffboardControlMode, OFFBOARD_CONTROL_MODE, qos)
             self.pub_lat = self.create_publisher(FixedWingLateralSetpoint, FW_LATERAL_SETPOINT, qos)
             self.pub_lon = self.create_publisher(FixedWingLongitudinalSetpoint, FW_LONGITUDINAL_SETPOINT, qos)
@@ -631,8 +701,9 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
                 factor = float(os.environ.get("SPIKE_SPEED_FACTOR", "1"))
             except ValueError:
                 factor = 1.0
+            self._factor = factor
             # Faster than COM_OF_LOSS_T in sim time at this speed factor.
-            self.create_timer(publish_period_s(factor), self._tick)
+            self.create_timer(publish_period_s(factor, sim_time=self._sim_time), self._tick)
             self._started = self.get_clock().now().nanoseconds / 1e9
             self._disarm_sent = False
             self._throttle_cmd = 0.0
@@ -712,16 +783,13 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
                 self._throttle_cmd = 0.35
                 phase = "ROLLOUT"
             self._pitch_min, self._pitch_max = bounds_rad(phase)
-            try:
-                factor = float(os.environ.get("SPIKE_SPEED_FACTOR", "1") or 1)
-            except ValueError:
-                factor = 1.0
-            # dt is in PX4 time: one wall period covers `factor` sim seconds.
+            # dt is in PX4 time (see pitch_dt_s), so the 10 deg/s step limit
+            # is 10 deg/s of flight time at every speed factor.
             pitch, _limited = clamp_pitch_command(
                 target,
                 phase=phase,
                 previous_rad=self._last_pitch_rad,
-                dt_s=publish_period_s(factor) * max(factor, 1.0),
+                dt_s=pitch_dt_s(self._factor, sim_time=self._sim_time),
                 enabled=True,
             )
             self._last_pitch_rad = pitch
@@ -796,6 +864,8 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             if latest:
                 row = dict(latest)
                 row["t_s"] = elapsed
+                # Host monotonic time, so sim_clock_summary can compare spans.
+                row["wall_s"] = time.monotonic()
                 row["throttle_cmd"] = self._throttle_cmd
                 row["pitch_cmd_rad"] = pitch
                 row["disarm_command_sent"] = self._disarm_sent
@@ -806,8 +876,10 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
     rclpy.init()
     node = SpikeNode()
     try:
-        end = node.get_clock().now().nanoseconds / 1e9 + duration_s
-        while rclpy.ok() and node.get_clock().now().nanoseconds / 1e9 < end:
+        # --duration-s is the CI wall budget. On sim time the node clock is
+        # Gazebo's and would stretch or stall with the sim, so use monotonic.
+        end = time.monotonic() + duration_s
+        while rclpy.ok() and time.monotonic() < end:
             rclpy.spin_once(node, timeout_sec=0.1)
     finally:
         node.destroy_node()
@@ -862,12 +934,23 @@ def scan_ulog(path: str | None) -> tuple[bool | None, str]:
 
 
 def _stamp_speed(report: dict[str, Any]) -> None:
+    """Copy the CI-side context (factor, notes, gz stats/physics) into the report."""
     factor = os.environ.get("SPIKE_SPEED_FACTOR", "").strip()
     notes = os.environ.get("SPIKE_SPEED_NOTES", "").strip()
     if factor:
         report["speed_factor"] = factor
     if notes:
         report["speed_notes"] = notes
+    # Which clock the node ran on. "ros_sim_time" needs the /clock bridge.
+    report["clock_source"] = "ros_sim_time" if use_sim_time_enabled() else "wall"
+    # Written by ci_rl_land_spike.sh from `gz topic -e .../stats` and the
+    # px4-rc.gzsim "Preserving physics" log line. Free text, not parsed here.
+    gz_stats = os.environ.get("SPIKE_GZ_STATS", "").strip()
+    gz_physics = os.environ.get("SPIKE_GZ_PHYSICS", "").strip()
+    if gz_stats:
+        report["gz_stats"] = gz_stats
+    if gz_physics:
+        report["gz_physics"] = gz_physics
 
 
 def main(argv: list[str] | None = None) -> int:

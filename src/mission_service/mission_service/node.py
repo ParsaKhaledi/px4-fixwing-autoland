@@ -70,6 +70,7 @@ from .model import (
 )
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
+from .sim_time import sim_time_overrides
 from .state_machine import MissionStateMachine
 
 log = get_logger("node")
@@ -102,7 +103,8 @@ class MissionNode(Node):  # type: ignore[misc]
     """See module docstring."""
 
     def __init__(self, cfg: MissionConfig, run_id: str) -> None:
-        super().__init__("mission_service")
+        # use_sim_time from USE_SIM_TIME: timers and _now() then run in Gazebo seconds.
+        super().__init__("mission_service", parameter_overrides=sim_time_overrides())
         self.cfg = cfg
         self.run_id = run_id
         self.sm = MissionStateMachine(cfg)

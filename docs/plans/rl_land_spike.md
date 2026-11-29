@@ -280,3 +280,30 @@ delta is unit-tested with synthetic rows in
 7. `nav_state` did **not** stay OFFBOARD across `landed`. It alternated
    with `AUTO_LOITER` (4) until 33.9 s. No land-detector edge changed the
    mode by itself, and there was no auto-disarm before the script's command.
+
+## Faster-than-realtime fixes (2026-11-29)
+
+The 4x ladder step behaved differently from 1x. Two causes were found in
+PX4's issues and docs and are fixed without leaving v1.17:
+
+1. **Gravity.** v1.17.0 `px4-rc.gzsim` set the speed with a bare
+   `set_physics --req "real_time_factor: N"`, which Gazebo applies as a
+   whole `gz.msgs.Physics`: gravity and `max_step_size` became 0
+   ([PX4#27480](https://github.com/PX4/PX4-Autopilot/issues/27480)). The
+   px4_sitl image now applies the upstream fix
+   ([PX4#27488](https://github.com/PX4/PX4-Autopilot/pull/27488)) as
+   `docker/px4_sitl/patches/0001-*.patch`.
+2. **Wall-clock ROS nodes.** The 20 Hz timers, the rl_gate pitch-rate `dt`,
+   the spike's ground-throttle phase and the grader stop window ran on the
+   host clock, so 4x gave 5 Hz of sim time. Following the PX4 v1.17 ROS 2
+   guide (time synchronization section), every node now runs with
+   `use_sim_time` (`USE_SIM_TIME=true`, `mission_service/sim_time.py`),
+   the `clock_bridge` compose service bridges Gazebo `/clock`, and the
+   shipped params set `UXRCE_DDS_SYNCT 0`.
+
+Diagnostics: each ladder report now has `clock_source`, `sim_clock`
+(PX4 vs wall span, achieved speed factor, landed time on both clocks),
+`gz_stats` (`real_time_factor` from `gz topic -e /world/default/stats`) and
+`gz_physics` (the gravity and step size the patched script sent). The
+spike's `--duration-s` stays a wall-clock budget. Results go here after the
+next ladder run; until then the tests stay at 1x.

@@ -15,6 +15,7 @@ from rclpy.executors import ExternalShutdownException  # type: ignore[import-not
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
+from mission_service.sim_time import sim_time_overrides
 from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus  # type: ignore[import-not-found]
 
 from .brain import FakeRlBrain, ObsView, StatusView
@@ -29,7 +30,8 @@ QOS = QoSProfile(
 
 class FakeRlNode(Node):  # type: ignore[misc]
     def __init__(self) -> None:
-        super().__init__("fake_rl")
+        # Same clock as mission_service, or rl_gate sees every command as stale.
+        super().__init__("fake_rl", parameter_overrides=sim_time_overrides())
         scenario = os.environ.get("FAKE_RL_SCENARIO", "nominal")
         self.brain = FakeRlBrain(
             scenario,

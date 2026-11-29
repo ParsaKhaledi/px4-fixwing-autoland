@@ -25,8 +25,12 @@ FROM ros:${ROS_TAG} AS runtime
 ARG PYMAVLINK_VERSION=2.4.50
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# ros-jazzy-ros-gz-bridge runs the clock_bridge compose service (Gazebo
+# /clock -> ROS /clock for use_sim_time). On Jazzy the ros_gz binaries are
+# built against Gazebo Harmonic (gz-transport 13), the same as px4_sitl.
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-yaml python3-lxml \
+        ros-jazzy-ros-gz-bridge \
     && pip3 install --no-cache-dir --break-system-packages "pymavlink==${PYMAVLINK_VERSION}" \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /ws/install /ws/install

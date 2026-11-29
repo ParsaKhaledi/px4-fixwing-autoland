@@ -23,6 +23,7 @@ from px4_msgs.msg import VehicleLandDetected, VehicleLocalPosition, VehicleStatu
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
+from mission_service.sim_time import sim_time_overrides
 from mission_service.topics import VEHICLE_LAND_DETECTED, VEHICLE_LOCAL_POSITION, VEHICLE_STATUS
 from rl_landing_interfaces.msg import RlObservation, RlStatus  # type: ignore[import-not-found]
 
@@ -71,7 +72,8 @@ PX4_QOS = QoSProfile(
 
 class Grader(Node):  # type: ignore[misc]
     def __init__(self, mode: str) -> None:
-        super().__init__("e2e_grader")
+        # Sim time makes every sample stamp, and so the stop window, Gazebo seconds.
+        super().__init__("e2e_grader", parameter_overrides=sim_time_overrides())
         self.mode = mode
         self.statuses: list[StatusSample] = []
         self.obs: list[ObsSample] = []
@@ -139,14 +141,16 @@ def main() -> int:
     run_dir = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / os.environ.get("RUN_ID", "manual")
     rclpy.init()
     node = Grader(mode)
+    # E2E_TIMEOUT_S is a CI budget, so it stays on the wall clock.
     t0 = time.monotonic()
     settle_until: float | None = None
     timed_out = False
     while rclpy.ok():
         rclpy.spin_once(node, timeout_sec=0.2)
         if node.done() and settle_until is None:
-            settle_until = time.monotonic() + (20.0 if mode == "integration" else 3.0)  # collect loiter samples
-        if settle_until is not None and time.monotonic() > settle_until:
+            # The settle window is flight time: node clock (sim when USE_SIM_TIME).
+            settle_until = node._now() + (20.0 if mode == "integration" else 3.0)  # collect loiter samples
+        if settle_until is not None and node._now() > settle_until:
             break
         if time.monotonic() - t0 > timeout:
             timed_out = True
