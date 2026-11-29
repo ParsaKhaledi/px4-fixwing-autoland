@@ -14,10 +14,13 @@ on a normal push. `workflow_dispatch` works once the file is on `main`.
 GitHub will not dispatch it before that, so a pull request that edits this
 workflow file also starts the job. It loads the same three flight
 images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
-including whether Offboard survives touchdown). `PX4_SIM_SPEED_FACTOR` starts
-at the dispatched value (default 4) and falls back through 2 to 1 if PX4
-does not stay healthy. The JSON and markdown are printed in the job log and
-the step summary. The artifact upload uses `continue-on-error`.
+including whether Offboard survives touchdown). A pull-request run flies
+`PX4_SIM_SPEED_FACTOR` 4, then 2, then 1. Realtime stays on that ladder:
+on `3263b6f` the 4x capture never set `landed`, and the 1x capture did.
+`workflow_dispatch` with `speed_factor` 1 runs realtime only. The e2e job
+does not set the variable, so Compose keeps it at 1. The JSON and markdown
+are printed in the job log and the step summary. The artifact upload uses
+`continue-on-error`.
 
 ## Order
 

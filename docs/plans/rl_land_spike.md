@@ -76,8 +76,37 @@ publications (only `/fmu/in/actuator_motors`), so the motor command was not
 visible. Groundspeed did not follow throttle at any factor. The stop gate
 stays the coast-only tolerance of about ±15 m.
 
-`ground_contact` never set at any factor. `landed` did. The fixed-wing land
-detector does not publish `ground_contact`.
+`ground_contact` never set at any factor. `landed` set at factors 1 and 2
+only. The fixed-wing land detector does not publish `ground_contact`.
+
+## Speed factor stays at 1x for the regular runs
+
+The 1x and 4x captures differ on touchdown, so realtime stays in the ladder
+and the e2e default stays `PX4_SIM_SPEED_FACTOR=1`
+(`docker/compose.yaml`). 4x is not the regular speed.
+
+What matched, from run 46223998378:
+
+- Offboard hold after the zero timestamp: every factor entered `nav_state`
+  14 and did not leave it.
+- Heartbeat in PX4 time: status-stamp gap max 0.512 s at 4x, 0.508 s at 2x,
+  0.504 s at 1x. Wall median was 0.050 s at all three.
+
+What did not match:
+
+- Touchdown and stop. Factor 4 never set `landed` in 210 s of wall time
+  (about 840 s of PX4 time). Factor 1 set `landed` at 49.95 s and held
+  Offboard through it. Factor 2 set `landed` at 24.85 s and held Offboard
+  through it. There is no stop window at 4x.
+- Peak pitch: 1.424 rad at 4x, 0.359 rad at 2x, 1.002 rad at 1x.
+
+Before the zero timestamp, hold itself differed: factors 4 and 2 left 14,
+factor 1 did not (run 46221740782). That part is fixed. The landing
+difference is not.
+
+`workflow_dispatch` input `speed_factor=1` still runs realtime only. The
+default dispatch and a pull-request run of this workflow still fly 4, then
+2, then 1.
 
 ## Measured run
 

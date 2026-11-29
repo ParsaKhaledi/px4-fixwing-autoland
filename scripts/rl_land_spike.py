@@ -76,7 +76,8 @@ CLAMP_WINDOW_S = 5.0
 # Stay armed and in Offboard this long after landed before the spike itself
 # sends a disarm. Anything earlier is PX4, not this script.
 LANDED_HOLD_BEFORE_DISARM_S = 8.0
-# CI tries these PX4_SIM_SPEED_FACTOR values, fastest first. 1 is realtime.
+# CI flies these PX4_SIM_SPEED_FACTOR values, fastest first. 1 is realtime
+# and stays on the ladder: the 4x capture on 3263b6f never set landed.
 SPEED_FACTOR_LADDER = (4.0, 2.0, 1.0)
 
 
