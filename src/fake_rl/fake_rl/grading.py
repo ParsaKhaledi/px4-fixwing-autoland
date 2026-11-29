@@ -233,7 +233,13 @@ def grade(
     c = res.checks
 
     # Timestamp sanity (all modes).
-    delays = [o.t_receive - o.t_stamp for o in obs]
+    # A use_sim_time node reports t=0 until /clock arrives. On PX4 v1.18 the
+    # SITL boot is long enough that mission_service may already stamp
+    # observations at tens of sim-seconds, so those first grader samples
+    # would show a large negative delay (CI on v1.18.0 saw -73.6 s) while
+    # every later sample is fine. Drop only the zero-clock rows; a real
+    # future stamp on a running clock still fails the check.
+    delays = [o.t_receive - o.t_stamp for o in obs if o.t_receive > 0]
     c["obs_received"] = len(obs) > 0
     c["obs_delay_non_negative"] = bool(delays) and min(delays) >= -0.005
     c["obs_delay_bounded"] = bool(delays) and max(delays) <= tol.max_obs_delay_s

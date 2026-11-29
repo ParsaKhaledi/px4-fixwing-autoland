@@ -92,11 +92,19 @@ class Grader(Node):  # type: ignore[misc]
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def _clock_ready(self) -> bool:
+        # use_sim_time stays at 0 until the first /clock message; wall time is never 0.
+        return self.get_clock().now().nanoseconds > 0
+
     def _st(self, m: Any) -> None:
+        if not self._clock_ready():
+            return
         self.state = NAMES[m.state] if m.state < len(NAMES) else str(m.state)
         self.statuses.append(StatusSample(self._now(), self.state, bool(m.ready_for_rl), str(m.detail)))
 
     def _ob(self, m: Any) -> None:
+        if not self._clock_ready():
+            return
         stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
         p = m.position_ned_m
         self.obs.append(
@@ -122,7 +130,7 @@ class Grader(Node):  # type: ignore[misc]
 
     def _local(self, m: Any) -> None:
         # Sample on position so the stop hold has a speed and a timestamp.
-        if self._nav_state is None:
+        if self._nav_state is None or not self._clock_ready():
             return
         speed = math.hypot(float(m.vx), float(m.vy))
         self.nav.append(NavSample(self._now(), self._nav_state, self._armed, speed, self._landed))
