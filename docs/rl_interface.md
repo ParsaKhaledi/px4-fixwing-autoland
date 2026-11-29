@@ -184,6 +184,9 @@ class Rl(Node):
                 altitude_m=height,
                 height_rate_mps=math.nan,
                 equivalent_airspeed_mps=eas,
+                # The ROS default 0.0 would be a finite pitch / idle throttle: send NaN.
+                pitch_rad=math.nan,
+                throttle=math.nan,
             )
             c.header.stamp = self.get_clock().now().to_msg()
             self.cmd.publish(c)

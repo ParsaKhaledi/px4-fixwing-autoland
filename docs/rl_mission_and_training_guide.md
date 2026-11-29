@@ -22,6 +22,9 @@ fake RL, and the CI default flight is the PX4-only baseline.
 
 ---
 
+How the RL plugs into the running simulation, with the exact commands, is in
+[rl_simulation_connection.md](rl_simulation_connection.md).
+
 ## Current RL status: shell vs. trained policy
 
 What is on `main` now is the **RL shell**, not a flying or trained agent.
@@ -614,8 +617,8 @@ scripts/ci_e2e.sh failure dropout
 scripts/ci_e2e.sh failure silent
 scripts/ci_e2e.sh failure abort
 
-# Grader already checks Offboard-until-stop. The mission does not fly
-# that path yet, so this mode is expected to fail on a nominal run.
+# RL end to end: rl_service (baseline policy) lands in Offboard and
+# holds it to the stop. See rl_simulation_connection.md.
 scripts/ci_e2e.sh rl_land
 ```
 
@@ -694,18 +697,18 @@ Parsa accepted that stop, and the grader's along-track window is temporarily
 ## 6. Known limitations
 
 - **No trained policy**, and no training entry point, on `main`.
-- **Mission `rl_land` is not implemented.** Offboard starts at the loiter
-  after a handshake, not at WP1, and (in the default mode) it ends at the
-  approach gate. The `rl_land` e2e mode will fail until the mission holds
-  Offboard until the stop.
+- **Offboard starts at the loiter** after a handshake, not at WP1. In the
+  default mode it ends at the approach gate; in `rl_land` it is held
+  through touchdown to the stop (flown by the baseline policy, not a
+  trained one).
 - **Pitch overshoot.** PX4 does not clamp `pitch_direct` in Offboard. A
   gate and env rate limit of 10 °/s is in place. On the 29 Nov 2026 4×/1×
   ladder, peak pitch was still 26.4° at 4× versus 21.5° at 1× (both inside
   the +30° global box). Further tightening is open work.
 - **Ground throttle has little or no effect.** `gz_rc_cessna` wheels are
   free-rolling, with no brakes and no steering. Spike measurements did not
-  show useful taxi from `throttle_direct`. The running `px4_bridge` also
-  never forwards throttle (always NaN). Where the aircraft stops is mostly
+  show useful taxi from `throttle_direct`. `px4_bridge` forwards
+  `RlCommand.throttle` only together with a finite pitch, clamped to 0.35. Where the aircraft stops is mostly
   where it touches down plus an unbraked coast (about 25 m in the accepted
   baseline). The RL will have to aim short and creep only if throttle
   later proves usable.
@@ -716,8 +719,8 @@ Parsa accepted that stop, and the grader's along-track window is temporarily
 - **GPS-only height.** There is no rangefinder. Expect a few metres of
   vertical error (`epv_m`). That is why the default mode lets PX4 fly the
   flare.
-- **`COM_DISARM_LAND` is 2.0 s**, not disabled. A future hold-to-stop
-  path needs this set to −1 so the mission can disarm after the stop.
+- **`COM_DISARM_LAND` is 2.0 s** in the default params. `rl_land` uses
+  `gps_only_fw_rl_land.params` (−1) so the mission disarms after the stop.
 - **Go-around floor and decision height** (a 5 m figure was sketched in
   the plan) are not coded and not approved.
 - The e2e grader used to fail a race when its first samples were stamped
@@ -732,6 +735,7 @@ Parsa accepted that stop, and the grader's along-track window is temporarily
 
 ## See also
 
+- [rl_simulation_connection.md](rl_simulation_connection.md) — how the RL connects to the sim, and the commands to run it
 - [rl_interface.md](rl_interface.md) — ROS topics, units, handshake, reject reasons
 - [architecture.md](architecture.md) — containers and the rendered state-machine figure
 - [plans/rl_integration_plan.md](plans/rl_integration_plan.md) — v3 design record (C1–C5, training, later PRs)

@@ -100,7 +100,7 @@ rl_interface:
     height_rate_max_mps: 3.0
     lateral_accel_max_mps2: 6.0
     # Altitude setpoint floor/ceiling above the touchdown point [m]. The floor is
-    # ignored below the gate only in rl_full mode.
+    # ignored below the gate only in rl_full and rl_land modes.
     alt_min_m: 15.0
     alt_max_m: 200.0
     # Horizontal distance from the touchdown point beyond which the RL loses control.
