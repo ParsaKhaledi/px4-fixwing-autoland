@@ -14,6 +14,12 @@ policy is not in this repository. A fake RL covers the tests.
 
 The mission service is the only component that commands the aircraft.
 
+How that service runs, when an RL client can take Offboard, what the two
+policies see and command, how training is planned, and what you can run
+today are in
+[docs/rl_mission_and_training_guide.md](docs/rl_mission_and_training_guide.md).
+There is no trained policy in this repository yet.
+
 ## MVP mission
 
 `px4_land` is the baseline. It does not enter Offboard and it does not hand
@@ -188,6 +194,7 @@ this needs are in [docs/ci.md](docs/ci.md).
 | Path | What it is |
 |---|---|
 | [docs/](docs/README.md) | Index of the design, the RL contract, and the validation report |
+| [docs/rl_mission_and_training_guide.md](docs/rl_mission_and_training_guide.md) | Mission runtime, RL inputs and outputs, training plan, and what you can run now |
 | [docs/ci.md](docs/ci.md) | GitHub Actions, GHCR tags, and retention |
 | [docs/architecture.md](docs/architecture.md) | Containers, data paths, and the state machine |
 | [docs/rl_interface.md](docs/rl_interface.md) | RL topics, units, and the handshake |

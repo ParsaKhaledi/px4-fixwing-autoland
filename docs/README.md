@@ -7,6 +7,7 @@ the grader tables are in [validation_report.md](validation_report.md).
 
 | Doc | Covers |
 |---|---|
+| [rl_mission_and_training_guide.md](rl_mission_and_training_guide.md) | How the mission runs, when RL takes over, policy I/O, how to train, what is not built yet, and what you can run now |
 | [architecture.md](architecture.md) | Containers, DDS, MAVLink, and the state machine, with a diagram |
 | [docker.md](docker.md) | Images and Compose services |
 | [px4_and_mission.md](px4_and_mission.md) | GPS-only parameters and the waypoint mission |
