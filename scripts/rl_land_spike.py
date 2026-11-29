@@ -211,6 +211,7 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "heartbeat_px4_dt_max_s": None,
         "heartbeat_px4_dt_median_s": None,
         "actuator_topic_seen": False,
+        "actuator_note": None,
         "actuator_low_mean": None,
         "actuator_high_mean": None,
         "ground_contact_note": None,
@@ -229,12 +230,18 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     if commands:
         out["pitch_command_rad"] = commands[-1]
     wall_gaps = [g for s in samples if (g := _finite(s.get("heartbeat_wall_dt_s"))) is not None]
-    px4_gaps = [g for s in samples if (g := _finite(s.get("heartbeat_px4_dt_s"))) is not None]
+    # A status timestamp that jumps by seconds is a clock discontinuity
+    # (boot time versus a host stamp), not a heartbeat gap.
+    px4_gaps = [g for s in samples if (g := _finite(s.get("heartbeat_px4_dt_s"))) is not None and 0.0 <= g <= 2.0]
     out["heartbeat_wall_dt_max_s"] = max(wall_gaps) if wall_gaps else None
     out["heartbeat_wall_dt_median_s"] = _median(wall_gaps)
     out["heartbeat_px4_dt_max_s"] = max(px4_gaps) if px4_gaps else None
     out["heartbeat_px4_dt_median_s"] = _median(px4_gaps)
     out["actuator_topic_seen"] = any(s.get("actuator_0") is not None for s in samples)
+    if not out["actuator_topic_seen"]:
+        # PX4 v1.17 dds_topics.yaml has /fmu/in/actuator_motors only.
+        # There is no bridged actuator output, so this subscription stays empty.
+        out["actuator_note"] = "no actuator output on the v1.17 DDS bridge; /fmu/out/actuator_motors is not published"
 
     for key, flag in (
         ("first_ground_contact_t_s", "ground_contact"),
@@ -444,6 +451,7 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
                 "throttle_high_mean_mps": reduced["throttle_high_mean_mps"],
                 "throttle_speed_delta_mps": reduced["throttle_speed_delta_mps"],
                 "actuator_topic_seen": reduced["actuator_topic_seen"],
+                "actuator_note": reduced["actuator_note"],
                 "actuator_low_mean": reduced["actuator_low_mean"],
                 "actuator_high_mean": reduced["actuator_high_mean"],
             },
@@ -637,7 +645,11 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             self._last_px4_us: int | None = None
 
         def _stamp(self) -> int:
-            return int(self.get_clock().now().nanoseconds / 1000)
+            # Zero asks PX4 v1.17 to write hrt_absolute_time() on receipt.
+            # A host stamp is shifted by the uXRCE offset, which falls behind
+            # lockstep when PX4_SIM_SPEED_FACTOR is above 1, and OffboardChecks
+            # then drops Offboard inside COM_OF_LOSS_T. See px4_bridge.px4_time_us.
+            return 0
 
         def _status(self, msg: Any) -> None:
             latest["nav_state"] = int(msg.nav_state)

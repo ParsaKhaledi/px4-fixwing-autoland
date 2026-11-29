@@ -10,6 +10,47 @@ Exit 3 means ROS started but `vehicle_status` never arrived. Exit 0 means
 `vehicle_status` was received. Null fields inside an exit-0 report are still
 "not measured".
 
+## Speed-factor comparison
+
+GitHub Actions run
+[46221740782](https://github.com/ParsaKhaledi/px4-fixwing-autoland/actions/runs/46221740782)
+on `feat/rl-landing` at `26cf71a` (2026-11-29). Factors 4, 2, and 1 each
+exited 0. `t_s` in the capture is the ROS clock, which was wall time.
+`mission_service` stayed stopped after `compose stop` at every factor.
+
+| | factor 4 | factor 2 | factor 1 |
+|---|---|---|---|
+| samples | 4200 | 5987 | 9599 |
+| `nav_state` after the first 14 | left 14 | left 14 | stayed 14 |
+| Offboard dwell | about 0.6–0.95 s wall, about 3 s PX4 time | about 1.55–1.70 s wall, about 3.2 s PX4 time | the whole capture |
+| back in loiter (nav 4) | about 2.55 s wall, about 10 s PX4 time | about 4.60 s wall, about 9.2 s PX4 time | never |
+| heartbeat wall median / max | 0.050 s / 0.072 s | 0.050 s / 0.052 s | 0.050 s / 0.052 s |
+| heartbeat PX4 median (status stamp) | 0.192 s | 0.0 s (status slower than the 20 Hz tick) | 0.0 s |
+| `landed` | 19.25 s wall, not in Offboard | 32.65 s wall, in Offboard at that sample | 49.10 s wall, Offboard held |
+| `ground_contact` / `maybe_landed` | never | never | never |
+| throttle speed delta while landed | +0.010 m/s | −0.003 m/s | −0.003 m/s |
+| `actuator_motors` | not received | not received | not received |
+
+The publisher did not stall. The wall heartbeat stayed at 20 Hz, and at
+factor 4 the PX4 status stamp advanced 0.192 s per tick, inside
+`COM_OF_LOSS_T`. The flap still grew as the speed factor rose, and factor 1
+never left 14. That is the uXRCE timestamp shift, not a missed publish:
+PX4 v1.17 compares `OffboardControlMode.timestamp` with `hrt_absolute_time()`
+after subtracting the bridge time offset. A host stamp falls behind hrt
+when lockstep runs faster than the wall clock, the failsafe enters Hold
+(nav 4, `COM_OBL_RC_ACT` 5), and the mode returns to Offboard when a later
+heartbeat looks fresh again. The harness had already stopped `DO_SET_MODE`.
+The following commit stamps these messages with 0 so PX4 writes hrt on
+receipt. This table is the run before that stamp.
+
+`/fmu/out/actuator_motors` is not in the v1.17 `dds_topics.yaml`
+publications (only `/fmu/in/actuator_motors`), so the motor command was not
+visible. Groundspeed did not follow throttle at any factor. The stop gate
+stays the coast-only tolerance of about ±15 m.
+
+`ground_contact` never set at any factor. `landed` did. The fixed-wing land
+detector does not publish `ground_contact`.
+
 ## Measured run
 
 GitHub Actions run

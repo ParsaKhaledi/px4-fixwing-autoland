@@ -53,9 +53,13 @@ Fix, in the spike harness (this is the publisher that flapped):
 - Publish period in wall time is `(COM_OF_LOSS_T / 5) / speed_factor`, and
   never slower than 20 Hz. The target gap in PX4 time is 0.2 s at factors
   1, 2, and 4, five times inside the 1.0 s timeout.
-- Stamp `OffboardControlMode` and the setpoints with the latest PX4
-  `vehicle_status.timestamp` when one has arrived, so the age PX4 computes
-  is in its own clock. Keep the fast period either way.
+- Stamp `OffboardControlMode` and the setpoints with 0. PX4 v1.17
+  (`Tools/msg/templates/ucdr/msg.h.em`) writes `hrt_absolute_time()` when
+  the timestamp is 0. A non-zero host stamp is shifted by the uXRCE time
+  offset, and that offset does not follow lockstep above 1x, so
+  `OffboardChecks` sees the heartbeat as older than `COM_OF_LOSS_T`.
+  Copying `vehicle_status.timestamp` would be shifted a second time.
+  Keep the fast period either way.
 - After the switch, send no mode other than Offboard. Keep both
   `pitch_direct` and `throttle_direct` finite for the whole capture, including
   on the ground. Do not re-command Offboard on a timer in a way that hides a
