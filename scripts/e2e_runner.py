@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one headless SITL job (px4_land / integration / nominal / failure) with crash recovery.
+"""Run one headless SITL job (px4_land / integration / nominal / failure / rl_land) with crash recovery.
 
 For each attempt (bounded by E2E_MAX_RETRIES):
   1. ``docker compose down -v`` -> fresh Gazebo world and PX4 state (world reset).
@@ -35,6 +35,9 @@ DEFAULT_SCENARIO = {
     "integration": "silent",
     "nominal": "nominal",
     "failure": "dropout",
+    # The mission does not fly this yet. The grader already rejects a nominal
+    # run whose nav_state leaves OFFBOARD before the stop.
+    "rl_land": "nominal",
 }
 # One orbit at the commanded 120 m radius and 15 m/s trim is about 50 s.
 # The grader fits the loiter circle only on samples taken after ready_for_rl.
@@ -124,6 +127,23 @@ def exited_services(env: dict[str, str]) -> dict[str, int]:
     return codes
 
 
+def log_clock_bridge_health(env: dict[str, str]) -> None:
+    """Print clock_bridge's healthcheck log, so an unhealthy /clock bridge says why."""
+    cid = compose("ps", "-a", "-q", "clock_bridge", env=env, capture=True).stdout.strip().splitlines()
+    if not cid:
+        return
+    try:
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{json .State.Health}}", cid[0]],
+            text=True,
+            capture_output=True,
+            check=False,
+        ).stdout.strip()
+    except OSError:  # no docker CLI (unit tests mock compose only)
+        return
+    log("clock_bridge_health", health=out[-2000:])
+
+
 def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, str]) -> Attempt:
     run_id = f"{dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%SZ')}-{mode}-{scenario}"
     env = base_env | {
@@ -147,6 +167,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     except subprocess.TimeoutExpired:
         timed_out = True
     codes = exited_services(env)
+    log_clock_bridge_health(env)
     logs = compose("logs", "--no-color", "--timestamps", env=env, capture=True).stdout
     (run_dir / "compose.log").write_text(logs, encoding="utf-8")
     (run_dir / "exit_codes.json").write_text(json.dumps(codes, indent=2), encoding="utf-8")
@@ -160,7 +181,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", choices=["px4_land", "integration", "nominal", "failure"], default="px4_land")
+    ap.add_argument("--mode", choices=["px4_land", "integration", "nominal", "failure", "rl_land"], default="px4_land")
     ap.add_argument("--scenario", default=None, help="fake RL scenario (default depends on mode)")
     ap.add_argument("--timeout", type=float, default=float(os.environ.get("E2E_TIMEOUT_S", "900")))
     ap.add_argument("--retries", type=int, default=int(os.environ.get("E2E_MAX_RETRIES", "2")))

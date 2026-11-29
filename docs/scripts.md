@@ -10,6 +10,7 @@ a log that already exists.
 | `gui_up.sh` | X11 display, then the gui profile |
 | `ci_lint.sh` | ruff, mypy, shellcheck, hadolint, yamllint, README and coverage checks |
 | `ci_unit.sh` | unit and contract tests |
+| `ci_rl_unit.sh` | vendored `src/rl_agent` tests (numpy, gymnasium, no upload) |
 | `ci_build.sh` | build the cpu and test images |
 | `ci_image_build.sh` | Dockerfile path and build-args for the CI images |
 | `ci_e2e.sh` | one headless SITL mode |
@@ -20,6 +21,8 @@ a log that already exists.
 | `build_validation_report.py` | `docs/validation_report.md` to PDF |
 | `build_guide.py` | the longer guide PDF |
 | `check_readmes.py` | every folder has a README |
+| `rl_land_spike.py` | §1.4 DDS capture, including Offboard across touchdown. Exit 2 when ROS is missing. See [plans/rl_land_spike.md](plans/rl_land_spike.md) |
+| `ci_rl_land_spike.sh` | cpu-profile spike on a dispatch workflow. Tries `PX4_SIM_SPEED_FACTOR` 4, then 2, then 1 |
 | `cleanup/` | prune old artifact directories and unused Docker data |
 
 `e2e_runner.py --mode px4_land` sets `MISSION_CFG__PX4_LAND__ENABLED=true`

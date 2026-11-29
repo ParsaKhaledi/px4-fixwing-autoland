@@ -42,3 +42,10 @@ Where the work lives:
 - RL I/O contract: `docs/rl_interface.md`. Messages are under
   `src/rl_landing_interfaces/msg/`. The fake RL and the grader are `src/fake_rl/`.
 - Vehicle snapshot and PX4 commands: `src/mission_service/mission_service/model.py`.
+- RL core, not yet flown by the mission: `src/rl_agent/` (C1–C5). Plan:
+  `docs/plans/rl_integration_plan.md`. Spike harness:
+  `scripts/rl_land_spike.py`. Nominal RL landing must stay in Offboard
+  from WP1 takeover until stopped. The `rl_land` grader check is in
+  `src/fake_rl/fake_rl/grading.py` (also until groundspeed stays under
+  0.5 m/s for 3 s). Pitch is trained to the airframe boxes and clamped
+  again in `rl_gate` (`pitch_limits.py`). The shipped mission still RTL-lands.

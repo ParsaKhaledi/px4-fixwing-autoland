@@ -48,6 +48,11 @@ FW_LND_USETER 0
 FW_LND_ABORT 0
 # Offboard: stream must be < 1 s old; on loss PX4 holds (5 = Hold mode).
 COM_OF_LOSS_T 1.0
+# uXRCE-DDS timestamp sync off. PX4 v1.17 ROS 2 guide: with ROS nodes on
+# Gazebo's /clock (USE_SIM_TIME), PX4 must not shift timestamps toward the
+# host clock, which runs at a different rate when PX4_SIM_SPEED_FACTOR != 1.
+# Offboard setpoints are stamped 0, so PX4 stamps them on receipt either way.
+UXRCE_DDS_SYNCT 0
 COM_OBL_RC_ACT 5
 # No RC in simulation: disable manual control input so RC loss never triggers.
 COM_RC_IN_MODE 4

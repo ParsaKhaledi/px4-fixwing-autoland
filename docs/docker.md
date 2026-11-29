@@ -20,6 +20,7 @@ flight on `main`, also tags that digest `latest`. See [ci.md](ci.md).
 |---|---|---|
 | `micro_xrce_agent` | cpu, gui, gpu | DDS bridge between PX4 and ROS 2 |
 | `px4_sitl` | cpu, gui, gpu | Firmware and the Gazebo server, headless |
+| `clock_bridge` | cpu, gui, gpu | `ros_gz_bridge` for Gazebo `/clock` to ROS 2 `/clock`, in `px4_sitl`'s network namespace. Every ROS node runs on it when `USE_SIM_TIME=true` (default) |
 | `mission_service` | cpu, gui, gpu | Mission state machine |
 | `fake_rl` | test | Reference RL client, or a fault injection |
 | `e2e_grader` | test | Records the flight and writes `grade_<mode>.json` |

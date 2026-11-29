@@ -21,8 +21,18 @@ NAN = float("nan")
 
 
 def px4_time_us(node: Any) -> int:
-    """PX4 accepts host time for ``timestamp`` on /fmu/in (it re-stamps on receipt)."""
-    return int(node.get_clock().now().nanoseconds / 1000)
+    """Stamp ``/fmu/in`` messages with 0 so PX4 writes its own clock.
+
+    PX4 v1.17 ``Tools/msg/templates/ucdr/msg.h.em`` sets a zero ``timestamp``
+    to ``hrt_absolute_time()`` when the uXRCE client deserializes it. A
+    non-zero stamp is shifted by the bridge time offset. That offset does
+    not track lockstep when ``PX4_SIM_SPEED_FACTOR`` is above 1, and
+    ``OffboardChecks`` then treats ``OffboardControlMode`` as older than
+    ``COM_OF_LOSS_T`` (nav_state leaves 14). The node argument is unused;
+    the clock that matters is PX4's.
+    """
+    del node
+    return 0
 
 
 def vehicle_command_msg(
@@ -76,7 +86,9 @@ def fw_setpoint_msgs(sp: FwSetpoint, stamp_us: int) -> tuple[FixedWingLateralSet
     lon.altitude = float(sp.altitude_amsl_m)
     lon.height_rate = float(sp.height_rate_mps)
     lon.equivalent_airspeed = float(sp.equivalent_airspeed_mps)
-    lon.pitch_direct = NAN
+    # Finite pitch_direct is forwarded. PX4 does not clamp it in Offboard;
+    # rl_gate already did. NaN leaves TECS in charge of pitch.
+    lon.pitch_direct = float(sp.pitch_rad)
     lon.throttle_direct = NAN
     return lat, lon
 

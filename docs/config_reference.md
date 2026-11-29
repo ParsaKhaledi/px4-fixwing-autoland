@@ -41,7 +41,7 @@ the mission service exits with code 2.
 | `rl_interface.max_command_age_s` / `max_future_skew_s` | 0.3 / 0.05 | stamp checks |
 | `rl_interface.warmup_commands` | 10 | valid commands before the Offboard switch |
 | `rl_interface.takeover_timeout_s` | 120 | wait for TAKEOVER after loiter capture |
-| `rl_interface.limits.*` | EAS 12–20, climb −4..3, lat accel 6, alt 15–200, geofence 2000 | clamps |
+| `rl_interface.limits.*` | EAS 12–20, climb −4..3, lat accel 6, alt 15–200, geofence 2000, pitch −15..30 / final −15..15 / flare +2.5..15 deg at 10 deg/s, clamp on | clamps |
 | `failsafe.rl_lost_loiter_s` | 30 | time to recover after RL loss |
 | `failsafe.final_action` | rtl | `rtl` or `hold` |
 | `failsafe.max_rl_attempts` | 2 | |
@@ -69,6 +69,7 @@ the mission service exits with code 2.
 | `GZ_BAYLANDS` | `1` | Build arg. `0` skips downloading Baylands and Coast Water into the px4_sitl image |
 | `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |
 | `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
+| `PX4_SIM_SPEED_FACTOR` | 1 | Gazebo lockstep speed (`docs.px4.io` v1.16 Gazebo, “Change Simulation Speed”). The spike workflow tries 4, then 2, then 1 |
 | `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |
 | `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | |
 | `DISPLAY` | :0 | gui profile |

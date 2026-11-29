@@ -121,3 +121,48 @@ def test_reset_clears_counters(gate, cfg):
     run(cmd(session="x"), gate, cfg)
     gate.reset("s2")
     assert gate.rejected == 0 and gate.reasons == {} and gate.last_seq == -1
+    assert gate.last_pitch_rad is None
+
+
+def test_pitch_is_boxed_and_rate_limited(gate, cfg):
+    # 40 deg is outside the global +30 deg box, and the first step is only 10 deg/s * 0.05 s.
+    first = run(cmd(pitch_rad=math.radians(40.0)), gate, cfg)
+    assert first.accepted and "pitch_rad" in first.clamped
+    assert first.setpoint is not None
+    assert first.setpoint.pitch_rad == pytest.approx(math.radians(0.5))
+    # Same stamp again cannot take another step.
+    held = run(cmd(seq=2, pitch_rad=math.radians(40.0)), gate, cfg)
+    assert held.setpoint is not None
+    assert held.setpoint.pitch_rad == pytest.approx(math.radians(0.5))
+    # FINAL's ceiling is +15 deg. A fresh session still rate-limits from 0.
+    gate.reset("s1")
+    final = check_command(
+        cmd(pitch_rad=math.radians(20.0)),
+        now_s=100.0,
+        in_control=True,
+        gate=gate,
+        cfg=cfg.rl_interface,
+        touchdown_alt_amsl_m=TD_ALT,
+        phase="FINAL",
+    )
+    assert final.setpoint is not None
+    assert final.setpoint.pitch_rad == pytest.approx(math.radians(0.5))
+    # FLARE floor is +2.5 deg, still reached only at the step limit.
+    gate.reset("s1")
+    flare = check_command(
+        cmd(pitch_rad=math.radians(0.0)),
+        now_s=100.0,
+        in_control=True,
+        gate=gate,
+        cfg=cfg.rl_interface,
+        touchdown_alt_amsl_m=TD_ALT,
+        phase="FLARE",
+    )
+    assert flare.setpoint is not None
+    assert flare.setpoint.pitch_rad == pytest.approx(math.radians(0.5))
+    # NaN pitch is the TECS path and is not a clamp.
+    gate.reset("s1")
+    absent = run(cmd(), gate, cfg)
+    assert "pitch_rad" not in absent.clamped
+    assert absent.setpoint is not None
+    assert math.isnan(absent.setpoint.pitch_rad)

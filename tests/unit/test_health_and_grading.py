@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from fake_rl.grading import GradeResult, ObsSample, StatusSample, Tolerances, fit_circle, grade
+from fake_rl.grading import GradeResult, NavSample, ObsSample, StatusSample, Tolerances, fit_circle, grade
 from mission_service.health import HealthBeacon, is_healthy
 
 pytestmark = pytest.mark.unit
@@ -122,6 +122,60 @@ def test_grade_failure_mode_only_checks_fallback():
         "failure", statuses("TAKEOFF", "ABORTED"), circle_obs("ABORTED", 0, n=5), 120, 80, None, Tolerances()
     )
     assert not aborted.passed
+
+
+def _rl_land_nav(leave_at: float | None = None, stop: bool = True) -> list[NavSample]:
+    """Offboard from t=0. Optional nav_state change. Slow samples cover the 3 s hold."""
+    rows: list[NavSample] = []
+    t = 0.0
+    for _ in range(6):
+        nav = 5 if leave_at is not None and t >= leave_at else 14
+        rows.append(NavSample(t, nav, True, 16.0, False))
+        t += 0.5
+    if stop:
+        for _ in range(8):
+            nav = 5 if leave_at is not None and t >= leave_at else 14
+            rows.append(NavSample(t, nav, True, 0.05, True))
+            t += 0.5
+    return rows
+
+
+def test_grade_rl_land_fails_when_nav_state_leaves_offboard():
+    st = statuses("TAKEOFF", "RL_GUIDED_APPROACH", "LANDING", "LANDED", "DISARMED")
+    obs = [ObsSample(1.0, 1.0, 10, "RL_GUIDED_APPROACH", 0, 0, 20, 40, 0)]
+    held = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav())
+    assert held.passed, held.checks
+    assert held.checks["offboard_held_until_stopped"]
+    assert held.checks["reached_stopped"]
+    # AUTO_RTL (5) while still fast, before the stop hold completes.
+    left = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav(leave_at=1.0))
+    assert not left.passed
+    assert left.checks["offboard_takeover"]
+    assert not left.checks["offboard_held_until_stopped"]
+    # A mode change after the stop hold does not fail the nominal window.
+    after = _rl_land_nav()
+    after.append(NavSample(after[-1].t + 1.0, 5, False, 0.0, True))
+    still = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=after)
+    assert still.passed, still.checks
+    assert still.checks["offboard_held_until_slow"]
+    # Under 0.5 m/s for 3 s, still above the 0.2 m/s stop. A mode change after
+    # that slow window fails the stop check and passes the flap window.
+    slow_rows: list[NavSample] = [NavSample(0.0, 14, True, 16.0, False)]
+    t = 0.5
+    for _ in range(8):
+        slow_rows.append(NavSample(t, 14, True, 0.4, False))
+        t += 0.5
+    slow_rows.append(NavSample(t, 4, True, 0.4, False))
+    slow = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=slow_rows)
+    assert slow.checks["offboard_held_until_slow"]
+    assert not slow.checks["offboard_held_until_stopped"]
+    assert not slow.checks["reached_stopped"]
+    # The same leave, but while still fast, fails the 0.5 m/s window too.
+    fast_leave = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav(leave_at=1.0))
+    assert not fast_leave.checks["offboard_held_until_slow"]
+    never = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=[NavSample(0.0, 4, True, 12.0, False)])
+    assert not never.checks["offboard_takeover"]
+    assert not never.passed
 
 
 def test_grade_timestamp_checks():

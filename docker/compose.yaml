@@ -20,6 +20,10 @@ x-common-env: &common-env
   # Shared-memory transport does not work across containers; force UDP.
   FASTDDS_BUILTIN_TRANSPORTS: UDPv4
   RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+  # Every ROS node runs on Gazebo's /clock (clock_bridge service). Read by
+  # mission_service.sim_time. All nodes must agree, or rl_gate rejects every
+  # RlCommand as stale. https://docs.px4.io/v1.17/en/ros2/user_guide.html
+  USE_SIM_TIME: ${USE_SIM_TIME:-true}
 
 x-ros-app: &ros-app
   image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
@@ -106,7 +110,14 @@ services:
       PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
+      # Gazebo lockstep speed. 1 is realtime. The spike workflow tries 4, then 2, then 1.
+      # https://docs.px4.io/v1.16/en/sim_gazebo_gz/ (Change Simulation Speed)
+      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-1}
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
+      # gz-transport's default partition is "<hostname>:<username>". The
+      # clock_bridge runs as HOST_UID, not the image user, so without one
+      # shared name it never discovers Gazebo's /clock. Same on the GUIs.
+      GZ_PARTITION: ${GZ_PARTITION:-fwrl}
       # Host 127.0.0.1 proxy from the Docker client is unreachable in the
       # container. Cleared so anything that still uses HTTP (not Baylands)
       # is not pointed at it.
@@ -132,11 +143,43 @@ services:
     # restart (vehicle back on ground, disarmed) and resets, also bounded.
     restart: on-failure:${PX4_MAX_RESTARTS:-3}
 
+  # Gazebo /clock -> ROS 2 /clock. Same network namespace as px4_sitl, so
+  # gz-transport discovery stays on localhost (as gz_gui does). ROS DDS then
+  # leaves through px4_sitl's simnet interface. Only needed with USE_SIM_TIME,
+  # and harmless without it.
+  clock_bridge:
+    profiles: [cpu, gpu, gui]
+    image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    network_mode: "service:px4_sitl"
+    command: ["ros2", "run", "ros_gz_bridge", "parameter_bridge", "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]
+    environment:
+      <<: *common-env
+      HOME: /tmp
+      # Must equal px4_sitl's partition (see there).
+      GZ_PARTITION: ${GZ_PARTITION:-fwrl}
+    # Healthy only once a /clock message has actually crossed into ROS, so a
+    # broken gz-transport link fails here instead of freezing every sim-time
+    # node at t=0.
+    healthcheck:
+      test: ["CMD-SHELL", ". /opt/ros/jazzy/setup.sh && python3 /usr/local/bin/clock_healthcheck.py"]
+      interval: 10s
+      timeout: 20s
+      retries: 6
+      start_period: 15s
+    restart: on-failure:3
+
   mission_service:
     <<: *ros-app
     profiles: [cpu, gpu, gui]
     depends_on:
       px4_sitl:
+        condition: service_healthy
+      # With USE_SIM_TIME the node clock is 0 until /clock arrives.
+      clock_bridge:
         condition: service_healthy
     command: ["ros2", "run", "mission_service", "mission_node"]
     environment:
@@ -211,6 +254,7 @@ services:
       <<: *gui-env
       LIBGL_ALWAYS_SOFTWARE: "1"
       GZ_GUI_RENDER_ENGINE: ${GZ_GUI_RENDER_ENGINE:-ogre2}
+      GZ_PARTITION: ${GZ_PARTITION:-fwrl}
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
     restart: "no"
@@ -268,6 +312,7 @@ services:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
       LIBGL_ALWAYS_SOFTWARE: "0"
+      GZ_PARTITION: ${GZ_PARTITION:-fwrl}
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
     deploy:

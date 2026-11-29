@@ -3,6 +3,7 @@
 | Level | Marker | Needs | Command | Runs in CI |
 |---|---|---|---|---|
 | Unit | `unit` | Python 3.12 + pytest, pyyaml | `pytest -m unit` | always |
+| Vendored RL | (none) | pytest, numpy 1.26, gymnasium | `scripts/ci_rl_unit.sh` | always (`rl-unit`) |
 | Contract | `contract` | same | `pytest -m contract` | always |
 | SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | `workflow_dispatch` (`e2e_mode=integration`), or locally |
 | SITL e2e | `e2e` | same | `scripts/ci_e2e.sh px4_land` (main), `nominal`, `failure dropout` | `px4_land` on every push and pull request; other modes by `workflow_dispatch` |
@@ -17,7 +18,7 @@ old `RUN_SITL_E2E` variable is not read. See [ci.md](ci.md).
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install pytest pytest-cov pyyaml ruff mypy types-PyYAML yamllint pre-commit
+pip install pytest pytest-cov pyyaml ruff mypy types-PyYAML yamllint pre-commit numpy==1.26.4 'gymnasium==1.1.1'
 scripts/ci_unit.sh          # unit + contract, JUnit + coverage in artifacts/unit
 scripts/ci_lint.sh          # ruff, mypy, shellcheck, hadolint, yamllint, README + coverage checks
 pre-commit install          # same checks on every commit

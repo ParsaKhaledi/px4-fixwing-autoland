@@ -55,6 +55,12 @@ RUN grep -Ev '^(matplotlib|pandas|sympy)([=<>!]|$)' \
     && rm /tmp/requirements.txt
 
 WORKDIR /px4
+# Local patches on the pinned tag, applied before the compile so ROMFS changes
+# reach build/px4_sitl_default/etc. See docker/px4_sitl/patches/README.md.
+# 0001: PX4_SIM_SPEED_FACTOR no longer zeroes gravity (PX4 #27480 / #27488).
+COPY docker/px4_sitl/patches /tmp/px4_patches
+RUN git apply --verbose /tmp/px4_patches/*.patch \
+    && grep -q 'Preserving physics' ROMFS/px4fmu_common/init.d-posix/px4-rc.gzsim
 # The optical-flow plugin's CMake does find_package(OpenCV REQUIRED) and the
 # camera plugin needs GStreamer. Neither is used. A dummy target remains
 # because the gz_<model> helper targets DEPENDS on the name px4_gz_plugins.

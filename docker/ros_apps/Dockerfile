@@ -25,18 +25,23 @@ FROM ros:${ROS_TAG} AS runtime
 ARG PYMAVLINK_VERSION=2.4.50
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# ros-jazzy-ros-gz-bridge runs the clock_bridge compose service (Gazebo
+# /clock -> ROS /clock for use_sim_time). On Jazzy the ros_gz binaries are
+# built against Gazebo Harmonic (gz-transport 13), the same as px4_sitl.
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-yaml python3-lxml \
+        ros-jazzy-ros-gz-bridge \
     && pip3 install --no-cache-dir --break-system-packages "pymavlink==${PYMAVLINK_VERSION}" \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /ws/install /ws/install
 COPY docker/ros_apps/entrypoint.sh /usr/local/bin/ros_entrypoint.sh
 COPY docker/ros_apps/healthcheck.py /usr/local/bin/ros_healthcheck.py
+COPY docker/ros_apps/clock_healthcheck.py /usr/local/bin/clock_healthcheck.py
 ARG APP_UID=1000
 ARG APP_GID=1000
 RUN (getent group "${APP_GID}" || groupadd -g "${APP_GID}" app) \
     && (id -u "${APP_UID}" >/dev/null 2>&1 || useradd -l -m -u "${APP_UID}" -g "${APP_GID}" app) \
-    && chmod +x /usr/local/bin/ros_entrypoint.sh /usr/local/bin/ros_healthcheck.py \
+    && chmod +x /usr/local/bin/ros_entrypoint.sh /usr/local/bin/ros_healthcheck.py /usr/local/bin/clock_healthcheck.py \
     && mkdir -p /artifacts && chown "${APP_UID}:${APP_GID}" /artifacts
 USER ${APP_UID}:${APP_GID}
 ENV RMW_IMPLEMENTATION=rmw_fastrtps_cpp \

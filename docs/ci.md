@@ -9,9 +9,25 @@ front page.
 The workflow runs on every pull request, on every push to `main`, and from
 the Actions tab (`workflow_dispatch`).
 
+`rl-land-spike.yml` is separate. It is not a merge gate and it does not run
+on a normal push. `workflow_dispatch` works once the file is on `main`.
+GitHub will not dispatch it before that, so a pull request that edits this
+workflow file also starts the job. It loads the same three flight
+images as `e2e` and runs `scripts/ci_rl_land_spike.sh` (the §1.4 experiments,
+including whether Offboard survives touchdown). A pull-request run flies
+`PX4_SIM_SPEED_FACTOR` 4 only: with ROS sim time and the gravity patch, the
+4/2/1 ladder on `142b065` landed at the same sim time at 4x and 1x with
+Offboard held to the stop. `workflow_dispatch` with `speed_factor` 2 or 1
+flies just that factor for a comparison. The e2e job
+flies at 4x: `scripts/ci_e2e.sh` exports `PX4_SIM_SPEED_FACTOR=4` unless it
+is already set. That needs the ROS sim-time path (`clock_bridge`,
+`USE_SIM_TIME`) and the v1.17 gravity patch; see docs/plans/rl_land_spike.md. The JSON and markdown
+are printed in the job log and the step summary. The artifact upload uses
+`continue-on-error`.
+
 ## Order
 
-`lint` and `unit` run together. `build` waits for both. `e2e` waits for
+`lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` waits for
 `build` and flies the images that job produced. `retain` runs only after a
 green flight on `main`.
 
@@ -19,6 +35,7 @@ green flight on `main`.
 |---|---|---|
 | Lint | `scripts/ci_lint.sh` | `lint` |
 | Unit and contract | `scripts/ci_unit.sh` | `unit` |
+| Vendored RL tests | `scripts/ci_rl_unit.sh` | `rl-unit` |
 | Image build | `scripts/ci_build.sh`, plus the `qgc` image | `build` (Buildx, not the shell script) |
 | Headless flight | `scripts/ci_e2e.sh` / `scripts/e2e_runner.py` | `e2e` |
 | Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
@@ -151,7 +168,7 @@ run is idempotent and finishes the cleanup.
 
 | Job | Limit | Why |
 |---|---|---|
-| `lint`, `unit` | 15 min | static checks and pytest |
+| `lint`, `unit`, `rl-unit` | 15 min | static checks and pytest |
 | `build` | 150 min | cold PX4 compile, plus saving the image on a pull request |
 | `e2e` | 90 min | pull or load, then up to three 900 s flights |
 | `retain` | 20 min | a few registry and API calls per image |

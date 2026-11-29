@@ -78,6 +78,7 @@ the deliberate failure cases, and it is the reference client.
 | `altitude_m` | m | height **above touchdown**; converted to AMSL; clamped to [15, 200] |
 | `height_rate_mps` | m/s | climb rate (up is positive); wins over altitude; clamped to [-4, 3] |
 | `equivalent_airspeed_mps` | m/s | clamped to [12, 20]; NaN = PX4 trim airspeed |
+| `pitch_rad` | rad | desired pitch. NaN leaves TECS in charge. A finite value is clamped to the phase box and to 10°/s. PX4 does not clamp `pitch_direct` in Offboard |
 
 You need at least one lateral field and one longitudinal field (altitude or
 height rate). The mission forwards each accepted command as a
