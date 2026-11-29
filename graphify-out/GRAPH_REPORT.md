@@ -1,17 +1,17 @@
 # Graph Report - px4-fixwing-autoland  (2026-11-29)
 
 ## Corpus Check
-- 101 files · ~95,049 words
+- 101 files · ~95,165 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: (none) 8, .msg 5, .mmd 3)
 
 ## Summary
-- 1598 nodes · 3407 edges · 107 communities (75 shown, 32 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 304 edges (avg confidence: 0.9)
+- 1598 nodes · 3403 edges · 108 communities (75 shown, 33 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 302 edges (avg confidence: 0.9)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `84e41497`
+- Built from commit: `a949e1d1`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -111,10 +111,11 @@
 - conftest.py
 - mavlink_link.py
 - preflight
+- StatusInfo
 
 ## God Nodes (most connected - your core abstractions)
-1. `VehicleSnapshot` - 56 edges
-2. `MissionStateMachine` - 56 edges
+1. `MissionStateMachine` - 56 edges
+2. `VehicleSnapshot` - 56 edges
 3. `LandingEnv` - 37 edges
 4. `run_closed_loop()` - 37 edges
 5. `event()` - 34 edges
@@ -125,25 +126,25 @@
 10. `to_loiter()` - 23 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `cfg()` --uses--> `MissionConfig`  [INFERRED]
-  tests/conftest.py → src/mission_service/mission_service/config.py
-- `run_closed_loop()` --uses--> `MissionConfig`  [INFERRED]
-  tests/support/harness.py → src/mission_service/mission_service/config.py
-- `MockPx4` --uses--> `MissionConfig`  [INFERRED]
-  tests/support/kinematic_mock.py → src/mission_service/mission_service/config.py
-- `run_closed_loop()` --uses--> `MissionState`  [INFERRED]
-  tests/support/harness.py → src/mission_service/mission_service/model.py
-- `RunResult` --uses--> `MissionState`  [INFERRED]
+- `cmd()` --calls--> `RlCommandIn`  [INFERRED]
+  tests/unit/test_rl_gate.py → src/mission_service/mission_service/model.py
+- `gate()` --calls--> `GateState`  [INFERRED]
+  tests/unit/test_rl_gate.py → src/mission_service/mission_service/rl_gate.py
+- `run()` --calls--> `check_command()`  [INFERRED]
+  tests/unit/test_rl_gate.py → src/mission_service/mission_service/rl_gate.py
+- `test_pitch_is_boxed_and_rate_limited()` --calls--> `check_command()`  [INFERRED]
+  tests/unit/test_rl_gate.py → src/mission_service/mission_service/rl_gate.py
+- `run_closed_loop()` --uses--> `Px4Command`  [INFERRED]
   tests/support/harness.py → src/mission_service/mission_service/model.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (107 total, 32 thin omitted)
+## Communities (108 total, 33 thin omitted)
 
 ### Community 1 - "numpy"
 Cohesion: 0.10
-Nodes (18): _Backend, _gate_sample(), _ground(), _GroundBackend, _quiet(), _sample(), test_bounce_blocks_success(), test_explicit_path_can_command_below_the_old_altitude_floor() (+10 more)
+Nodes (19): _Backend, _gate_sample(), _ground(), _GroundBackend, _quiet(), _sample(), test_bounce_blocks_success(), test_explicit_path_can_command_below_the_old_altitude_floor() (+11 more)
 
 ### Community 2 - "ConfigError"
 Cohesion: 0.11
@@ -175,7 +176,7 @@ Nodes (65): environment, ALL_PROXY, ARTIFACTS_DIR, DISPLAY, E2E_LOITER_ALT_TOL_M
 
 ### Community 9 - "LandingEnv"
 Cohesion: 0.11
-Nodes (14): LandingEnv, create_gate_data(), create_test_data(), test_action_mapping(), test_altitude_correction(), test_invalid_action(), test_invalid_eas(), test_normal_termination() (+6 more)
+Nodes (13): LandingEnv, create_gate_data(), create_test_data(), test_action_mapping(), test_altitude_correction(), test_invalid_action(), test_invalid_eas(), test_normal_termination() (+5 more)
 
 ### Community 10 - "build_validation_report.py"
 Cohesion: 0.15
@@ -206,8 +207,8 @@ Cohesion: 0.12
 Nodes (14): compare_readback(), consistency_problems(), load_params_file(), ParamsFileError, ParamSpec, parse_params_text(), ReadbackResult, test_compare_readback() (+6 more)
 
 ### Community 17 - "test_repo_hygiene.py"
-Cohesion: 0.08
-Nodes (23): check(), missing_readmes(), GateState, compose(), test_coverage_table_complete(), test_dockerfiles_multistage_and_non_root(), test_env_example_covers_compose_variables(), test_every_folder_has_a_readme() (+15 more)
+Cohesion: 0.09
+Nodes (22): check(), missing_readmes(), compose(), test_coverage_table_complete(), test_dockerfiles_multistage_and_non_root(), test_env_example_covers_compose_variables(), test_every_folder_has_a_readme(), test_qground_runtime_dir_is_not_a_project_folder() (+14 more)
 
 ### Community 18 - "test_e2e_runner_unit.py"
 Cohesion: 0.12
@@ -219,7 +220,7 @@ Nodes (4): log(), main(), MissionNode, vehicle_command_msg()
 
 ### Community 20 - "state_machine.py"
 Cohesion: 0.13
-Nodes (11): RlInterfaceCfg, ForwardSetpoint, FwSetpoint, RequestGroundSetup, RlCommandIn, StatusInfo, check_command(), reject() (+3 more)
+Nodes (11): RlInterfaceCfg, ForwardSetpoint, FwSetpoint, RequestGroundSetup, RlCommandIn, check_command(), reject(), _clamp() (+3 more)
 
 ### Community 21 - "ghcr_retain.py"
 Cohesion: 0.06
@@ -394,7 +395,7 @@ Cohesion: 0.19
 Nodes (12): event(), get_logger(), make_run_id(), setup_logging(), lines(), test_bad_level_falls_back_and_generated_run_id(), test_json_lines_carry_context(), test_kv_format() (+4 more)
 
 ### Community 88 - "build_observation"
-Cohesion: 0.21
+Cohesion: 0.16
 Nodes (7): MissionState, build_observation(), Observation, snap_at(), test_invalid_position_gives_nan(), test_observation_runway_frame(), test_unknown_touchdown_alt_gives_nan()
 
 ### Community 90 - "SetOffboardStream"
@@ -434,7 +435,7 @@ Cohesion: 0.20
 Nodes (5): accepts_pitch_limits(), bounds_deg(), canonical_phase(), clamp_fraction(), pitch_penalty_terms()
 
 ### Community 103 - "make_demo_gif.py"
-Cohesion: 0.29
+Cohesion: 0.40
 Nodes (3): main(), state_at(), update()
 
 ### Community 106 - "preflight"
@@ -442,24 +443,24 @@ Cohesion: 0.40
 Nodes (5): preflight, max_eph_m, max_epv_m, require_mission_upload, require_param_readback
 
 ## Knowledge Gaps
-- **8 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `GZ_SIM_RESOURCE_PATH`, `HOST_UID`, `HOST_GID`, `LIBGL_ALWAYS_SOFTWARE` (+3 more)
+- **8 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID`, `LIBGL_ALWAYS_SOFTWARE`, `PX4_GZ_WORLD` (+3 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 725 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **32 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **33 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `MissionStateMachine` connect `MissionStateMachine` to `VehicleSnapshot`, `._log_rl_summary`, `test_state_machine.py`, `run_closed_loop`, `mission_service/config.py`, `test_repo_hygiene.py`, `state_machine.py`, `build_observation`, `SetOffboardStream`, `mission_service/node.py`?**
+- **Why does `MissionStateMachine` connect `MissionStateMachine` to `VehicleSnapshot`, `._log_rl_summary`, `test_state_machine.py`, `StatusInfo`, `run_closed_loop`, `mission_service/config.py`, `state_machine.py`, `build_observation`, `SetOffboardStream`, `mission_service/node.py`?**
   _High betweenness centrality (0.021) - this node is a cross-community bridge._
-- **Are the 17 inferred relationships involving `VehicleSnapshot` (e.g. with `MissionNode` and `build_observation()`) actually correct?**
-  _`VehicleSnapshot` has 17 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `GZ_SIM_RESOURCE_PATH`, `HOST_UID` to the rest of the system?**
-  _8 weakly-connected nodes found - possible missing edges._
-- **Should `numpy` be split into smaller, more focused modules?**
-  _Cohesion score 0.10338680926916222 - nodes in this community are weakly interconnected._
-- **Why does `LandingEnv` connect `LandingEnv` to `numpy`, `GymnasiumLandingEnv`, `RLConfig`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
 - **Are the 15 inferred relationships involving `MissionStateMachine` (e.g. with `MissionConfig` and `ForwardSetpoint`) actually correct?**
   _`MissionStateMachine` has 15 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `HOST_GID`, `HOST_UID` to the rest of the system?**
+  _8 weakly-connected nodes found - possible missing edges._
+- **Should `numpy` be split into smaller, more focused modules?**
+  _Cohesion score 0.10252100840336134 - nodes in this community are weakly interconnected._
+- **Why does `test_takeover_then_commands()` connect `math` to `math`?**
+  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Are the 17 inferred relationships involving `VehicleSnapshot` (e.g. with `MissionNode` and `build_observation()`) actually correct?**
+  _`VehicleSnapshot` has 17 INFERRED edges - model-reasoned connections that need verification._
 - **Should `ConfigError` be split into smaller, more focused modules?**
   _Cohesion score 0.10795454545454546 - nodes in this community are weakly interconnected._

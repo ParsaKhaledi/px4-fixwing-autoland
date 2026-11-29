@@ -466,10 +466,12 @@ def test_successful_transition():
     assert info["success"] is True
     assert info["termination_reason"] == "approach_gate_reached"
 
+    # Use the command process_transition already mapped. Mapping again would
+    # advance the pitch step limit and change the reward.
     expected_base_reward = env.calculate_reward(
         current_data,
         next_data,
-        env.map_action(action, current_data),
+        command,
     )
     expected_reward = expected_base_reward + env.config.SUCCESS_REWARD
     assert math.isclose(reward, expected_reward, rel_tol=1e-7, abs_tol=1e-7)

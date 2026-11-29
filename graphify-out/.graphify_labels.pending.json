@@ -105,5 +105,6 @@
   "103": "make_demo_gif.py",
   "104": "conftest.py",
   "105": "mavlink_link.py",
-  "106": "preflight"
+  "106": "preflight",
+  "107": "StatusInfo"
 }
