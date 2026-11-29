@@ -1,8 +1,8 @@
 # graphify knowledge graph — px4-fixwing-autoland
 
 Code knowledge graph of px4-fixwing-autoland, built with `graphifyy` 0.9.122
-(`pip install graphifyy`). This run is AST only: 1649 nodes, 3533 edges,
-101 communities, from commit `100cc32`. No LLM was used, so communities stay
+(`pip install graphifyy`). This run is AST only: 1828 nodes, 4073 edges,
+111 communities, from commit `bae69a0`. No LLM was used, so communities stay
 numbered. Docs, Dockerfiles, and images are not in the graph.
 
 | File | What it is |
