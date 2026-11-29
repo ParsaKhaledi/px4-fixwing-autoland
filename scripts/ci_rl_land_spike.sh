@@ -3,10 +3,10 @@
 #
 # Brings up the same images the e2e job uses, flies the stock mission until
 # the loiter (airborne), stops the mission so it cannot fight Offboard, then
-# runs scripts/rl_land_spike.py. PX4_SIM_SPEED_FACTOR is tried from the ladder
-# in scripts/rl_land_spike.py (default 4, then 2, then 1). A factor is unstable
-# when PX4 never goes healthy, restarts, the climb times out, or the spike
-# never sees vehicle_status. The JSON is printed even when the flight fails.
+# runs scripts/rl_land_spike.py. Every factor on the ladder is flown (default
+# 4, then 2, then 1) so the Offboard flap can be compared. A factor is
+# unstable when PX4 never goes healthy, restarts, the climb times out, or
+# the spike never sees vehicle_status. The JSON is printed either way.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -207,24 +207,42 @@ for factor in "${FACTORS[@]}"; do
       --ulog "${ulog}" \
       --markdown "${RUN_DIR}/rl_land_spike.md" || true
   fi
+  mission_status="unknown"
+  mission_cid="$(first_line "$(compose ps -a -q mission_service || true)")"
+  if [[ -n "${mission_cid}" ]]; then
+    mission_status="$(docker inspect -f '{{.State.Status}}' "${mission_cid}" 2>/dev/null || echo missing)"
+  fi
+  NOTES="${NOTES}factor ${factor}: mission_service ${mission_status} after stop. "
   if [[ "${SPIKE_RC}" -eq 0 ]]; then
     USED="${factor}"
     STABLE=1
     NOTES="${NOTES}factor ${factor}: capture finished (exit 0). "
-    break
-  fi
-  if [[ "${SPIKE_RC}" -eq 2 ]]; then
+  elif [[ "${SPIKE_RC}" -eq 2 ]]; then
     NOTES="${NOTES}factor ${factor}: spike exit 2 (ROS missing in the container). "
     USED="${factor}"
+    echo "spike: ROS missing, not trying further factors"
     break
+  else
+    NOTES="${NOTES}factor ${factor}: spike exit ${SPIKE_RC} (no vehicle_status or capture error). "
+    echo "spike: ${factor} capture exit ${SPIKE_RC}"
   fi
-  NOTES="${NOTES}factor ${factor}: spike exit ${SPIKE_RC} (no vehicle_status or capture error). "
-  echo "spike: ${factor} capture exit ${SPIKE_RC}"
 done
 
+mkdir -p "artifacts/${BASE_RUN_ID}"
+{
+  echo "# Speed-factor comparison"
+  echo
+  echo "Factors requested: ${FACTORS[*]}"
+  echo
+  echo "${NOTES:-none}"
+} > "artifacts/${BASE_RUN_ID}/comparison.md"
+cp "artifacts/${BASE_RUN_ID}/comparison.md" "artifacts/${BASE_RUN_ID}/rl_land_spike.md"
+RUN_ID="${BASE_RUN_ID}"
+RUN_DIR="artifacts/${BASE_RUN_ID}"
+
 if [[ "${STABLE}" -ne 1 ]]; then
-  echo "spike: no stable factor. ${NOTES}"
+  echo "spike: no factor finished a capture. ${NOTES}"
   finalize 1
 fi
-echo "spike: used PX4_SIM_SPEED_FACTOR=${USED}"
+echo "spike: finished factors, last capture PX4_SIM_SPEED_FACTOR=${USED}"
 finalize 0

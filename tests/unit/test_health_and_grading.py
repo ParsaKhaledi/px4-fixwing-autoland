@@ -157,6 +157,22 @@ def test_grade_rl_land_fails_when_nav_state_leaves_offboard():
     after.append(NavSample(after[-1].t + 1.0, 5, False, 0.0, True))
     still = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=after)
     assert still.passed, still.checks
+    assert still.checks["offboard_held_until_slow"]
+    # Under 0.5 m/s for 3 s, still above the 0.2 m/s stop. A mode change after
+    # that slow window fails the stop check and passes the flap window.
+    slow_rows: list[NavSample] = [NavSample(0.0, 14, True, 16.0, False)]
+    t = 0.5
+    for _ in range(8):
+        slow_rows.append(NavSample(t, 14, True, 0.4, False))
+        t += 0.5
+    slow_rows.append(NavSample(t, 4, True, 0.4, False))
+    slow = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=slow_rows)
+    assert slow.checks["offboard_held_until_slow"]
+    assert not slow.checks["offboard_held_until_stopped"]
+    assert not slow.checks["reached_stopped"]
+    # The same leave, but while still fast, fails the 0.5 m/s window too.
+    fast_leave = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav(leave_at=1.0))
+    assert not fast_leave.checks["offboard_held_until_slow"]
     never = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=[NavSample(0.0, 4, True, 12.0, False)])
     assert not never.checks["offboard_takeover"]
     assert not never.passed

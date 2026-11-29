@@ -9,6 +9,7 @@ from scripts.rl_land_spike import (
     main,
     not_executed_report,
     pitch_rad_from_quaternion,
+    publish_period_s,
     reduce_samples,
     render_markdown,
     speed_factor_schedule,
@@ -36,6 +37,14 @@ def test_main_exits_2_when_ros_is_missing(monkeypatch, capsys):
     captured = capsys.readouterr().out
     assert "not_executed" in captured
     assert "null" in captured
+
+
+def test_publish_period_stays_inside_the_offboard_timeout():
+    # 20 Hz floor at realtime, and 0.2 s of sim time at factor 4 (0.05 s wall).
+    assert publish_period_s(1.0) == pytest.approx(0.05)
+    assert publish_period_s(4.0) == pytest.approx(0.05)
+    # Factor 8 would be 0.025 s wall so the sim gap is still 0.2 s.
+    assert publish_period_s(8.0) == pytest.approx(0.025)
 
 
 def test_pitch_of_identity_and_pure_pitch():

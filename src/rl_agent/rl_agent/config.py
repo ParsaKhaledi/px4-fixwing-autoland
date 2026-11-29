@@ -11,12 +11,15 @@ from dataclasses import dataclass
 # defaults cannot call math.radians (ruff RUF009); the angles are unchanged.
 _COURSE_OFFSET_30_DEG = math.radians(30.0)
 _COURSE_TOLERANCE_20_DEG = math.radians(20.0)
+# Two degrees. Reward starts once measured pitch is this close to a box edge.
+_PITCH_MARGIN_2_DEG = math.radians(2.0)
 
 
 @dataclass(frozen=True)
 class RLConfig:
     # Observation
-    OBSERVATION_DIM: int = 15
+    # 15 guidance features plus the phase pitch box and the step limit.
+    OBSERVATION_DIM: int = 18
 
     OBSERVATION_KEYS: tuple = (
         "runway_along_m",
@@ -34,6 +37,9 @@ class RLConfig:
         "airspeed_eas_mps",
         "wind_north_mps",
         "wind_east_mps",
+        "pitch_limit_min_rad",
+        "pitch_limit_max_rad",
+        "pitch_rate_limit_rps",
     )
 
     OBSERVATION_SCALES: tuple = (
@@ -52,10 +58,13 @@ class RLConfig:
         30.0,  # airspeed_eas_mps
         20.0,  # wind_north_mps
         20.0,  # wind_east_mps
+        math.pi / 2,  # pitch_limit_min_rad
+        math.pi / 2,  # pitch_limit_max_rad
+        1.0,  # pitch_rate_limit_rps
     )
 
-    # Action
-    ACTION_DIM: int = 3
+    # Action. The fourth channel is pitch, mapped into the phase box.
+    ACTION_DIM: int = 4
     ACTION_LOW: float = -1.0
     ACTION_HIGH: float = 1.0
 
@@ -68,6 +77,10 @@ class RLConfig:
     # Action 2: equivalent airspeed
     MIN_AIRSPEED_MPS: float = 12.0
     MAX_AIRSPEED_MPS: float = 20.0
+
+    # Seconds assumed between pitch commands when the telemetry has no dt_s.
+    # 20 Hz matches the observation rate the mission publishes.
+    PITCH_STEP_DT_S: float = 0.05
 
     # Altitude command limits from mission configuration
     MIN_ALTITUDE_M: float = 15.0
@@ -93,6 +106,15 @@ class RLConfig:
     HEIGHT_ERROR_WEIGHT: float = 0.02
     COURSE_ERROR_WEIGHT: float = 2.0
     AIRSPEED_ERROR_WEIGHT: float = 0.1
+
+    # Pitch shaping. These do not replace the weights above.
+    # The policy is paid to stay off the edges, off a saturated command,
+    # inside the measured box, and off large steps.
+    PITCH_MARGIN_RAD: float = _PITCH_MARGIN_2_DEG
+    PITCH_MARGIN_WEIGHT: float = 1.0
+    PITCH_SATURATION_WEIGHT: float = 2.0
+    PITCH_OVERSHOOT_WEIGHT: float = 4.0
+    PITCH_STEP_WEIGHT: float = 3.0
 
     MAX_PROGRESS_PER_STEP_M: float = 20.0
 
@@ -126,8 +148,8 @@ class RLConfig:
         if any(scale <= 0 for scale in self.OBSERVATION_SCALES):
             raise ValueError("All observation scales must be positive")
 
-        if self.ACTION_DIM != 3:
-            raise ValueError("This environment currently requires 3 actions")
+        if self.ACTION_DIM != 4:
+            raise ValueError("This environment currently requires 4 actions")
 
         if self.MIN_ALTITUDE_M >= self.MAX_ALTITUDE_M:
             raise ValueError("Invalid altitude limits")

@@ -145,6 +145,32 @@ The mission still RTL-lands. The gate is ready for the later direct-pitch
 commands. The spike uses the same clamp when it commands pitch, so the
 rerun is not another 28° step.
 
+The policy has to learn these boxes. Clipping in `rl_gate` is the safety
+net, not the training signal. `LandingEnv`, `GymnasiumLandingEnv`, and
+`TouchdownEnv` therefore:
+
+1. Map the pitch action into the phase box. Global is −15° to +30°, FINAL
+   is −15° to +15°, and FLARE, TOUCHDOWN, and ROLLOUT are +2.5° to +15°.
+   The air policy gains a fourth action for pitch. The ground policy's
+   existing pitch action uses the flare box. The Gymnasium box stays
+   `[-1, 1]`; the mapped radians are the phase box, so a legal action
+   cannot ask for pitch outside it.
+2. Apply `clamp_pitch_command` from `pitch_limits.py` in the env before the
+   command reaches the backend. That is the same step limit as the gate
+   (10°/s from the last command, and from 0 on the first command).
+3. Subtract reward for pitch near an edge, a command sitting on an edge,
+   measured pitch outside the box, and a large requested step. The ground
+   env also penalises throttle while slow on the ground and throttle once
+   the aircraft is past the stop. The air policy has no throttle action, so
+   that term lives on `TouchdownEnv`.
+4. Append the current box and the rate limit to the observation (three
+   extra channels). The air observation becomes 18. The ground observation
+   keeps its original 15 features and adds the same three.
+5. `accepts_pitch_limits` fails a rollout when the limiter changes the
+   command on 1% or more of the steps. Unit tests cover a smooth command
+   and a bang-bang command. A real PPO training run is not part of this
+   change: there is still no simulator backend wired to these envs.
+
 ## D. Why `ground_contact` stayed false
 
 PX4's fixed-wing land detector (`FixedwingLandDetector`) decides `landed`

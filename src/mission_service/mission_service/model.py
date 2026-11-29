@@ -149,6 +149,7 @@ class RlCommandIn:
     altitude_m: float = NAN  # height above the touchdown point [m]
     height_rate_mps: float = NAN  # up positive [m/s]
     equivalent_airspeed_mps: float = NAN
+    pitch_rad: float = NAN  # NaN: this command does not fly pitch_direct
 
 
 @dataclass
@@ -174,6 +175,7 @@ class FwSetpoint:
     altitude_amsl_m: float = NAN
     height_rate_mps: float = NAN
     equivalent_airspeed_mps: float = NAN
+    pitch_rad: float = NAN  # NaN: leave pitch_direct unset so TECS still flies pitch
 
 
 # ---- actions emitted by the state machine and executed by the node ----------

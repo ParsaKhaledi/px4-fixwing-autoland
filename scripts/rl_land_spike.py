@@ -28,16 +28,24 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from mission_service.pitch_limits import bounds_rad, clamp_pitch_command
+
 # Topic strings that mission_service.topics does not publish yet.
 # PX4 v1.17.0 dds_topics.yaml subscriptions, MESSAGE_VERSION 0 (no _v1).
 LONGITUDINAL_CONTROL_CONFIGURATION = "/fmu/in/longitudinal_control_configuration"
 LATERAL_CONTROL_CONFIGURATION = "/fmu/in/lateral_control_configuration"
+ACTUATOR_MOTORS = "/fmu/out/actuator_motors"
 
-# Plan flare band, used only as the limit we ask PX4 to enforce.
-PITCH_LIMIT_RAD = math.radians(12.0)
+# Shipped Offboard loss timeout. The publish period stays inside 1/5 of this
+# in sim time, and is never slower than 20 Hz on the wall clock.
+COM_OF_LOSS_T_S = 1.0
+# Airframe boxes. PX4 does not apply these to pitch_direct in Offboard.
+GLOBAL_MIN_RAD, GLOBAL_MAX_RAD = bounds_rad("GLOBAL")
+FLARE_MIN_RAD, FLARE_MAX_RAD = bounds_rad("FLARE")
 THROTTLE_LIMIT = 0.30
-# Commanded pitch is past that limit on purpose, so a clamp is visible.
-PITCH_COMMAND_RAD = math.radians(28.0)
+# Targets inside the box. The step limit, not a 28 deg command, is what we fly.
+AIR_PITCH_TARGET_RAD = math.radians(-6.0)
+GROUND_PITCH_TARGET_RAD = math.radians(8.0)
 # COAST_SPEED_MPS is the "stopped" threshold from the plan, not a result.
 STOP_SPEED_MPS = 0.2
 # PX4 commander: a negative COM_DISARM_LAND disables the landing timeout.
@@ -64,6 +72,18 @@ CLAMP_WINDOW_S = 5.0
 LANDED_HOLD_BEFORE_DISARM_S = 8.0
 # CI tries these PX4_SIM_SPEED_FACTOR values, fastest first. 1 is realtime.
 SPEED_FACTOR_LADDER = (4.0, 2.0, 1.0)
+
+
+def publish_period_s(speed_factor: float, loss_t_s: float = COM_OF_LOSS_T_S) -> float:
+    """Wall-clock timer period for the Offboard heartbeat.
+
+    Lockstep advances PX4's clock by ``speed_factor`` for each wall second.
+    The target gap in that clock is ``loss_t_s / 5`` (0.2 s at the shipped
+    1.0 s timeout). The period is also never slower than 20 Hz, so factor 1
+    still publishes at 20 Hz rather than at 5 Hz.
+    """
+    factor = speed_factor if speed_factor > 0.0 else 1.0
+    return min(0.05, (loss_t_s / 5.0) / factor)
 
 
 def speed_factor_schedule(requested: str | None = None) -> list[float]:
@@ -142,6 +162,17 @@ def _speed(sample: dict[str, Any]) -> float | None:
     return math.hypot(vx, vy)
 
 
+def _median(values: list[float]) -> float | None:
+    """Median of a non-empty list. None when there is nothing to summarise."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2 == 1:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
 def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     """Turn recorded samples into the six experiment measurements.
 
@@ -152,8 +183,9 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "sample_count": len(samples),
         "saw_vehicle_status": any(s.get("nav_state") is not None for s in samples),
         "saw_offboard": any(s.get("nav_state") == NAV_STATE_OFFBOARD for s in samples),
-        "pitch_limit_rad": PITCH_LIMIT_RAD,
-        "pitch_command_rad": PITCH_COMMAND_RAD,
+        "pitch_limit_rad": GLOBAL_MAX_RAD,
+        "pitch_limit_min_rad": GLOBAL_MIN_RAD,
+        "pitch_command_rad": None,
         "max_measured_pitch_rad": None,
         "pitch_stayed_within_limit": None,
         "throttle_low_mean_mps": None,
@@ -168,6 +200,14 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "touchdown_speed_mps": None,
         "coast_distance_m": None,
         "groundtruth_in_ulog": None,
+        "heartbeat_wall_dt_max_s": None,
+        "heartbeat_wall_dt_median_s": None,
+        "heartbeat_px4_dt_max_s": None,
+        "heartbeat_px4_dt_median_s": None,
+        "actuator_topic_seen": False,
+        "actuator_low_mean": None,
+        "actuator_high_mean": None,
+        "ground_contact_note": None,
     }
     out.update(_offboard_hold(samples))
     if not samples:
@@ -177,8 +217,18 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     pitches = [pitch for s in samples if (pitch := _finite(s.get("pitch_rad"))) is not None]
     if pitches:
         out["max_measured_pitch_rad"] = max(abs(p) for p in pitches)
-        # 0.05 rad of margin for estimator noise, not a pass/fail of the flight.
-        out["pitch_stayed_within_limit"] = out["max_measured_pitch_rad"] <= PITCH_LIMIT_RAD + 0.05
+        # 0.05 rad of margin for estimator noise. The box is the airframe, not 12 deg.
+        out["pitch_stayed_within_limit"] = all(GLOBAL_MIN_RAD - 0.05 <= p <= GLOBAL_MAX_RAD + 0.05 for p in pitches)
+    commands = [p for s in samples if (p := _finite(s.get("pitch_cmd_rad"))) is not None]
+    if commands:
+        out["pitch_command_rad"] = commands[-1]
+    wall_gaps = [g for s in samples if (g := _finite(s.get("heartbeat_wall_dt_s"))) is not None]
+    px4_gaps = [g for s in samples if (g := _finite(s.get("heartbeat_px4_dt_s"))) is not None]
+    out["heartbeat_wall_dt_max_s"] = max(wall_gaps) if wall_gaps else None
+    out["heartbeat_wall_dt_median_s"] = _median(wall_gaps)
+    out["heartbeat_px4_dt_max_s"] = max(px4_gaps) if px4_gaps else None
+    out["heartbeat_px4_dt_median_s"] = _median(px4_gaps)
+    out["actuator_topic_seen"] = any(s.get("actuator_0") is not None for s in samples)
 
     for key, flag in (
         ("first_ground_contact_t_s", "ground_contact"),
@@ -210,21 +260,38 @@ def reduce_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
 
     low: list[float] = []
     high: list[float] = []
+    actuator_low: list[float] = []
+    actuator_high: list[float] = []
     for sample in samples:
         if sample.get("landed") is not True:
             continue
         speed = _speed(sample)
         throttle = _finite(sample.get("throttle_cmd"))
+        actuator = _finite(sample.get("actuator_0"))
         if speed is None or throttle is None:
             continue
         if throttle <= 0.05:
             low.append(speed)
+            if actuator is not None:
+                actuator_low.append(actuator)
         elif throttle >= 0.2:
             high.append(speed)
+            if actuator is not None:
+                actuator_high.append(actuator)
     if len(low) >= 2 and len(high) >= 2:
         out["throttle_low_mean_mps"] = sum(low) / len(low)
         out["throttle_high_mean_mps"] = sum(high) / len(high)
         out["throttle_speed_delta_mps"] = out["throttle_high_mean_mps"] - out["throttle_low_mean_mps"]
+    if actuator_low and actuator_high:
+        out["actuator_low_mean"] = sum(actuator_low) / len(actuator_low)
+        out["actuator_high_mean"] = sum(actuator_high) / len(actuator_high)
+    if out["first_landed_t_s"] is not None and not out["ground_contact_ever"]:
+        # Fixed-wing land detector sets landed from speed and acceleration.
+        # ground_contact is the multicopter/rover flag and stays false here.
+        out["ground_contact_note"] = (
+            "landed became true without ground_contact. This airframe's "
+            "fixed-wing land detector does not publish ground_contact."
+        )
 
     landed_t = out["first_landed_t_s"]
     if landed_t is not None:
@@ -355,8 +422,13 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
                 "saw_offboard": reduced["saw_offboard"],
                 "pitch_command_rad": reduced["pitch_command_rad"],
                 "pitch_limit_rad": reduced["pitch_limit_rad"],
+                "pitch_limit_min_rad": reduced["pitch_limit_min_rad"],
                 "max_measured_pitch_rad": reduced["max_measured_pitch_rad"],
                 "pitch_stayed_within_limit": reduced["pitch_stayed_within_limit"],
+                "heartbeat_wall_dt_max_s": reduced["heartbeat_wall_dt_max_s"],
+                "heartbeat_wall_dt_median_s": reduced["heartbeat_wall_dt_median_s"],
+                "heartbeat_px4_dt_max_s": reduced["heartbeat_px4_dt_max_s"],
+                "heartbeat_px4_dt_median_s": reduced["heartbeat_px4_dt_median_s"],
             },
         },
         "ground_throttle": {
@@ -365,6 +437,9 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
                 "throttle_low_mean_mps": reduced["throttle_low_mean_mps"],
                 "throttle_high_mean_mps": reduced["throttle_high_mean_mps"],
                 "throttle_speed_delta_mps": reduced["throttle_speed_delta_mps"],
+                "actuator_topic_seen": reduced["actuator_topic_seen"],
+                "actuator_low_mean": reduced["actuator_low_mean"],
+                "actuator_high_mean": reduced["actuator_high_mean"],
             },
         },
         "com_disarm_land": {
@@ -381,6 +456,7 @@ def report_from_samples(samples: list[dict[str, Any]], *, ulog_hit: bool | None,
                 "first_ground_contact_t_s": reduced["first_ground_contact_t_s"],
                 "first_maybe_landed_t_s": reduced["first_maybe_landed_t_s"],
                 "first_landed_t_s": reduced["first_landed_t_s"],
+                "ground_contact_note": reduced["ground_contact_note"],
             },
         },
         "coast_distance": {
@@ -528,15 +604,31 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             self.create_subscription(VehicleLocalPosition, VEHICLE_LOCAL_POSITION, self._local, qos)
             self.create_subscription(VehicleAttitude, VEHICLE_ATTITUDE, self._attitude, qos)
             self.create_subscription(VehicleLandDetected, VEHICLE_LAND_DETECTED, self._land, qos)
-            self.create_timer(0.05, self._tick)
+            try:
+                from px4_msgs.msg import ActuatorMotors
+            except ImportError:
+                ActuatorMotors = None
+            if ActuatorMotors is not None:
+                # Motor output, so a throttle command that never reaches the
+                # actuator can be told apart from a model that does not roll.
+                self.create_subscription(ActuatorMotors, ACTUATOR_MOTORS, self._actuators, qos)
+            try:
+                factor = float(os.environ.get("SPIKE_SPEED_FACTOR", "1"))
+            except ValueError:
+                factor = 1.0
+            # Faster than COM_OF_LOSS_T in sim time at this speed factor.
+            self.create_timer(publish_period_s(factor), self._tick)
             self._started = self.get_clock().now().nanoseconds / 1e9
             self._disarm_sent = False
             self._throttle_cmd = 0.0
             self._offboard_at: float | None = None
             self._last_mode_cmd = -1.0
             self._landed_at: float | None = None
-            self._pitch_min = math.radians(-2.0)
-            self._pitch_max = PITCH_LIMIT_RAD
+            self._pitch_min = GLOBAL_MIN_RAD
+            self._pitch_max = GLOBAL_MAX_RAD
+            self._last_pitch_rad: float | None = None
+            self._last_wall_s: float | None = None
+            self._last_px4_us: int | None = None
 
         def _stamp(self) -> int:
             return int(self.get_clock().now().nanoseconds / 1000)
@@ -544,6 +636,13 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
         def _status(self, msg: Any) -> None:
             latest["nav_state"] = int(msg.nav_state)
             latest["armed"] = int(msg.arming_state) == 2
+            latest["failsafe"] = bool(getattr(msg, "failsafe", False))
+            latest["px4_timestamp_us"] = int(msg.timestamp)
+
+        def _actuators(self, msg: Any) -> None:
+            control = getattr(msg, "control", None)
+            if control:
+                latest["actuator_0"] = float(control[0])
 
         def _local(self, msg: Any) -> None:
             latest["x_m"] = float(msg.x)
@@ -575,35 +674,38 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
             in_offboard = latest.get("nav_state") == NAV_STATE_OFFBOARD
             if in_offboard and self._offboard_at is None:
                 self._offboard_at = elapsed
-            # Clamp check first, then a real descent, then the ground throttle
-            # alternation. pitch_min opens up only for the descent so -6 deg
-            # is not clipped by the +12 deg experiment's -2 deg floor.
-            clamp = self._offboard_at is not None and (elapsed - self._offboard_at) < CLAMP_WINDOW_S
-            if not landed and clamp:
-                pitch = PITCH_COMMAND_RAD
-                self._throttle_cmd = 0.40
-                self._pitch_min = math.radians(-2.0)
-                self._pitch_max = PITCH_LIMIT_RAD
-            elif not landed and height is not None and height > 5.0:
-                pitch = math.radians(-6.0)
+            # Airborne uses the global box. On the ground the flare box applies.
+            # The command is rate-limited the same way rl_gate limits it.
+            if not landed and height is not None and height > 5.0:
+                target = AIR_PITCH_TARGET_RAD
                 self._throttle_cmd = 0.0
-                self._pitch_min = math.radians(-8.0)
-                self._pitch_max = PITCH_LIMIT_RAD
+                phase = "GLOBAL"
             elif not landed:
-                pitch = math.radians(2.0)
+                target = GROUND_PITCH_TARGET_RAD
                 self._throttle_cmd = 0.15
-                self._pitch_min = math.radians(-2.0)
-                self._pitch_max = PITCH_LIMIT_RAD
+                phase = "GLOBAL"
             elif elapsed % 8.0 < 4.0:
-                pitch = math.radians(2.0)
+                target = GROUND_PITCH_TARGET_RAD
                 self._throttle_cmd = 0.0
-                self._pitch_min = math.radians(-2.0)
-                self._pitch_max = math.radians(12.0)
+                phase = "ROLLOUT"
             else:
-                pitch = math.radians(2.0)
+                target = GROUND_PITCH_TARGET_RAD
                 self._throttle_cmd = 0.35
-                self._pitch_min = math.radians(-2.0)
-                self._pitch_max = math.radians(12.0)
+                phase = "ROLLOUT"
+            self._pitch_min, self._pitch_max = bounds_rad(phase)
+            try:
+                factor = float(os.environ.get("SPIKE_SPEED_FACTOR", "1") or 1)
+            except ValueError:
+                factor = 1.0
+            # dt is in PX4 time: one wall period covers `factor` sim seconds.
+            pitch, _limited = clamp_pitch_command(
+                target,
+                phase=phase,
+                previous_rad=self._last_pitch_rad,
+                dt_s=publish_period_s(factor) * max(factor, 1.0),
+                enabled=True,
+            )
+            self._last_pitch_rad = pitch
             stamp = self._stamp()
             mode = OffboardControlMode()
             mode.timestamp = stamp
@@ -664,12 +766,22 @@ def run_live(duration_s: float, ulog_path: str | None) -> dict[str, Any]:
                 cmd.from_external = True
                 self.pub_cmd.publish(cmd)
                 self._disarm_sent = True
+            wall_dt = None if self._last_wall_s is None else now - self._last_wall_s
+            self._last_wall_s = now
+            px4_us = latest.get("px4_timestamp_us")
+            px4_dt = None
+            if isinstance(px4_us, int) and self._last_px4_us is not None:
+                px4_dt = (px4_us - self._last_px4_us) / 1e6
+            if isinstance(px4_us, int):
+                self._last_px4_us = px4_us
             if latest:
                 row = dict(latest)
                 row["t_s"] = elapsed
                 row["throttle_cmd"] = self._throttle_cmd
                 row["pitch_cmd_rad"] = pitch
                 row["disarm_command_sent"] = self._disarm_sent
+                row["heartbeat_wall_dt_s"] = wall_dt
+                row["heartbeat_px4_dt_s"] = px4_dt
                 samples.append(row)
 
     rclpy.init()

@@ -58,11 +58,15 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
 
     Action space:
         Box(-1, 1, shape=(3,), float32)
-        [course correction, altitude setpoint, desired EAS]
+        [course correction, altitude setpoint, desired EAS, pitch]
+
+        Pitch is mapped into the phase box (-15 to +30 deg global, -15 to
+        +15 deg on FINAL, +2.5 to +15 deg on flare and the ground phases)
+        and then rate-limited. The box here stays [-1, 1].
 
     Observation space:
-        Box(-1, 1, shape=(15,), float32)
-        The exact feature order and normalization remain owned by LandingEnv.
+        Box(-1, 1, shape=(18,), float32)
+        Fifteen guidance features plus the phase pitch limits and the rate.
 
     Episode success:
         Reaching the configured approach gate. It does NOT mean touchdown.
@@ -88,10 +92,10 @@ class GymnasiumLandingEnv(gym.Env[np.ndarray, np.ndarray]):
         obs_dim = int(self.config.OBSERVATION_DIM)
         action_dim = int(self.config.ACTION_DIM)
 
-        if obs_dim != 15:
-            raise ValueError(f"This environment expects 15 observation features, got {obs_dim}")
-        if action_dim != 3:
-            raise ValueError(f"This environment expects 3 action values, got {action_dim}")
+        if obs_dim != 18:
+            raise ValueError(f"This environment expects 18 observation features, got {obs_dim}")
+        if action_dim != 4:
+            raise ValueError(f"This environment expects 4 action values, got {action_dim}")
 
         self.observation_space = spaces.Box(
             low=-1.0,

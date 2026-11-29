@@ -196,6 +196,8 @@ class MissionNode(Node):  # type: ignore[misc]
             altitude_m=float(msg.altitude_m),
             height_rate_mps=float(msg.height_rate_mps),
             equivalent_airspeed_mps=float(msg.equivalent_airspeed_mps),
+            # Absent on a message built before pitch_rad existed: treat as "no pitch".
+            pitch_rad=float(getattr(msg, "pitch_rad", float("nan"))),
         )
         with self.lock:
             self.cmd_buf.append(cmd)

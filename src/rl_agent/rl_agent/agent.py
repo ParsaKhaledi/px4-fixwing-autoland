@@ -119,7 +119,7 @@ class LandingPPOAgent:
         # Static checks only. Dynamic reset/step validation belongs in isolated
         # simulator tests, not in this constructor.
         env = self.base_env
-        if env.observation_space.shape != (15,) or env.action_space.shape != (3,):
+        if env.observation_space.shape != (18,) or env.action_space.shape != (4,):
             raise RuntimeError("Unexpected RL observation/action dimensions")
         if not np.all(np.isfinite(env.observation_space.low)) or not np.all(np.isfinite(env.observation_space.high)):
             raise RuntimeError("Observation space bounds must be finite")

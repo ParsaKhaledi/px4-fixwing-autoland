@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       speed_factor:
-        description: First PX4_SIM_SPEED_FACTOR to try (then slower, then 1)
+        description: First PX4_SIM_SPEED_FACTOR (the ladder still flies 4, 2 and 1)
         type: choice
         options:
           - "4"

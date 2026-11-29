@@ -90,11 +90,11 @@ def run_test(name, test_function):
 def test_config():
     config = RLConfig()
 
-    assert config.OBSERVATION_DIM == 15
-    assert config.ACTION_DIM == 3
+    assert config.OBSERVATION_DIM == 18
+    assert config.ACTION_DIM == 4
 
-    assert len(config.OBSERVATION_KEYS) == 15
-    assert len(config.OBSERVATION_SCALES) == 15
+    assert len(config.OBSERVATION_KEYS) == 18
+    assert len(config.OBSERVATION_SCALES) == 18
 
     assert config.MIN_AIRSPEED_MPS == 12.0
     assert config.MAX_AIRSPEED_MPS == 20.0
@@ -115,7 +115,7 @@ def test_observation():
 
     observation = env.build_observation(data)
 
-    assert observation.shape == (15,)
+    assert observation.shape == (18,)
     assert observation.dtype == np.float32
 
     assert np.all(np.isfinite(observation))
@@ -138,7 +138,7 @@ def test_action_mapping():
     data = create_test_data()
 
     action = np.array(
-        [0.5, 0.0, -0.5],
+        [0.5, 0.0, -0.5, 0.0],
         dtype=np.float32,
     )
 
@@ -191,17 +191,17 @@ def test_altitude_correction():
     data = create_test_data()
 
     nominal_action = np.array(
-        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
         dtype=np.float32,
     )
 
     positive_action = np.array(
-        [0.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
         dtype=np.float32,
     )
 
     negative_action = np.array(
-        [0.0, -1.0, 0.0],
+        [0.0, -1.0, 0.0, 0.0],
         dtype=np.float32,
     )
 
@@ -255,7 +255,7 @@ def test_reward():
     )
 
     action = np.array(
-        [0.5, 0.0, -0.5],
+        [0.5, 0.0, -0.5, 0.0],
         dtype=np.float32,
     )
 
@@ -272,10 +272,13 @@ def test_reward():
 
     assert math.isfinite(reward)
 
-    # Expected value with the configured reward weights.
+    # 1.375 is the archive guidance reward. The pitch step is extra: action 0
+    # asks for the middle of the global box, and the rate limit has not
+    # caught up, so the request itself is penalised.
+    pitch_cost = env.config.PITCH_STEP_WEIGHT * abs(command["pitch_requested_rad"] - command["pitch_previous_rad"])
     assert math.isclose(
         reward,
-        1.375,
+        1.375 - pitch_cost,
         abs_tol=1e-4,
     )
 
@@ -357,7 +360,7 @@ def test_invalid_action():
     data = create_test_data()
 
     action = np.array(
-        [0.0, math.nan, 0.0],
+        [0.0, math.nan, 0.0, 0.0],
         dtype=np.float32,
     )
 
@@ -397,7 +400,7 @@ def test_process_transition():
     )
 
     action = np.array(
-        [0.5, 0.0, -0.5],
+        [0.5, 0.0, -0.5, 0.0],
         dtype=np.float32,
     )
 
@@ -409,7 +412,7 @@ def test_process_transition():
 
     observation, command, reward, terminated, truncated, info = result
 
-    assert observation.shape == (15,)
+    assert observation.shape == (18,)
     assert np.all(np.isfinite(observation))
 
     assert math.isfinite(command["course_rad"])
@@ -445,7 +448,7 @@ def test_successful_transition():
     next_data = create_gate_data()
 
     action = np.array(
-        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
         dtype=np.float32,
     )
 

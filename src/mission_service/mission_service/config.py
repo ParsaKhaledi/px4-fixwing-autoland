@@ -106,6 +106,17 @@ class RlLimitsCfg:
     alt_min_m: float
     alt_max_m: float
     geofence_radius_m: float
+    # Pitch safety net. Defaults match pitch_limits.py and the airframe.
+    # On by default. The RL is trained to stay inside these boxes; this clamp
+    # only catches a command that still steps outside them.
+    pitch_clamp_enabled: bool
+    pitch_min_deg: float
+    pitch_max_deg: float
+    pitch_final_min_deg: float
+    pitch_final_max_deg: float
+    pitch_flare_min_deg: float
+    pitch_flare_max_deg: float
+    pitch_rate_max_deg_s: float
 
 
 @dataclass(frozen=True)
@@ -358,6 +369,24 @@ def validate(cfg: MissionConfig) -> list[str]:
     _check(
         lim.geofence_radius_m > lt.approach_gate_distance_m,
         "limits.geofence_radius_m must be larger than the approach gate distance",
+        e,
+    )
+    _check(isinstance(lim.pitch_clamp_enabled, bool), "limits.pitch_clamp_enabled must be true/false", e)
+    _check(lim.pitch_min_deg < lim.pitch_max_deg, "limits: pitch_min_deg < pitch_max_deg required", e)
+    _check(
+        lim.pitch_final_min_deg < lim.pitch_final_max_deg,
+        "limits: pitch_final_min_deg < pitch_final_max_deg required",
+        e,
+    )
+    _check(
+        lim.pitch_flare_min_deg < lim.pitch_flare_max_deg,
+        "limits: pitch_flare_min_deg < pitch_flare_max_deg required",
+        e,
+    )
+    _check(lim.pitch_rate_max_deg_s > 0, "limits.pitch_rate_max_deg_s must be > 0", e)
+    _check(
+        lim.pitch_min_deg <= lim.pitch_final_min_deg and lim.pitch_final_max_deg <= lim.pitch_max_deg,
+        "limits: the FINAL pitch box must lie inside the global box",
         e,
     )
     _check(fs.final_action in FINAL_ACTIONS, f"failsafe.final_action must be one of {FINAL_ACTIONS}", e)

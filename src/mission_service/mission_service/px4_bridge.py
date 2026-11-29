@@ -76,7 +76,9 @@ def fw_setpoint_msgs(sp: FwSetpoint, stamp_us: int) -> tuple[FixedWingLateralSet
     lon.altitude = float(sp.altitude_amsl_m)
     lon.height_rate = float(sp.height_rate_mps)
     lon.equivalent_airspeed = float(sp.equivalent_airspeed_mps)
-    lon.pitch_direct = NAN
+    # Finite pitch_direct is forwarded. PX4 does not clamp it in Offboard;
+    # rl_gate already did. NaN leaves TECS in charge of pitch.
+    lon.pitch_direct = float(sp.pitch_rad)
     lon.throttle_direct = NAN
     return lat, lon
 

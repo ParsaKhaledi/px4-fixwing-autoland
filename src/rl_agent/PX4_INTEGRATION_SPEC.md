@@ -146,7 +146,7 @@ All angles supplied to the core must be radians; all distances must be metres; a
 
 ## 5. Observation contract
 
-The current observation is a normalized `float32` vector of shape `(15,)`, clipped to `[-1, 1]`.
+The current observation is a normalized `float32` vector of shape `(18,)`, clipped to `[-1, 1]`. The last three channels are the phase pitch limits and the pitch-rate limit.
 
 Feature order is fixed by `RLConfig.OBSERVATION_KEYS`:
 
@@ -186,7 +186,7 @@ observation = clip(raw_features / OBSERVATION_SCALES, -1, 1)
 ```
 
 Important:
-- Preserve the exact feature order and shape `(15,)`.
+- Preserve the exact feature order and shape `(18,)`.
 - Output dtype must be `numpy.float32`.
 - Every output value must be finite.
 - Do not change observation meanings or order in the PX4 backend.
@@ -289,7 +289,7 @@ The Gymnasium adapter also reports `truncated=True` when `MAX_EPISODE_STEPS` is 
 
 The plan's feature list is 15 scalars (position 2, vertical 2, speed 2, attitude 5, ground contact 1, phase one-hot 3). The same paragraph says "14 dims". The implementation uses 15 and does not drop a listed feature. `vertical_speed_mps` is ENU, positive up. `along_to_stop_m` is positive while the aircraft is still short of the stop point.
 
-Action `Box(3)` in `[-1, 1]` maps to pitch −2°…+12°, throttle 0…0.35, and course offset ±10°.
+Action `Box(3)` in `[-1, 1]` maps to pitch +2.5°…+15° (flare, touchdown, and rollout), throttle 0…0.35, and course offset ±10°. The air policy's fourth action maps into the global box (−15°…+30°) or the FINAL box (−15°…+15°). Both then apply the 10°/s step limit.
 
 Reward terms are named in `reward_terms`: sink at the contact transition, pitch outside the command band, bounce (once), coast-speed error against `sqrt(2 a_coast d)`, terminal `-STOP_ERROR_WEIGHT * |along|` with the weight at 1, overrun while past the target, cross-track, and throttle. `A_COAST_MPS2` defaults to 3.38 from the plan's 13 m/s over 25 m. That is not a system-identification fit.
 
@@ -391,7 +391,7 @@ The integration is not complete merely because a process starts or a ROS topic e
 
 - `reset()` returns `(observation, info)`.
 - `step()` returns `(observation, reward, terminated, truncated, info)`.
-- Observation shape is `(15,)`, dtype is `float32`, values are finite and within the declared space.
+- Observation shape is `(18,)`, dtype is `float32`, values are finite and within the declared space.
 - Action shape is `(3,)`, dtype is `float32`, and values are within `[-1, 1]`.
 - `step()` before reset and `step()` after episode end are rejected.
 - A reset begins a new episode without stale state from the previous episode.

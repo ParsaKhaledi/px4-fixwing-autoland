@@ -78,7 +78,7 @@ def test_gym_wrapper_uses_the_given_config():
 def test_origin_line_is_unchanged_without_path_fields():
     env = LandingEnv()
     data = _sample()
-    command = env.map_action(np.array([0.0, 0.0, 0.0], dtype=np.float32), data)
+    command = env.map_action(np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32), data)
     # 35 / 400 * 1000 = 87.5, the archive's origin line.
     assert command["altitude_m"] == pytest.approx(87.5)
 
@@ -98,7 +98,7 @@ def test_reference_path_uses_the_two_endpoints():
     assert nominal == pytest.approx(35.0)
     # The origin line at this along-track would be 35/400*510, not 35.
     assert nominal != pytest.approx(35.0 / 400.0 * 510.0)
-    command = env.map_action(np.zeros(3, dtype=np.float32), data)
+    command = env.map_action(np.zeros(4, dtype=np.float32), data)
     assert command["altitude_m"] == pytest.approx(35.0)
 
 
@@ -112,7 +112,7 @@ def test_explicit_path_can_command_below_the_old_altitude_floor():
         path_end_along_m=50.0,
         path_end_height_m=3.5,
     )
-    command = env.map_action(np.zeros(3, dtype=np.float32), data)
+    command = env.map_action(np.zeros(4, dtype=np.float32), data)
     # The old floor is 15 m. The path endpoint is 3.5 m and must survive.
     assert command["altitude_m"] == pytest.approx(3.5)
     assert command["altitude_m"] < env.config.MIN_ALTITUDE_M
@@ -138,7 +138,7 @@ def test_gym_step_maps_each_action_once():
         return original(action, current_data)
 
     env.core.map_action = _counted  # type: ignore[method-assign]
-    _obs, _reward, _terminated, _truncated, info = env.step(np.zeros(3, dtype=np.float32))
+    _obs, _reward, _terminated, _truncated, info = env.step(np.zeros(4, dtype=np.float32))
     assert calls["n"] == 1
     assert len(backend.commands) == 1
     assert backend.commands[0]["course_rad"] == pytest.approx(info["command"]["course_rad"])
@@ -189,7 +189,7 @@ def _ground(**overrides):
         "vertical_speed_mps": -0.4,
         "groundspeed_mps": 8.0,
         "airspeed_eas_mps": 8.0,
-        "pitch_rad": math.radians(2.0),
+        "pitch_rad": math.radians(5.0),
         "roll_rad": 0.0,
         "yaw_error_rad": 0.0,
         "pitch_rate_rps": 0.0,
@@ -213,6 +213,10 @@ def _quiet(**weights: Any) -> TouchdownConfig:
         OVERRUN_WEIGHT=0.0,
         CROSS_TRACK_WEIGHT=0.0,
         THROTTLE_WEIGHT=0.0,
+        PITCH_MARGIN_WEIGHT=0.0,
+        PITCH_SATURATION_WEIGHT=0.0,
+        PITCH_STEP_WEIGHT=0.0,
+        THROTTLE_MISUSE_WEIGHT=0.0,
     )
     if not weights:
         return base
@@ -220,25 +224,27 @@ def _quiet(**weights: Any) -> TouchdownConfig:
 
 
 def test_touchdown_observation_is_the_listed_features():
-    # The plan text says 14. The feature list is 15 scalars. Keep all of them.
-    assert len(OBSERVATION_NAMES) == 15
+    # The original feature list is 15. Three pitch-limit channels follow it.
+    assert len(OBSERVATION_NAMES) == 18
     env = TouchdownEnv()
-    assert env.config.OBSERVATION_DIM == 15
+    assert env.config.OBSERVATION_DIM == 18
     obs = env.build_observation(_ground(phase="taxi", ground_contact=True))
-    assert obs.shape == (15,)
+    assert obs.shape == (18,)
     assert obs.dtype == np.float32
     assert np.all(obs >= -1.0) and np.all(obs <= 1.0)
-    # phase one-hot is the last three values. taxi -> [0, 0, 1]. Contact is 1.
-    assert obs[-4] == pytest.approx(1.0)
-    assert list(obs[-3:]) == pytest.approx([0.0, 0.0, 1.0])
+    # phase one-hot sits just before the three limit channels. taxi -> [0, 0, 1].
+    assert obs[-7] == pytest.approx(1.0)
+    assert list(obs[-6:-3]) == pytest.approx([0.0, 0.0, 1.0])
 
 
 def test_touchdown_action_endpoints():
     env = TouchdownEnv()
     low = env.map_action(np.array([-1.0, -1.0, -1.0], dtype=np.float32))
-    high = env.map_action(np.array([1.0, 1.0, 1.0], dtype=np.float32))
-    assert low["pitch_rad"] == pytest.approx(math.radians(-2.0))
-    assert high["pitch_rad"] == pytest.approx(math.radians(12.0))
+    # A second call on the same env is rate-limited, so the box check uses a fresh one.
+    high_env = TouchdownEnv()
+    high = high_env.map_action(np.array([1.0, 1.0, 1.0], dtype=np.float32))
+    assert low["pitch_requested_rad"] == pytest.approx(math.radians(2.5))
+    assert high["pitch_requested_rad"] == pytest.approx(math.radians(15.0))
     assert low["throttle"] == pytest.approx(0.0)
     assert high["throttle"] == pytest.approx(0.35)
     assert low["course_offset_rad"] == pytest.approx(math.radians(-10.0))
@@ -271,11 +277,10 @@ def test_each_touchdown_reward_term():
     assert terms["throttle_use"] == pytest.approx(-0.35)
 
     pitch = TouchdownEnv(_quiet(PITCH_BAND_WEIGHT=1.0))
-    # -4 deg is 2 deg below the -2 deg band, and this sample is not on the ground.
+    # -4 deg is 6.5 deg below the +2.5 deg flare floor. This sample is not on the ground.
     low_pitch = math.radians(-4.0)
     terms = _terms(pitch, _ground(), _ground(pitch_rad=low_pitch, ground_contact=False, phase="flare"), action)
-    # -4 deg is 2 deg outside the -2 deg floor. Weight 1 penalises those 2 deg.
-    assert terms["pitch_band"] == pytest.approx(-math.radians(2.0))
+    assert terms["pitch_band"] == pytest.approx(-math.radians(6.5))
 
     sink = TouchdownEnv(_quiet(SINK_CONTACT_WEIGHT=10.0))
     terms = _terms(sink, _ground(ground_contact=False), _ground(ground_contact=True, vertical_speed_mps=-1.5), action)
@@ -350,7 +355,7 @@ def test_touchdown_termination_reasons():
         ground_contact=True,
         vertical_speed_mps=-0.4,
         height_agl_m=0.2,
-        pitch_rad=math.radians(2.0),
+        pitch_rad=math.radians(5.0),
         roll_rad=0.0,
         phase="ground",
         dt_s=2.0,
@@ -427,3 +432,31 @@ def test_touchdown_gym_maps_once_and_takes_config():
     _obs, _reward, _terminated, _truncated, info = env.step(np.zeros(3, dtype=np.float32))
     assert calls["n"] == 1
     assert info["command"]["throttle"] == pytest.approx(backend.commands[0]["throttle"])
+
+
+def test_pitch_rate_limit_matches_the_gate_and_the_acceptance_check():
+    """A held mid-box command passes the 1% gate. A full-scale step every tick does not."""
+    from mission_service.pitch_limits import accepts_pitch_limits
+
+    smooth = TouchdownEnv()
+    # The first tick cannot jump from 0 to +15 deg. Later ticks use a dt that
+    # covers the remaining box in one step, so only that first tick is limited.
+    flags: list[bool] = []
+    action = np.array([1.0, 0.0, 0.0], dtype=np.float32)
+    for index in range(200):
+        dt = 0.05 if index == 0 else 2.0
+        command = smooth.map_action(action, _ground(dt_s=dt))
+        flags.append(bool(command["pitch_limited"]))
+    assert flags[0] is True
+    assert accepts_pitch_limits(flags)
+
+    bang = TouchdownEnv()
+    jumped: list[bool] = []
+    for index in range(20):
+        pitch_action = -1.0 if index % 2 == 0 else 1.0
+        command = bang.map_action(
+            np.array([pitch_action, 0.0, 0.0], dtype=np.float32),
+            _ground(dt_s=0.05),
+        )
+        jumped.append(bool(command["pitch_limited"]))
+    assert not accepts_pitch_limits(jumped)

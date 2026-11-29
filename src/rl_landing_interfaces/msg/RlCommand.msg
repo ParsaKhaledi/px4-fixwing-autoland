@@ -19,3 +19,4 @@ float32 lateral_accel_mps2        # lateral acceleration (FRD, + = right) [m/s^2
 float32 altitude_m                # desired height above the touchdown point [m] (converted to AMSL)
 float32 height_rate_mps           # desired climb rate, up positive [m/s]
 float32 equivalent_airspeed_mps   # desired EAS [m/s]
+float32 pitch_rad                 # desired pitch [rad]. NaN = do not fly pitch_direct

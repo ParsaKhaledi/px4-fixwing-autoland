@@ -16,6 +16,14 @@ try:
 except ImportError:  # direct script execution
     from config import RLConfig
 
+from mission_service.pitch_limits import (
+    bounds_rad,
+    canonical_phase,
+    clamp_pitch_command,
+    default_rate_rad_s,
+    pitch_penalty_terms,
+)
+
 
 class LandingEnv:
     """
@@ -37,6 +45,8 @@ class LandingEnv:
 
     def __init__(self, config=None):
         self.config = config or RLConfig()
+        # Previous pitch command after the step limit. None until the first one.
+        self._last_pitch_rad: float | None = None
 
         self.previous_observation = None
         self.previous_action = None
@@ -273,7 +283,10 @@ class LandingEnv:
 
     def build_observation(self, data):
         """
-        Build a normalized 15-dimensional observation vector.
+        Build a normalized observation vector.
+
+        The last three channels are the phase pitch box and the step limit,
+        so the policy can see the constraint it is being trained to respect.
 
         All angles are expected in radians.
         Angular velocity is expected in rad/s.
@@ -337,6 +350,10 @@ class LandingEnv:
             2,
         )
 
+        phase = canonical_phase(data.get("phase"))
+        pitch_lo, pitch_hi = bounds_rad(phase)
+        rate_limit = default_rate_rad_s()
+
         raw_observation = np.array(
             [
                 along,
@@ -354,6 +371,9 @@ class LandingEnv:
                 eas,
                 float(wind[0]),
                 float(wind[1]),
+                pitch_lo,
+                pitch_hi,
+                rate_limit,
             ],
             dtype=np.float32,
         )
@@ -386,6 +406,7 @@ class LandingEnv:
             action[0]: course correction
             action[1]: altitude correction around glide path
             action[2]: target equivalent airspeed
+            action[3]: pitch, mapped into the phase box and then rate-limited
 
         Command fields not used by this policy are NaN.
         """
@@ -460,6 +481,27 @@ class LandingEnv:
             self.config.MAX_AIRSPEED_MPS - self.config.MIN_AIRSPEED_MPS
         )
 
+        # Pitch action in [-1, 1] fills the phase box. The step limit then
+        # runs the same way rl_gate does, from the previous command (or 0).
+        phase = canonical_phase(current_data.get("phase"))
+        pitch_lo, pitch_hi = bounds_rad(phase)
+        pitch_unit = (float(action[3]) + 1.0) / 2.0
+        requested_pitch = pitch_lo + pitch_unit * (pitch_hi - pitch_lo)
+        dt_s = current_data.get("dt_s", self.config.PITCH_STEP_DT_S)
+        try:
+            dt_value = float(dt_s)
+        except (TypeError, ValueError):
+            dt_value = self.config.PITCH_STEP_DT_S
+        previous = 0.0 if self._last_pitch_rad is None else self._last_pitch_rad
+        commanded_pitch, limited = clamp_pitch_command(
+            requested_pitch,
+            phase=phase,
+            previous_rad=self._last_pitch_rad,
+            dt_s=dt_value,
+            enabled=True,
+        )
+        self._last_pitch_rad = commanded_pitch
+
         return {
             "course_rad": float(desired_course),
             "airspeed_direction_rad": math.nan,
@@ -467,6 +509,11 @@ class LandingEnv:
             "altitude_m": float(desired_altitude),
             "height_rate_mps": math.nan,
             "equivalent_airspeed_mps": float(desired_airspeed),
+            "pitch_rad": float(commanded_pitch),
+            "pitch_requested_rad": float(requested_pitch),
+            "pitch_previous_rad": float(previous),
+            "pitch_limited": bool(limited),
+            "pitch_phase": phase,
         }
 
     # =========================================================
@@ -549,6 +596,24 @@ class LandingEnv:
             - cfg.COURSE_ERROR_WEIGHT * course_error
             - cfg.AIRSPEED_ERROR_WEIGHT * speed_error
         )
+        # Pitch terms train the policy. The gate clamp is not this signal.
+        if "pitch_rad" in command and "pitch_requested_rad" in command:
+            phase = str(command.get("pitch_phase", next_data.get("phase", "GLOBAL")))
+            lo, hi = bounds_rad(phase)
+            measured = self.finite_float(next_data["pitch_rad"], "pitch_rad")
+            terms = pitch_penalty_terms(
+                measured_rad=measured,
+                commanded_rad=float(command["pitch_rad"]),
+                requested_rad=float(command["pitch_requested_rad"]),
+                previous_rad=float(command.get("pitch_previous_rad", 0.0)),
+                lo_rad=lo,
+                hi_rad=hi,
+                margin_rad=cfg.PITCH_MARGIN_RAD,
+            )
+            reward -= cfg.PITCH_MARGIN_WEIGHT * terms["margin"]
+            reward -= cfg.PITCH_SATURATION_WEIGHT * terms["saturation"]
+            reward -= cfg.PITCH_OVERSHOOT_WEIGHT * terms["overshoot"]
+            reward -= cfg.PITCH_STEP_WEIGHT * terms["step"]
         return float(reward)
 
     # =========================================================
@@ -660,6 +725,8 @@ class LandingEnv:
         self.previous_observation = None
         self.previous_action = None
         self.episode_steps = 0
+        # A new episode starts the step limit from level pitch, not the last landing.
+        self._last_pitch_rad = None
 
     # =========================================================
     # Transition
@@ -737,6 +804,7 @@ class LandingEnv:
             "progress_m": (float(current_data["runway_along_m"]) - float(next_data["runway_along_m"])),
             "height_error_m": self.get_height_error(next_data),
             "cross_track_error_m": float(next_data["runway_cross_m"]),
+            "pitch_limited": bool(command.get("pitch_limited", False)),
         }
 
         return (

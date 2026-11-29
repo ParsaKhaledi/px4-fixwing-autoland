@@ -102,6 +102,16 @@ rl_interface:
     alt_max_m: 200.0
     # Horizontal distance from the touchdown point beyond which the RL loses control.
     geofence_radius_m: 2000.0
+    # Pitch safety net, degrees. Same boxes the RL envs train against.
+    # PX4 does not clamp pitch_direct in Offboard, so this gate does.
+    pitch_clamp_enabled: true
+    pitch_min_deg: -15.0
+    pitch_max_deg: 30.0
+    pitch_final_min_deg: -15.0
+    pitch_final_max_deg: 15.0
+    pitch_flare_min_deg: 2.5
+    pitch_flare_max_deg: 15.0
+    pitch_rate_max_deg_s: 10.0
 
 failsafe:
   # After an RL loss, loiter this long to let the RL reconnect [s].

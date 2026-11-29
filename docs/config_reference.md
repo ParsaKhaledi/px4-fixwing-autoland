@@ -41,7 +41,7 @@ the mission service exits with code 2.
 | `rl_interface.max_command_age_s` / `max_future_skew_s` | 0.3 / 0.05 | stamp checks |
 | `rl_interface.warmup_commands` | 10 | valid commands before the Offboard switch |
 | `rl_interface.takeover_timeout_s` | 120 | wait for TAKEOVER after loiter capture |
-| `rl_interface.limits.*` | EAS 12–20, climb −4..3, lat accel 6, alt 15–200, geofence 2000 | clamps |
+| `rl_interface.limits.*` | EAS 12–20, climb −4..3, lat accel 6, alt 15–200, geofence 2000, pitch −15..30 / final −15..15 / flare +2.5..15 deg at 10 deg/s, clamp on | clamps |
 | `failsafe.rl_lost_loiter_s` | 30 | time to recover after RL loss |
 | `failsafe.final_action` | rtl | `rtl` or `hold` |
 | `failsafe.max_rl_attempts` | 2 | |

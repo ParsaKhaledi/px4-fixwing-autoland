@@ -7,7 +7,8 @@ backend, when one is attached, only returns telemetry.
 The plan text says "14 dims". The feature list in that same paragraph is
 15 scalars, because the phase one-hot (flare, ground, taxi) is three
 values plus the ground-contact flag. This module keeps every listed
-feature and sets ``OBSERVATION_DIM`` to 15. No listed feature is dropped.
+feature and sets the original list to 15. Three pitch-limit channels
+are appended, so ``OBSERVATION_DIM`` is 18. No listed feature is dropped.
 
 Sign convention, stated so a backend does not flip it:
 ``along_to_stop_m`` is metres still short of the stop point. Positive
@@ -26,13 +27,23 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-# Action box corners. Pitch and course are radians in the command dict.
-_PITCH_MIN_RAD = math.radians(-2.0)
-_PITCH_MAX_RAD = math.radians(12.0)
+from mission_service.pitch_limits import (
+    bounds_rad,
+    canonical_phase,
+    clamp_pitch_command,
+    default_rate_rad_s,
+    pitch_penalty_terms,
+)
+
+# Flare / touchdown / rollout box. Same numbers as rl_gate. The action in
+# [-1, 1] is mapped into this box, then the step limit runs.
+_PITCH_MIN_RAD, _PITCH_MAX_RAD = bounds_rad("FLARE")
 _THROTTLE_MAX = 0.35
 _COURSE_OFFSET_MAX_RAD = math.radians(10.0)
-_PITCH_GROUND_MIN_RAD = math.radians(-3.0)
+_PITCH_MARGIN_RAD = math.radians(2.0)
 _ROLL_LIMIT_RAD = math.radians(10.0)
+# Assumed step when a caller maps an action without telemetry dt.
+_DEFAULT_DT_S = 0.05
 
 # The listed features, in observation order. 2 + 2 + 2 + 5 + 1 + 3 = 15.
 OBSERVATION_NAMES: tuple[str, ...] = (
@@ -51,6 +62,10 @@ OBSERVATION_NAMES: tuple[str, ...] = (
     "phase_flare",
     "phase_ground",
     "phase_taxi",
+    # Current phase box and the step limit, so the policy sees the constraint.
+    "pitch_limit_min_rad",
+    "pitch_limit_max_rad",
+    "pitch_rate_limit_rps",
 )
 
 # Divisors that bring a normal flare/rollout sample into about [-1, 1].
@@ -70,6 +85,9 @@ _OBSERVATION_SCALES: tuple[float, ...] = (
     1.0,
     1.0,
     1.0,
+    math.pi / 2.0,
+    math.pi / 2.0,
+    1.0,
 )
 
 PHASES: tuple[str, ...] = ("flare", "ground", "taxi")
@@ -84,7 +102,7 @@ class TouchdownConfig:
     system-identification result.
     """
 
-    OBSERVATION_DIM: int = 15
+    OBSERVATION_DIM: int = 18
     ACTION_DIM: int = 3
     ACTION_LOW: float = -1.0
     ACTION_HIGH: float = 1.0
@@ -105,6 +123,13 @@ class TouchdownConfig:
     OVERRUN_WEIGHT: float = 8.0
     CROSS_TRACK_WEIGHT: float = 0.02
     THROTTLE_WEIGHT: float = 0.05
+    # Extra pitch and ground-throttle terms. The band weight still pays the
+    # measured overshoot. These pay the approach, the saturated command, the
+    # requested step, and throttle that is useless on the ground.
+    PITCH_MARGIN_WEIGHT: float = 1.0
+    PITCH_SATURATION_WEIGHT: float = 2.0
+    PITCH_STEP_WEIGHT: float = 3.0
+    THROTTLE_MISUSE_WEIGHT: float = 1.0
 
     STOP_SPEED_MPS: float = 0.2
     STOP_HOLD_S: float = 2.0
@@ -163,6 +188,8 @@ class TouchdownEnv:
         # Positive-down sink at the first ground-contact sample. None until then.
         self.touchdown_sink_mps: float | None = None
         self.slow_time_s = 0.0
+        # Step limit state. None means the next command is measured from 0.
+        self._last_pitch_rad: float | None = None
 
     @staticmethod
     def _finite(value: Any, name: str) -> float:
@@ -227,6 +254,9 @@ class TouchdownEnv:
                 1.0 if phase == "flare" else 0.0,
                 1.0 if phase == "ground" else 0.0,
                 1.0 if phase == "taxi" else 0.0,
+                bounds_rad(phase)[0],
+                bounds_rad(phase)[1],
+                default_rate_rad_s(),
             ],
             dtype=np.float32,
         )
@@ -236,16 +266,15 @@ class TouchdownEnv:
             raise RuntimeError("unexpected touchdown observation shape")
         return observation
 
-    def map_action(self, action: Any, current_data: Mapping[str, Any] | None = None) -> dict[str, float]:
+    def map_action(self, action: Any, current_data: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Map a Box(3) action to pitch, throttle, and course offset.
 
-        Index 0 is pitch, from -2 deg to +12 deg.
+        Index 0 is pitch, from +2.5 deg to +15 deg (flare, touchdown, rollout).
         Index 1 is throttle, from 0 to 0.35.
         Index 2 is course offset, from -10 deg to +10 deg.
-        ``current_data`` is accepted so callers can share the air-env signature.
-        It is not read: the command is absolute pitch and a course offset.
+        The pitch that leaves this method is also step-limited.
+        ``current_data`` supplies the phase and ``dt_s`` for that limit.
         """
-        del current_data
         values = np.asarray(action, dtype=np.float32)
         if values.shape != (self.config.ACTION_DIM,):
             raise ValueError(f"Expected action shape ({self.config.ACTION_DIM},), got {values.shape}")
@@ -254,10 +283,31 @@ class TouchdownEnv:
         values = np.clip(values, self.config.ACTION_LOW, self.config.ACTION_HIGH)
         # (action + 1) / 2 maps [-1, 1] onto [0, 1].
         unit = (float(values[1]) + 1.0) / 2.0
+        phase = "flare"
+        dt_s = _DEFAULT_DT_S
+        if current_data is not None:
+            phase = str(current_data.get("phase", "flare"))
+            if "dt_s" in current_data:
+                dt_s = float(current_data["dt_s"])
+        pitch_lo, pitch_hi = bounds_rad(phase)
         pitch_unit = (float(values[0]) + 1.0) / 2.0
-        pitch = self.config.PITCH_MIN_RAD + pitch_unit * (self.config.PITCH_MAX_RAD - self.config.PITCH_MIN_RAD)
+        requested = pitch_lo + pitch_unit * (pitch_hi - pitch_lo)
+        previous = 0.0 if self._last_pitch_rad is None else self._last_pitch_rad
+        # Same limiter the command gate uses, including the first step from 0.
+        pitch, limited = clamp_pitch_command(
+            requested,
+            phase=phase,
+            previous_rad=self._last_pitch_rad,
+            dt_s=dt_s,
+            enabled=True,
+        )
+        self._last_pitch_rad = pitch
         return {
             "pitch_rad": float(pitch),
+            "pitch_requested_rad": float(requested),
+            "pitch_previous_rad": float(previous),
+            "pitch_limited": bool(limited),
+            "pitch_phase": canonical_phase(phase),
             "throttle": float(unit * self.config.THROTTLE_MAX),
             "course_offset_rad": float(values[2]) * self.config.COURSE_OFFSET_MAX_RAD,
         }
@@ -266,7 +316,7 @@ class TouchdownEnv:
         self,
         current: Mapping[str, Any],
         nxt: Mapping[str, Any],
-        command: Mapping[str, float],
+        command: Mapping[str, Any],
         *,
         first_contact: bool,
         bounce_now: bool,
@@ -285,7 +335,28 @@ class TouchdownEnv:
         v_ref = math.sqrt(2.0 * cfg.A_COAST_MPS2 * distance)
         speed = self._finite(nxt["groundspeed_mps"], "groundspeed_mps")
         pitch = self._finite(nxt["pitch_rad"], "pitch_rad")
-        outside = max(0.0, pitch - cfg.PITCH_MAX_RAD) + max(0.0, cfg.PITCH_MIN_RAD - pitch)
+        phase = canonical_phase(str(nxt.get("phase", "flare")))
+        lo, hi = bounds_rad(phase)
+        outside = max(0.0, pitch - hi) + max(0.0, lo - pitch)
+        requested = float(command.get("pitch_requested_rad", command["pitch_rad"]))
+        previous = float(command.get("pitch_previous_rad", 0.0))
+        penalties = pitch_penalty_terms(
+            measured_rad=pitch,
+            commanded_rad=float(command["pitch_rad"]),
+            requested_rad=requested,
+            previous_rad=previous,
+            lo_rad=lo,
+            hi_rad=hi,
+            margin_rad=_PITCH_MARGIN_RAD,
+        )
+        on_ground = bool(nxt.get("ground_contact")) or str(nxt.get("phase")) in ("ground", "taxi")
+        throttle = float(command["throttle"])
+        misuse = 0.0
+        if on_ground and speed < 1.0 and throttle > 0.05:
+            # Prop thrust while already stopped does not taxi this model.
+            misuse += throttle
+        if on_ground and along < 0.0 and throttle > 0.0:
+            misuse += throttle
         sink = 0.0
         if first_contact:
             # ENU vertical speed: descending is negative, sink rate is positive down.
@@ -296,6 +367,10 @@ class TouchdownEnv:
             "cross_track": -cfg.CROSS_TRACK_WEIGHT * abs(self._finite(nxt["cross_m"], "cross_m")),
             "throttle_use": -cfg.THROTTLE_WEIGHT * float(command["throttle"]),
             "pitch_band": -cfg.PITCH_BAND_WEIGHT * outside,
+            "pitch_margin": -cfg.PITCH_MARGIN_WEIGHT * penalties["margin"],
+            "pitch_saturation": -cfg.PITCH_SATURATION_WEIGHT * penalties["saturation"],
+            "pitch_step": -cfg.PITCH_STEP_WEIGHT * penalties["step"],
+            "throttle_misuse": -cfg.THROTTLE_MISUSE_WEIGHT * misuse,
             "sink_contact": -cfg.SINK_CONTACT_WEIGHT * sink,
             "bounce": -cfg.BOUNCE_PENALTY if bounce_now else 0.0,
             "overrun": -cfg.OVERRUN_WEIGHT * overrun,
@@ -338,7 +413,8 @@ class TouchdownEnv:
         if abs(cross) > cfg.CROSS_FAIL_M:
             return True, False, "runway_excursion"
         on_ground = bool(data["ground_contact"]) or phase in ("ground", "taxi")
-        if on_ground and pitch < _PITCH_GROUND_MIN_RAD:
+        # Nose below the flare/rollout floor. The old -3 deg check is gone.
+        if on_ground and pitch < bounds_rad(phase)[0]:
             return True, False, "pitch_on_ground"
         if height < cfg.ROLL_HEIGHT_M and abs(roll) > _ROLL_LIMIT_RAD:
             return True, False, "roll_low"
@@ -365,8 +441,8 @@ class TouchdownEnv:
         current: Mapping[str, Any],
         action: Any,
         nxt: Mapping[str, Any],
-        command: Mapping[str, float] | None = None,
-    ) -> tuple[np.ndarray, dict[str, float], float, bool, bool, dict[str, Any]]:
+        command: Mapping[str, Any] | None = None,
+    ) -> tuple[np.ndarray, dict[str, Any], float, bool, bool, dict[str, Any]]:
         """One transition. Maps the action only when ``command`` is omitted."""
         self.validate(current)
         self.validate(nxt)
@@ -399,6 +475,7 @@ class TouchdownEnv:
             "touchdown_sink_mps": self.touchdown_sink_mps,
             "bounced": self.bounced,
             "slow_time_s": self.slow_time_s,
+            "pitch_limited": bool(mapped.get("pitch_limited", False)),
         }
         return (
             self.build_observation(nxt),

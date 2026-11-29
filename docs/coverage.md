@@ -24,7 +24,7 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | Observation builder | frames, units, NaN handling | `tests/unit/test_observation.py` (U) |
 | RL handshake and failure contract | nominal + 8 fault scenarios, attempts, link blip, no RL | `tests/unit/test_rl_contract.py` (C), `tests/e2e/test_e2e_sitl.py` (E) |
 | Fake RL scenarios | each scenario's scripted behaviour, takeover delay, guidance law | `tests/unit/test_fake_rl_brain.py` (U) |
-| Grader | circle fit, tolerance modes, timestamp checks, failure mode grades only the fallback, `rl_land` fails if nav_state leaves OFFBOARD before the stop | `tests/unit/test_health_and_grading.py` (U) |
+| Grader | circle fit, tolerance modes, timestamp checks, failure mode grades only the fallback, `rl_land` fails if nav_state leaves OFFBOARD before the 0.2 m/s stop or before the 0.5 m/s flap window | `tests/unit/test_health_and_grading.py` (U) |
 | Health beacon | file freshness for the Docker healthcheck | `tests/unit/test_health_and_grading.py` (U) |
 | Structured logging | JSON/kv, run id, module toggles, per-module level, artifacts file | `tests/unit/test_logging.py` (U) |
 | Topic names and MAVLink decoding | versioned `_v1` topics, bytewise int params | `tests/unit/test_topics_and_mavlink.py` (U) |
@@ -34,6 +34,6 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | Gazebo worlds | `<world name>` matches the file stem; no remote `<uri>` in `includes/gz` | `tests/unit/test_gz_worlds.py` (U) |
 | GHCR retention | last successful build kept; index children and attestations not deleted | `tests/unit/test_ghcr_retain.py` (U) |
 | RL landing spike harness | not-executed report has null measurements; quaternion pitch; sample reducer; ulog name scan; Offboard-hold reducer; speed-factor ladder | `tests/unit/test_rl_land_spike.py` (U) |
-| RL core C1–C5 | gym config, two-point path, map-once, TouchdownEnv terms and terminations, path-end terminal | `tests/unit/test_rl_agent_core.py` (U) |
+| RL core C1–C5 | gym config, two-point path, map-once, TouchdownEnv terms and terminations, path-end terminal, pitch-box rate limit and the 1% acceptance gate | `tests/unit/test_rl_agent_core.py` (U) |
 | Takeoff → loiter in SITL | param read-back, arming gates, loiter radius and altitude | `tests/integration/test_sitl_integration.py` (I) |
 | Full mission in SITL | nominal landing tolerances; RL dropout → safe fallback | `tests/e2e/test_e2e_sitl.py` (E) |

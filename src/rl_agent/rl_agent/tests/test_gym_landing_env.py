@@ -58,15 +58,15 @@ def main() -> None:
     env = GymnasiumLandingEnv(backend)
 
     observation, info = env.reset(seed=7)
-    assert observation.shape == (15,)
+    assert observation.shape == (18,)
     assert observation.dtype == np.float32
     assert env.observation_space.contains(observation)
     assert info["termination_reason"] == "running"
 
-    action = np.zeros(3, dtype=np.float32)
+    action = np.zeros(4, dtype=np.float32)
     next_observation, reward, terminated, truncated, step_info = env.step(action)
 
-    assert next_observation.shape == (15,)
+    assert next_observation.shape == (18,)
     assert env.observation_space.contains(next_observation)
     assert isinstance(reward, float)
     assert isinstance(terminated, bool)

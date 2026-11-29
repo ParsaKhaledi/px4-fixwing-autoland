@@ -84,6 +84,8 @@ class FakeRlNode(Node):  # type: ignore[misc]
                 float(cmd.height_rate_mps),
                 float(cmd.equivalent_airspeed_mps),
             )
+            # The fake air policy does not fly pitch. NaN keeps the gate off that path.
+            c.pitch_rad = float("nan")
             self.pub_cmd.publish(c)
 
 

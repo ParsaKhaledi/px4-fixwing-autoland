@@ -40,8 +40,12 @@ read `GRAPH_REPORT.md` anyway, then open the files it names.
   flies it, must stay in PX4 Offboard from WP1 takeover until the aircraft
   is stopped (groundspeed under 0.2 m/s, held). Only an RL-failure
   fallback may leave Offboard. `fake_rl.grading` mode `rl_land` fails a
-  flight that leaves. The mission still logs RL commands on the WP1–WP2
-  leg and does not fly the full RL landing.
+  flight that leaves, including before groundspeed stays under 0.5 m/s
+  for 3 s. Pitch commands are trained inside the airframe boxes
+  (global −15° to +30°, FINAL −15° to +15°, flare and ground +2.5° to
+  +15°, 10°/s) and `rl_gate` clamps the same boxes again. The mission
+  still logs RL commands on the WP1–WP2 leg and does not fly the full
+  RL landing.
 
 When changing mission or SITL behavior, follow
 `.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against
