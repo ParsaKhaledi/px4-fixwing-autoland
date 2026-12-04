@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 ruff check .
 ruff format --check .
 mypy --config-file pyproject.toml src/mission_service/mission_service src/fake_rl/fake_rl src/rl_service/rl_service tests scripts
-mapfile -t shells < <(git ls-files '*.sh' 2>/dev/null || find . -name '*.sh' -not -path './artifacts/*')
+# .agents holds copied skill scripts. They are not this repo's shell.
+mapfile -t shells < <(git ls-files '*.sh' 2>/dev/null | grep -v '^\.agents/' || find . -name '*.sh' -not -path './artifacts/*' -not -path './.agents/*')
 shellcheck "${shells[@]}"
 mapfile -t dockerfiles < <(find docker -name Dockerfile)
 hadolint "${dockerfiles[@]}"

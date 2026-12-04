@@ -21,6 +21,12 @@ def test_qground_runtime_dir_is_not_a_project_folder(tmp_path):
     assert missing_readmes(tmp_path) == []
 
 
+def test_copied_agent_skills_are_not_project_folders(tmp_path):
+    (tmp_path / "README.md").write_text("root\n")
+    (tmp_path / ".agents" / "skills" / "wizard").mkdir(parents=True)
+    assert missing_readmes(tmp_path) == []
+
+
 def test_coverage_table_complete():
     assert check_coverage() == []
 
