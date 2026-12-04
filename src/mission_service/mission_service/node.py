@@ -251,16 +251,25 @@ class MissionNode(Node):  # type: ignore[misc]
     def _on_global(self, msg: Any) -> None:
         if self._reset_block_status or self._require_mavlink_home:
             return
-        if bool(getattr(msg, "lat_lon_valid", False)) and self.snap.home_valid:
-            lat, lon = float(msg.lat), float(msg.lon)
-            if (
-                math.isfinite(self.snap.home_lat_deg)
-                and math.isfinite(self.snap.home_lon_deg)
-                and geo.home_jump_m(self.snap.home_lat_deg, self.snap.home_lon_deg, lat, lon) > HOME_JUMP_M
-            ):
-                # The landing-site fix. The new aircraft is still on the pad.
-                return
+        if bool(getattr(msg, "lat_lon_valid", False)) and self._far_fix(float(msg.lat), float(msg.lon)):
+            # One sample from the aircraft that just landed, or a queued copy of it.
+            # A real flight moves a few metres per sample, so this does not clip the leg.
+            return
         bridge.apply_global_position(self.snap, msg)
+
+    def _far_fix(self, lat_deg: float, lon_deg: float) -> bool:
+        """True when this fix is not a continuation of the pose we are tracking.
+
+        After a reset the pose is cleared, so the only reference is the new home,
+        and only while that reset is still in progress. In flight the reference
+        is the previous fix.
+        """
+        snap = self.snap
+        if math.isfinite(snap.lat_deg) and math.isfinite(snap.lon_deg):
+            return geo.home_jump_m(snap.lat_deg, snap.lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+        if self._reset_inflight and snap.home_valid and math.isfinite(snap.home_lat_deg):
+            return geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+        return False
 
     def _invalidate_pose(self) -> None:
         """Drop the previous aircraft's fix so the 5 m spawn check waits for the new one."""

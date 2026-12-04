@@ -278,9 +278,9 @@
     "semantic_hash": "0185d6902264008672382c7a2c987960"
   },
   "src/mission_service/mission_service/node.py": {
-    "mtime": 1796392226.8447592,
-    "seen": 1796392269.0610929,
-    "ast_hash": "a9cc17031ce2a0bb76f444a1548751ae",
+    "mtime": 1796392350.1846516,
+    "seen": 1796392357.5982096,
+    "ast_hash": "5bb9569409ec7c72f74cbe05370acd48",
     "semantic_hash": ""
   },
   "src/mission_service/mission_service/observation.py": {
