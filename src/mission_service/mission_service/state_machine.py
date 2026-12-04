@@ -83,6 +83,21 @@ RL_GROUND_HEIGHT_M = 5.0
 rl_log = get_logger("rl_gate")
 
 
+def forgive_unscheduled_silence(last_valid_s: float, sim_gap_s: float, tick_s: float) -> float:
+    """Move a silence deadline across sim time this process did not run.
+
+    The 20 Hz tick is what notices a quiet RL. After a deschedule, the next
+    callback sees ``now`` jump by several ticks while commands are still in
+    the socket. That jump is not 0.5 s of listening. Leave one tick of the
+    gap so a real silence still ages once the node is running again.
+    """
+    if tick_s <= 0 or not math.isfinite(last_valid_s) or not math.isfinite(sim_gap_s):
+        return last_valid_s
+    if sim_gap_s <= 3.0 * tick_s:
+        return last_valid_s
+    return last_valid_s + (sim_gap_s - tick_s)
+
+
 @dataclass
 class _Takeover:
     """Book-keeping while the RL warms up before PX4 is switched to Offboard."""

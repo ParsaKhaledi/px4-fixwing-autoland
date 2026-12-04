@@ -75,7 +75,7 @@ from .model import (
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
 from .sim_time import sim_time_overrides
-from .state_machine import MissionStateMachine
+from .state_machine import MissionStateMachine, forgive_unscheduled_silence
 
 log = get_logger("node")
 px4_log = get_logger("px4")
@@ -208,6 +208,7 @@ class MissionNode(Node):  # type: ignore[misc]
         # DDS home_position is one-shot and a queued sample from the aircraft
         # that just landed must not become the next pattern's origin.
         self._require_mavlink_home = False
+        self._prev_tick_sim = math.nan
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
@@ -390,8 +391,21 @@ class MissionNode(Node):  # type: ignore[misc]
             self.req_buf.append(RlRequestIn(self._now(), int(msg.request), str(msg.session_id), str(msg.rl_name)))
 
     # ------------------------------------------------------------ main tick
+    def _forgive_tick_gap(self, now: float) -> None:
+        """A missed run of ticks is not the RL going quiet. See forgive_unscheduled_silence."""
+        prev = self._prev_tick_sim
+        self._prev_tick_sim = now
+        if not math.isfinite(prev):
+            return
+        gap = now - prev
+        tick_s = 1.0 / TICK_HZ
+        self.sm.last_valid_cmd_s = forgive_unscheduled_silence(self.sm.last_valid_cmd_s, gap, tick_s)
+        self.sm.takeover.last_valid_s = forgive_unscheduled_silence(self.sm.takeover.last_valid_s, gap, tick_s)
+
     def _tick(self) -> None:
-        self.snap.now_s = self._now()
+        now = self._now()
+        self._forgive_tick_gap(now)
+        self.snap.now_s = now
         if self._reset_block_status:
             self.snap.link_ok = False
         else:

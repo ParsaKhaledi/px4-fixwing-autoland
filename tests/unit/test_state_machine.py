@@ -28,7 +28,7 @@ from mission_service.model import (
     SetOffboardStream,
     VehicleSnapshot,
 )
-from mission_service.state_machine import MissionStateMachine
+from mission_service.state_machine import MissionStateMachine, forgive_unscheduled_silence
 
 pytestmark = pytest.mark.unit
 S = MissionState
@@ -266,6 +266,28 @@ def test_offboard_switch_failure_cancels_takeover(cfg):
         mode_cmds += len(commands(sm.step(replace(snap, now_s=t), commands=[rl_cmd(sm, t, seq)]), CMD_DO_SET_MODE))
     assert not sm.takeover.active and mode_cmds == cfg.retries.command_attempts
     assert sm.state == S.LOITER_WAIT_RL
+
+
+def test_deschedule_gap_is_not_rl_silence(cfg):
+    # CI e2e-rl on 9cc3b1d: one 0.66 s sim gap (the process was not scheduled),
+    # then commands were still in the socket. That must not leave Offboard.
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    t0 = snap.now_s
+    gap = 0.66
+    sm.last_valid_cmd_s = forgive_unscheduled_silence(sm.last_valid_cmd_s, gap, 0.05)
+    sm.step(replace(snap, now_s=t0 + gap))
+    assert sm.state == S.RL_GUIDED_APPROACH
+    # A quiet RL after the node is ticking again still trips the 0.5 s timeout.
+    t = t0 + gap + cfg.rl_interface.command_timeout_s + 0.1
+    sm.step(replace(snap, now_s=t))
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail.startswith("RL_LOST")
+
+
+def test_forgive_unscheduled_silence_leaves_a_normal_tick_alone():
+    assert forgive_unscheduled_silence(10.0, 0.05, 0.05) == 10.0
+    assert forgive_unscheduled_silence(10.0, 0.66, 0.05) == pytest.approx(10.61)
+    assert math.isnan(forgive_unscheduled_silence(float("nan"), 0.66, 0.05))
 
 
 def test_rl_silence_in_approach_goes_to_failsafe_loiter_then_rtl(cfg):

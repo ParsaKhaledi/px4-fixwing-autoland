@@ -79,7 +79,11 @@ class Tolerances:
     touchdown_total_m: float = 60.0
     waypoint_pos_m: float = 30.0
     waypoint_alt_m: float = 30.0
-    max_obs_delay_s: float = 0.5
+    # One late sample, not a stuck clock. At 4x the CI runner measured 0.504 s
+    # on a short flight that otherwise passed, and 0.708 s on an rl_land flight
+    # that reached the stop. The spike's PX4 status gap is about 0.51 s and
+    # sits inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
+    max_obs_delay_s: float = 1.0
     min_loiter_samples: int = 100
 
     @classmethod

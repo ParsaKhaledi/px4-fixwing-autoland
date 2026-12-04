@@ -189,6 +189,13 @@ def test_grade_rl_land_fails_when_nav_state_leaves_offboard():
     assert not never.passed
 
 
+def test_grade_accepts_a_single_subsecond_delay():
+    # Run 47391356033: short flight max 0.504 s, rl_land max 0.708 s.
+    st = statuses("TAKEOFF", "LOITER_WAIT_RL")
+    slow = circle_obs("LOITER_WAIT_RL", 0.0, delay=0.708)
+    assert grade("integration", st, slow, 120, 80, True, Tolerances()).checks["obs_delay_bounded"]
+
+
 def test_grade_timestamp_checks():
     st = statuses("TAKEOFF", "LOITER_WAIT_RL")
     late = circle_obs("LOITER_WAIT_RL", 0.0, delay=2.0)
