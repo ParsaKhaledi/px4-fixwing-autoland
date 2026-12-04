@@ -112,20 +112,28 @@ if [ "\$1" = "topic" ]; then
       ;;
   esac
 fi
-# px4-rc.gzsim calls set_physics on every PX4 start. The world is already at
-# PX4_SIM_SPEED_FACTOR after the first boot. Calling it again on a live world
-# is what a hot respawn does not need, and it has lined up with a GPS
-# horizontal-drift preflight fail on the second aircraft.
+# px4-rc.gzsim (v1.18) calls set_spherical_coordinates and set_physics on
+# every PX4 start. The first call moves the world origin onto PX4_HOME_* and
+# sets PX4_SIM_SPEED_FACTOR. A hot respawn runs that script again against the
+# world that is already there. The second set_physics lined up with
+# "GPS Horizontal Pos Drift too high" (EKF2_REQ_HDRIFT, 0.1 m/s) on the new
+# aircraft, and the second origin write is the same class of live-world
+# change. Both stay applied from the first boot.
 if [ "\$1" = "service" ]; then
+  state_dir="\${FWRL_GZ_STATE_DIR:-/tmp}"
   case " \$* " in
-    *set_physics*)
-      if [ -f /tmp/fwrl_physics_set ]; then
+    *set_physics*|*set_spherical_coordinates*)
+      case " \$* " in
+        *set_physics*) flag="\$state_dir/fwrl_physics_set" ;;
+        *) flag="\$state_dir/fwrl_origin_set" ;;
+      esac
+      if [ -f "\$flag" ]; then
         exit 0
       fi
       ${GZ_REAL} "\$@"
       status=\$?
       if [ "\$status" -eq 0 ]; then
-        touch /tmp/fwrl_physics_set
+        touch "\$flag"
       fi
       exit "\$status"
       ;;

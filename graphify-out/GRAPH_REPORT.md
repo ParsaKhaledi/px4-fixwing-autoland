@@ -1,17 +1,17 @@
 # Graph Report - px4-fixwing-autoland  (2026-12-04)
 
 ## Corpus Check
-- 162 files · ~173,541 words
+- 163 files · ~173,925 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 34 file(s) not represented in the graph (top: (none) 9, .msg 5, .xml 4)
 
 ## Summary
-- 2192 nodes · 4567 edges · 161 communities (134 shown, 27 thin omitted)
+- 2202 nodes · 4592 edges · 153 communities (130 shown, 23 thin omitted)
 - Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 384 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `de321c43`
+- Built from commit: `b51b9ce2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -38,7 +38,7 @@
 - test_e2e_runner_unit.py
 - args
 - json
-- sim_time.py
+- test_repo_hygiene.py
 - with
 - geo.py
 - mission_service/node.py
@@ -48,7 +48,7 @@
 - template.sh
 - Policy
 - jobs
-- pathlib
+- shutil
 - state_machine.py
 - e2e_mode
 - ci.yml
@@ -57,7 +57,7 @@
 - mission.yaml
 - rules
 - os
-- state_machine.py
+- rl_gate.py
 - pathlib
 - grader_node.py
 - Grader
@@ -89,10 +89,10 @@
 - gui_up.sh
 - test_e2e_sitl.py
 - sim_reset.py
-- geo.py
+- touchdown_env.py
 - compose.yaml
 - lint
-- test_rl_land_spike.py
+- get_logger
 - ci_e2e.sh
 - run.sh
 - ._log_rl_summary
@@ -100,16 +100,14 @@
 - qgc/entrypoint.sh
 - env
 - ci_build.sh
-- mission_service/node.py
-- test_rl_service.py
+- rl_service/node.py
+- pathlib
 - ci_rl_unit.sh
 - ci_unit.sh
 - pytest
 - support/__init__.py
-- main
+- test_e2e_sitl.py
 - e2e/__init__.py
-- run_live
-- load_config
 - unit/__init__.py
 - px4_fw_rl_landing_sim
 - e2e/__init__.py
@@ -119,7 +117,6 @@
 - test_gz_worlds.py
 - Any
 - px4_fw_rl_landing_sim
-- test_rl_land_closed_loop.py
 - interface
 - interface
 - interface
@@ -143,8 +140,7 @@
 - interface
 - interface
 - interface
-- client.py
-- render_markdown
+- InferenceStats
 - interface
 - interface
 - interface
@@ -162,12 +158,8 @@
 - interface
 - interface
 - interface
-- make_demo_gif.py
 - block-dangerous-git.sh
 - conftest.py
-- GateState
-- fw_setpoint_msgs
-- cfg
 
 ## God Nodes (most connected - your core abstractions)
 1. `VehicleSnapshot` - 55 edges
@@ -177,9 +169,9 @@
 5. `event()` - 36 edges
 6. `with` - 30 edges
 7. `to_loiter()` - 28 edges
-8. `environment` - 26 edges
-9. `grade()` - 25 edges
-10. `load_policy()` - 25 edges
+8. `MissionNode` - 27 edges
+9. `environment` - 26 edges
+10. `grade()` - 25 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `run_closed_loop()` --uses--> `FakeRlBrain`  [INFERRED]
@@ -196,7 +188,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (161 total, 27 thin omitted)
+## Communities (153 total, 23 thin omitted)
 
 ### Community 0 - "ghcr_retain.py"
 Cohesion: 0.06
@@ -207,64 +199,68 @@ Cohesion: 0.06
 Nodes (31): absorb_referencing_versions(), child_digests(), GhcrClient, GhcrError, is_index(), main(), media_type(), next_page() (+23 more)
 
 ### Community 2 - "mission_service/config.py"
-Cohesion: 0.14
-Nodes (12): _check(), DemoCfg, FailsafeCfg, HandoverGateCfg, LoiterCfg, _num(), PreflightCfg, RetriesCfg (+4 more)
+Cohesion: 0.09
+Nodes (16): _check(), DemoCfg, FailsafeCfg, HandoverGateCfg, LoiterCfg, MissionConfig, _num(), PreflightCfg (+8 more)
 
 ### Community 3 - "rl_land_spike.py"
-Cohesion: 0.12
-Nodes (14): _finite(), _median(), _offboard_hold(), reduce_samples(), report_from_samples(), ros_imports_ok(), sim_clock_summary(), _speed() (+6 more)
+Cohesion: 0.06
+Nodes (39): _emit(), _finite(), main(), _median(), merge_ulog_report(), not_executed_report(), _offboard_hold(), parse_args() (+31 more)
 
 ### Community 4 - "._ground_setup"
 Cohesion: 0.06
 Nodes (65): environment, environment, ALL_PROXY, ARTIFACTS_DIR, DISPLAY, E2E_LOITER_ALT_TOL_M, E2E_LOITER_RADIUS_TOL_M, E2E_MAX_OBS_DELAY_S (+57 more)
 
 ### Community 5 - "render_ulog_demo.py"
-Cohesion: 0.18
-Nodes (7): _dataset(), _decorate_track(), load(), metrics(), render(), runway_along_cross(), stills()
+Cohesion: 0.12
+Nodes (10): main(), state_at(), update(), _dataset(), _decorate_track(), load(), metrics(), render() (+2 more)
 
 ### Community 6 - "GymnasiumLandingEnv"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (14): LandingEnv, create_gate_data(), create_test_data(), test_action_mapping(), test_altitude_correction(), test_invalid_action(), test_invalid_eas(), test_normal_termination() (+6 more)
 
 ### Community 7 - "px4_params.py"
-Cohesion: 0.09
-Nodes (50): ForwardSetpoint, RequestGroundSetup, RlCommandIn, RlRequestIn, RlRequestType, SetOffboardStream, cfg_warmup(), commands() (+42 more)
+Cohesion: 0.12
+Nodes (47): RlCommandIn, RlRequestIn, SetOffboardStream, cfg_warmup(), commands(), _ground_cmd(), ground_snap(), _near_touchdown() (+39 more)
 
 ### Community 8 - "LandingEnv"
-Cohesion: 0.09
-Nodes (6): bounds_rad(), pitch_penalty_terms(), GymnasiumTouchdownEnv, TouchdownBackend, TouchdownConfig, TouchdownEnv
+Cohesion: 0.08
+Nodes (11): accepts_pitch_limits(), bounds_deg(), bounds_rad(), canonical_phase(), clamp_fraction(), clamp_pitch_command(), default_rate_rad_s(), pitch_penalty_terms() (+3 more)
 
 ### Community 9 - "FakeRlBrain"
-Cohesion: 0.09
-Nodes (22): _Backend, _gate_sample(), _ground(), _GroundBackend, _quiet(), _sample(), _terms(), test_bounce_blocks_success() (+14 more)
+Cohesion: 0.10
+Nodes (19): _Backend, _gate_sample(), _ground(), _GroundBackend, _quiet(), _sample(), _terms(), test_bounce_blocks_success() (+11 more)
 
 ### Community 10 - "px4_params.py"
-Cohesion: 0.06
-Nodes (24): check(), missing_readmes(), compare_readback(), consistency_problems(), load_params_file(), ParamsFileError, ParamSpec, parse_params_text() (+16 more)
+Cohesion: 0.07
+Nodes (20): __init__(), compare_readback(), load_params_file(), ParamsFileError, ParamSpec, parse_params_text(), ReadbackResult, sim_time_overrides() (+12 more)
 
 ### Community 11 - "logging_setup.py"
-Cohesion: 0.08
-Nodes (16): _ContextFilter, get_logger(), _GlobalLevelFilter, JsonFormatter, KvFormatter, make_run_id(), _ModuleToggleFilter, setup_logging() (+8 more)
+Cohesion: 0.10
+Nodes (8): _ContextFilter, _GlobalLevelFilter, JsonFormatter, KvFormatter, make_run_id(), _ModuleToggleFilter, setup_logging(), test_bad_level_falls_back_and_generated_run_id()
 
 ### Community 12 - "test_state_machine.py"
-Cohesion: 0.14
-Nodes (19): CommandOut, FakeRlBrain, guidance(), ObsView, RequestOut, StatusView, wrap_pi(), FakeRlNode (+11 more)
+Cohesion: 0.12
+Nodes (20): CommandOut, FakeRlBrain, guidance(), ObsView, RequestOut, StatusView, wrap_pi(), FakeRlNode (+12 more)
 
 ### Community 13 - "e2e_runner.py"
 Cohesion: 0.11
-Nodes (4): GymnasiumLandingEnv, LandingBackend, main(), test_gymnasium_adapter_contract()
+Nodes (5): GymnasiumLandingEnv, LandingBackend, main(), test_gymnasium_adapter_contract(), test_gym_step_maps_each_action_once()
 
 ### Community 14 - "VehicleSnapshot"
 Cohesion: 0.06
-Nodes (20): global_to_local_ned(), local_ned_to_global(), Px4Command, VehicleSnapshot, apply_airspeed(), apply_attitude(), apply_global_position(), apply_home() (+12 more)
+Nodes (20): global_to_local_ned(), Px4Command, VehicleSnapshot, apply_airspeed(), apply_attitude(), apply_global_position(), apply_home(), apply_land_detected() (+12 more)
 
 ### Community 15 - "math"
-Cohesion: 0.27
-Nodes (16): cmd(), run(), test_altitude_floor_and_rl_full_bypass(), test_clamping(), test_eas_nan_means_px4_default(), test_height_rate_takes_precedence_and_is_clamped(), test_lateral_accel_only_is_enough(), test_out_of_order_and_duplicate() (+8 more)
+Cohesion: 0.23
+Nodes (18): consistency_problems(), test_consistency_problems(), cmd(), run(), test_altitude_floor_and_rl_full_bypass(), test_clamping(), test_eas_nan_means_px4_default(), test_height_rate_takes_precedence_and_is_clamped() (+10 more)
+
+### Community 16 - "event"
+Cohesion: 0.09
+Nodes (3): home_jump_m(), call_sim_reset(), MissionNode
 
 ### Community 17 - "test_config.py"
-Cohesion: 0.16
-Nodes (11): config_from_dict(), _section(), raw(), test_absolute_loiter_center_accepted(), test_all_errors_reported_at_once(), test_demo_and_rl_profiles_parse(), test_enabled_alias_selects_demo_when_profile_unset(), test_env_override_types() (+3 more)
+Cohesion: 0.13
+Nodes (14): config_from_dict(), load_config(), _section(), raw(), test_absolute_loiter_center_accepted(), test_all_errors_reported_at_once(), test_demo_and_rl_profiles_parse(), test_enabled_alias_selects_demo_when_profile_unset() (+6 more)
 
 ### Community 18 - "test_sim_reset.py"
 Cohesion: 0.36
@@ -272,31 +268,31 @@ Nodes (4): _mod(), test_empty_model_is_rejected(), test_explicit_model_name_is_n
 
 ### Community 19 - "test_e2e_runner_unit.py"
 Cohesion: 0.25
-Nodes (12): main(), FakeCompose, ps(), test_actions_run_dir_is_world_writable(), test_clean_pass(), test_explicit_host_uid_is_not_replaced(), test_generated_env_and_compose_use_current_uid(), test_main_retries_are_bounded() (+4 more)
+Nodes (13): main(), run_attempt(), FakeCompose, ps(), test_actions_run_dir_is_world_writable(), test_clean_pass(), test_explicit_host_uid_is_not_replaced(), test_generated_env_and_compose_use_current_uid() (+5 more)
 
 ### Community 20 - "args"
 Cohesion: 0.08
 Nodes (24): with, build-args, cache-from, cache-to, compression-level, context, driver, file (+16 more)
 
 ### Community 21 - "json"
-Cohesion: 0.14
-Nodes (10): Attempt, compose(), current_ids(), ensure_env(), exited_services(), log_clock_bridge_health(), prepare_run_dir(), render_env() (+2 more)
+Cohesion: 0.11
+Nodes (9): Attempt, compose(), current_ids(), ensure_env(), exited_services(), log_clock_bridge_health(), prepare_run_dir(), render_env() (+1 more)
 
-### Community 22 - "sim_time.py"
-Cohesion: 0.17
-Nodes (7): __init__(), sim_time_overrides(), use_sim_time_enabled(), compose(), test_shipped_params_turn_uxrce_time_sync_off(), test_truthy_values_turn_sim_time_on(), test_unset_or_false_keeps_the_wall_clock()
+### Community 22 - "test_repo_hygiene.py"
+Cohesion: 0.10
+Nodes (9): check(), missing_readmes(), compose(), test_copied_agent_skills_are_not_project_folders(), test_coverage_table_complete(), test_dockerfiles_multistage_and_non_root(), test_env_example_covers_compose_variables(), test_every_folder_has_a_readme() (+1 more)
 
 ### Community 23 - "with"
 Cohesion: 0.10
 Nodes (21): with, build-args, cache-from, compression-level, context, driver, file, if-no-files-found (+13 more)
 
 ### Community 24 - "geo.py"
-Cohesion: 0.15
-Nodes (14): approved_hashes(), load_policy(), PolicyLoadError, sha256_file(), UnapprovedPolicyError, _copy(), policy(), _ppo_dir() (+6 more)
+Cohesion: 0.20
+Nodes (13): approved_hashes(), load_policy(), PolicyLoadError, sha256_file(), UnapprovedPolicyError, _copy(), _ppo_dir(), test_approved_ppo_still_refused_until_adapter_exists() (+5 more)
 
 ### Community 25 - "mission_service/node.py"
-Cohesion: 0.11
-Nodes (14): LandingTargetCfg, MissionConfig, ShortCfg, runway_point_to_ned(), build_landing_pattern(), build_px4_land_mission(), _wp(), build_short_mission() (+6 more)
+Cohesion: 0.07
+Nodes (19): LandingTargetCfg, ShortCfg, enu_to_ned(), local_ned_to_global(), ned_to_enu(), runway_point_to_ned(), build_landing_pattern(), build_px4_land_mission() (+11 more)
 
 ### Community 26 - "qgc"
 Cohesion: 0.10
@@ -304,7 +300,7 @@ Nodes (20): depends_on, px4_sitl, depends_on, entrypoint, depends_on, image, net
 
 ### Community 27 - "test_rl_gate.py"
 Cohesion: 0.14
-Nodes (5): BaselinePolicy, wrap_pi(), PolicyAction, PolicyObservation, test_rollout_on_mission_rollout_state()
+Nodes (10): BaselinePolicy, wrap_pi(), PolicyObservation, obs(), policy(), test_established_leg_descends_on_glide_path(), test_final_inside_gate_and_go_around_when_not_established(), test_flare_is_latched_boxed_and_idles_throttle() (+2 more)
 
 ### Community 28 - "os"
 Cohesion: 0.19
@@ -318,9 +314,9 @@ Nodes (18): ask(), ask_secret(), banner(), _clear(), _existing(), finish(), note
 Cohesion: 0.17
 Nodes (12): jobs, lint, rl-unit, unit, permissions, runs-on, timeout-minutes, permissions (+4 more)
 
-### Community 32 - "pathlib"
-Cohesion: 0.12
-Nodes (8): build(), find_browser(), build(), find_browser(), run(), test_failure_rl_dropout_safe_fallback(), test_nominal_smoke(), test_takeoff_to_loiter_with_param_readback()
+### Community 32 - "shutil"
+Cohesion: 0.24
+Nodes (4): build(), find_browser(), build(), find_browser()
 
 ### Community 33 - "state_machine.py"
 Cohesion: 0.11
@@ -335,40 +331,40 @@ Cohesion: 0.06
 Nodes (29): concurrency, cancel-in-progress, group, default, description, options, type, default (+21 more)
 
 ### Community 36 - "gz_gui"
-Cohesion: 0.15
-Nodes (5): log(), event(), MavlinkError, MavlinkLink, main()
+Cohesion: 0.16
+Nodes (4): log(), event(), MavlinkLink, main()
 
 ### Community 37 - "math"
-Cohesion: 0.21
-Nodes (8): quaternion_to_euler(), MissionState, build_observation(), Observation, snap_at(), test_invalid_position_gives_nan(), test_observation_runway_frame(), test_unknown_touchdown_alt_gives_nan()
+Cohesion: 0.13
+Nodes (12): angle_diff(), ned_to_runway(), quaternion_to_euler(), RunwayCoordinates, wrap_pi(), MissionState, build_observation(), Observation (+4 more)
 
 ### Community 38 - "mission.yaml"
 Cohesion: 0.13
 Nodes (14): networks, simnet, services, driver, name, x-gui-env, DISPLAY, QT_X11_NO_MITSHM (+6 more)
 
 ### Community 39 - "rules"
-Cohesion: 0.11
-Nodes (11): decode_param_value(), _FakeConn, _FakeMav, _Home, _ListConn, _ListMav, _Param, test_decode_param_value_bytewise_int_and_float() (+3 more)
+Cohesion: 0.10
+Nodes (12): decode_param_value(), MavlinkError, _FakeConn, _FakeMav, _Home, _ListConn, _ListMav, _Param (+4 more)
 
 ### Community 40 - "os"
-Cohesion: 0.14
-Nodes (6): prune(), HealthBeacon, is_healthy(), test_prune_dry_run_deletes_nothing(), test_prune_keeps_newest(), test_health_beacon()
+Cohesion: 0.12
+Nodes (3): prune(), test_prune_dry_run_deletes_nothing(), test_prune_keeps_newest()
 
-### Community 41 - "state_machine.py"
-Cohesion: 0.11
-Nodes (13): RlInterfaceCfg, FwSetpoint, accepts_pitch_limits(), bounds_deg(), canonical_phase(), clamp_fraction(), clamp_pitch_command(), default_rate_rad_s() (+5 more)
+### Community 41 - "rl_gate.py"
+Cohesion: 0.17
+Nodes (9): RlInterfaceCfg, FwSetpoint, check_command(), reject(), _clamp(), _finite(), GateResult, GateState (+1 more)
 
 ### Community 42 - "pathlib"
-Cohesion: 0.22
-Nodes (4): RlClient, LoadedPolicy, _log(), RlServiceNode
+Cohesion: 0.20
+Nodes (8): RlClient, StatusView, LoadedPolicy, _log(), RlServiceNode, test_client_handshake_and_inference_stream(), test_client_retakes_a_new_session_after_failsafe(), test_nonfinite_observation_sends_nothing()
 
 ### Community 43 - "grader_node.py"
 Cohesion: 0.14
 Nodes (13): additional_dependencies, args, entry, exclude, files, id, language, name (+5 more)
 
 ### Community 44 - "Grader"
-Cohesion: 0.21
-Nodes (6): down(), list_images(), remove_images(), _run(), main(), test_docker_down_dry_run()
+Cohesion: 0.16
+Nodes (9): down(), list_images(), remove_images(), _run(), main(), test_takeoff_to_loiter_with_param_readback(), test_docker_down_dry_run(), test_second_origin_and_physics_calls_are_skipped() (+1 more)
 
 ### Community 45 - "services"
 Cohesion: 0.17
@@ -387,8 +383,8 @@ Cohesion: 0.12
 Nodes (16): failsafe, final_action, max_rl_attempts, rl_lost_loiter_s, profile, retries, command_attempts, command_retry_s (+8 more)
 
 ### Community 50 - "run_closed_loop"
-Cohesion: 0.15
-Nodes (15): _counter(), run_closed_loop(), RunResult, touchdown_error_m(), path(), test_attempts_exhausted_goes_straight_to_rtl(), test_no_rl_at_all(), test_nominal_handshake_handover_and_landing() (+7 more)
+Cohesion: 0.12
+Nodes (16): _counter(), run_closed_loop(), RunResult, touchdown_error_m(), cfg(), path(), test_attempts_exhausted_goes_straight_to_rtl(), test_no_rl_at_all() (+8 more)
 
 ### Community 51 - "speed_factor"
 Cohesion: 0.17
@@ -421,6 +417,10 @@ Nodes (10): speed_factor, on, pull_request, workflow_dispatch, paths, default, d
 ### Community 58 - "rl_interface"
 Cohesion: 0.20
 Nodes (10): landing_target, alt_amsl_m, approach_gate_distance_m, final_mode, glide_slope_deg, lat_deg, lon_deg, runway_heading_deg (+2 more)
+
+### Community 59 - "MockPx4"
+Cohesion: 0.22
+Nodes (5): StatusInfo, MockPx4, RlLandMock, _run(), test_rl_land_closed_loop_holds_offboard_to_stop_and_disarms()
 
 ### Community 60 - "e2e_grader"
 Cohesion: 0.56
@@ -474,9 +474,9 @@ Nodes (8): needs, runs-on, strategy, timeout-minutes, build, image, fail-fast, m
 Cohesion: 0.16
 Nodes (15): gazebo_model_name(), _handle(), _hold(), _log(), main(), _client(), _model_names(), _px4_pids() (+7 more)
 
-### Community 74 - "geo.py"
-Cohesion: 0.14
-Nodes (7): angle_diff(), enu_to_ned(), home_jump_m(), ned_to_enu(), ned_to_runway(), RunwayCoordinates, wrap_pi()
+### Community 74 - "touchdown_env.py"
+Cohesion: 0.18
+Nodes (3): GymnasiumTouchdownEnv, TouchdownBackend, TouchdownConfig
 
 ### Community 75 - "compose.yaml"
 Cohesion: 0.29
@@ -486,9 +486,9 @@ Nodes (7): command, image, network_mode, profiles, restart, user, clock_bridge
 Cohesion: 0.29
 Nodes (7): handover_gate, along_tolerance_m, course_tolerance_deg, cross_tolerance_m, height_tolerance_m, max_airspeed_mps, min_airspeed_mps
 
-### Community 77 - "test_rl_land_spike.py"
-Cohesion: 0.20
-Nodes (9): pitch_dt_s(), publish_period_s(), speed_factor_schedule(), ulog_contains_groundtruth(), test_publish_period_stays_inside_the_offboard_timeout(), test_sim_time_period_ignores_the_speed_factor(), test_speed_factor_schedule_flies_4x_only_unless_one_is_requested(), test_ulog_name_search() (+1 more)
+### Community 77 - "get_logger"
+Cohesion: 0.32
+Nodes (8): get_logger(), lines(), test_json_lines_carry_context(), test_kv_format(), test_module_toggle_and_level(), test_per_module_debug(), test_setup_is_idempotent(), test_unwritable_artifact_dir_warns_and_continues()
 
 ### Community 80 - "._log_rl_summary"
 Cohesion: 0.33
@@ -510,13 +510,13 @@ Nodes (12): DOCKER_BUILD_RECORD_UPLOAD, GITHUB_ACTOR, GITHUB_TOKEN, KEEP_SHA, PA
 Cohesion: 0.33
 Nodes (5): HOST_GID, HOST_UID, LIBGL_ALWAYS_SOFTWARE, PX4_GZ_WORLD, gui_up.sh script
 
-### Community 85 - "mission_service/node.py"
-Cohesion: 0.11
-Nodes (4): main(), call_sim_reset(), default_policy_dir(), main()
+### Community 85 - "rl_service/node.py"
+Cohesion: 0.18
+Nodes (5): CommandOut, RequestOut, default_policy_dir(), main(), PolicyAction
 
-### Community 86 - "test_rl_service.py"
-Cohesion: 0.31
-Nodes (9): StatusView, obs(), test_client_handshake_and_inference_stream(), test_client_retakes_a_new_session_after_failsafe(), test_established_leg_descends_on_glide_path(), test_final_inside_gate_and_go_around_when_not_established(), test_flare_is_latched_boxed_and_idles_throttle(), test_leg_from_loiter_heads_for_intercept_at_cruise() (+1 more)
+### Community 86 - "pathlib"
+Cohesion: 0.24
+Nodes (3): HealthBeacon, is_healthy(), test_health_beacon()
 
 ### Community 87 - "ci_rl_unit.sh"
 Cohesion: 0.40
@@ -527,20 +527,12 @@ Cohesion: 0.50
 Nodes (3): include, path, name
 
 ### Community 89 - "pytest"
-Cohesion: 0.14
-Nodes (12): test_angle_diff_wraps_shortest_way(), test_home_jump_rejects_a_landing_site_fix(), test_one_degree_latitude_is_about_111_km(), test_projection_roundtrip_is_centimetre_accurate(), test_quaternion_gimbal_clamp_does_not_raise(), test_quaternion_to_euler_yaw_only(), test_runway_frame_landing_east(), test_runway_point_roundtrip() (+4 more)
-
-### Community 91 - "main"
-Cohesion: 0.24
-Nodes (7): _emit(), main(), merge_ulog_report(), parse_args(), scan_ulog(), test_main_exits_2_when_ros_is_missing(), test_main_scans_a_ulog_without_claiming_a_flight()
-
-### Community 93 - "run_live"
-Cohesion: 0.18
-Nodes (6): pitch_rad_from_quaternion(), run_live(), _attitude(), _stamp(), _tick(), test_pitch_of_identity_and_pure_pitch()
-
-### Community 94 - "load_config"
 Cohesion: 0.22
-Nodes (8): apply_env_overrides(), ConfigError, load_config(), test_env_override_bad_bool(), test_env_override_null(), test_env_override_unknown_key_fails(), test_missing_file_and_bad_yaml(), test_profile_and_alias_must_agree()
+Nodes (9): test_angle_diff_wraps_shortest_way(), test_home_jump_rejects_a_landing_site_fix(), test_one_degree_latitude_is_about_111_km(), test_projection_roundtrip_is_centimetre_accurate(), test_quaternion_gimbal_clamp_does_not_raise(), test_quaternion_to_euler_yaw_only(), test_runway_frame_landing_east(), test_runway_point_roundtrip() (+1 more)
+
+### Community 91 - "test_e2e_sitl.py"
+Cohesion: 0.47
+Nodes (3): run(), test_failure_rl_dropout_safe_fallback(), test_nominal_smoke()
 
 ### Community 99 - "demo"
 Cohesion: 0.29
@@ -555,12 +547,8 @@ Cohesion: 0.31
 Nodes (8): _box_size(), _model(), _pose_xyz(), test_demo_has_two_runways_on_the_plan_axes(), test_no_remote_uris(), test_pad_sits_on_the_short_touchdown(), test_world_name_matches_file_stem(), world_files()
 
 ### Community 102 - "Any"
-Cohesion: 0.24
-Nodes (5): _apply_profile_alias(), _build(), _coerce(), _env_lookup(), _raise()
-
-### Community 111 - "test_rl_land_closed_loop.py"
-Cohesion: 0.28
-Nodes (4): StatusInfo, RlLandMock, _run(), test_rl_land_closed_loop_holds_offboard_to_stop_and_disarms()
+Cohesion: 0.16
+Nodes (10): apply_env_overrides(), _apply_profile_alias(), _build(), _coerce(), ConfigError, _env_lookup(), _raise(), test_env_override_bad_bool() (+2 more)
 
 ### Community 112 - "interface"
 Cohesion: 0.33
@@ -654,14 +642,6 @@ Nodes (5): interface, display_name, short_description, policy, allow_implicit_in
 Cohesion: 0.33
 Nodes (5): interface, display_name, short_description, policy, allow_implicit_invocation
 
-### Community 135 - "client.py"
-Cohesion: 0.27
-Nodes (3): CommandOut, InferenceStats, RequestOut
-
-### Community 136 - "render_markdown"
-Cohesion: 0.40
-Nodes (3): not_executed_report(), render_markdown(), test_not_executed_report_has_no_measurements()
-
 ### Community 137 - "interface"
 Cohesion: 0.50
 Nodes (3): interface, display_name, short_description
@@ -730,29 +710,25 @@ Nodes (3): interface, display_name, short_description
 Cohesion: 0.50
 Nodes (3): interface, display_name, short_description
 
-### Community 154 - "make_demo_gif.py"
-Cohesion: 0.22
-Nodes (3): main(), state_at(), update()
-
 ## Knowledge Gaps
 - **11 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `PATH`, `PX4_GZ_STANDALONE`, `GZ_SIM_RESOURCE_PATH`, `PX4_SIM_SPEED_FACTOR` (+6 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 968 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **27 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 969 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **23 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `jobs` to `ci.yml`, `e2e`, `test_e2e_sitl.py`, `px4_sitl`, `env`?**
-  _High betweenness centrality (0.067) - this node is a cross-community bridge._
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `VehicleSnapshot` (e.g. with `apply_airspeed()` and `apply_attitude()`) actually correct?**
   _`VehicleSnapshot` has 13 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `PATH`, `PX4_GZ_STANDALONE` to the rest of the system?**
   _11 weakly-connected nodes found - possible missing edges._
 - **Should `ghcr_retain.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.06376726417866588 - nodes in this community are weakly interconnected._
-- **Why does `main()` connect `ghcr_retain.py` to `math`, `os`, `test_config.py`, `json`, `mission_service/node.py`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _Cohesion score 0.06358543417366946 - nodes in this community are weakly interconnected._
+- **Why does `e2e` connect `e2e` to `rl-land-spike.yml`, `e2e_mode`, `px4_sitl`, `jobs`?**
+  _High betweenness centrality (0.021) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `MissionStateMachine` (e.g. with `MissionConfig` and `run_closed_loop()`) actually correct?**
   _`MissionStateMachine` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **Should `rl_land_spike.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.05945945945945946 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05824561403508772 - nodes in this community are weakly interconnected._

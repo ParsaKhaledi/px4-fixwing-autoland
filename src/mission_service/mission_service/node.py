@@ -186,18 +186,8 @@ class MissionNode(Node):  # type: ignore[misc]
 
         sub = self.create_subscription
         sub(VehicleStatus, topics.VEHICLE_STATUS, self._on_status, PX4_QOS)
-        sub(
-            VehicleLocalPosition,
-            topics.VEHICLE_LOCAL_POSITION,
-            lambda m: bridge.apply_local_position(self.snap, m),
-            PX4_QOS,
-        )
-        sub(
-            VehicleGlobalPosition,
-            topics.VEHICLE_GLOBAL_POSITION,
-            lambda m: bridge.apply_global_position(self.snap, m),
-            PX4_QOS,
-        )
+        sub(VehicleLocalPosition, topics.VEHICLE_LOCAL_POSITION, self._on_local, PX4_QOS)
+        sub(VehicleGlobalPosition, topics.VEHICLE_GLOBAL_POSITION, self._on_global, PX4_QOS)
         sub(VehicleAttitude, topics.VEHICLE_ATTITUDE, lambda m: bridge.apply_attitude(self.snap, m), PX4_QOS)
         sub(VehicleOdometry, topics.VEHICLE_ODOMETRY, lambda m: bridge.apply_odometry(self.snap, m), PX4_QOS)
         sub(
@@ -251,6 +241,70 @@ class MissionNode(Node):  # type: ignore[misc]
             return
         bridge.apply_vehicle_status(self.snap, msg)
         self.last_status_rx = time.monotonic()
+
+    def _on_local(self, msg: Any) -> None:
+        # A sample queued while PX4 is down is still the aircraft that just landed.
+        if self._reset_block_status or self._require_mavlink_home:
+            return
+        bridge.apply_local_position(self.snap, msg)
+
+    def _on_global(self, msg: Any) -> None:
+        if self._reset_block_status or self._require_mavlink_home:
+            return
+        if bool(getattr(msg, "lat_lon_valid", False)) and self.snap.home_valid:
+            lat, lon = float(msg.lat), float(msg.lon)
+            if (
+                math.isfinite(self.snap.home_lat_deg)
+                and math.isfinite(self.snap.home_lon_deg)
+                and geo.home_jump_m(self.snap.home_lat_deg, self.snap.home_lon_deg, lat, lon) > HOME_JUMP_M
+            ):
+                # The landing-site fix. The new aircraft is still on the pad.
+                return
+        bridge.apply_global_position(self.snap, msg)
+
+    def _invalidate_pose(self) -> None:
+        """Drop the previous aircraft's fix so the 5 m spawn check waits for the new one."""
+        snap = self.snap
+        snap.lat_deg = float("nan")
+        snap.lon_deg = float("nan")
+        snap.alt_amsl_m = float("nan")
+        snap.xy_valid = False
+        snap.z_valid = False
+        snap.v_xy_valid = False
+        snap.xy_global = False
+        snap.vel_ned_mps = (float("nan"), float("nan"), float("nan"))
+        snap.eph_m = float("nan")
+        snap.epv_m = float("nan")
+
+    def _pose_tuple(self) -> tuple[Any, ...]:
+        snap = self.snap
+        return (
+            snap.lat_deg,
+            snap.lon_deg,
+            snap.alt_amsl_m,
+            snap.xy_valid,
+            snap.z_valid,
+            snap.v_xy_valid,
+            snap.xy_global,
+            snap.vel_ned_mps,
+            snap.eph_m,
+            snap.epv_m,
+        )
+
+    def _restore_pose(self, saved: tuple[Any, ...]) -> None:
+        snap = self.snap
+        (
+            snap.lat_deg,
+            snap.lon_deg,
+            snap.alt_amsl_m,
+            snap.xy_valid,
+            snap.z_valid,
+            snap.v_xy_valid,
+            snap.xy_global,
+            snap.vel_ned_mps,
+            snap.eph_m,
+            snap.epv_m,
+        ) = saved
 
     def _on_home(self, msg: Any) -> None:
         """Keep the armed home. A fix that jumps is the landing site, not a new spawn."""
@@ -393,6 +447,7 @@ class MissionNode(Node):  # type: ignore[misc]
                 self.snap.home_alt_amsl_m,
                 self.snap.home_valid,
             )
+            saved_pose = self._pose_tuple()
             self.snap.ground_setup_ok = None
             self.snap.ground_setup_detail = ""
             self.snap.home_valid = False
@@ -400,6 +455,7 @@ class MissionNode(Node):  # type: ignore[misc]
             self.snap.home_lon_deg = float("nan")
             self.snap.home_alt_amsl_m = float("nan")
             self._require_mavlink_home = True
+            self._invalidate_pose()
             self.snap.link_ok = False
         addr = os.environ.get(SIM_RESET_ADDR, "px4_sitl:4599")
         started = time.monotonic()
@@ -428,6 +484,7 @@ class MissionNode(Node):  # type: ignore[misc]
                         self.snap.home_alt_amsl_m,
                         self.snap.home_valid,
                     ) = saved_home
+                    self._restore_pose(saved_pose)
                     self._require_mavlink_home = False
                 resp.success = False
                 resp.message = "BUSY" if detail == "BUSY" else "FAILED"
