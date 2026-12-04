@@ -102,14 +102,16 @@ LATCHED_QOS = QoSProfile(
 TICK_HZ = 20.0
 OFFBOARD_STREAM_HZ = 20.0
 # Wall-clock wait for a fresh autopilot after /rl_landing/reset. Not sim time:
-# the clock can pause while PX4 is down.
-RESET_READY_WALL_S = 120.0
+# the clock can pause while PX4 is down. A healthy reset is well under this.
+# PX4 v1.18 still spends about a second inside px4-rc.gzsim (`sleep 1` after
+# the spawn) plus the autopilot boot, so this is not a 1 s budget.
+RESET_READY_WALL_S = 30.0
 RESET_POSE_M = 5.0
 RESET_SPEED_MPS = 1.0
 SIM_RESET_ADDR = "SIM_RESET_ADDR"
 
 
-def call_sim_reset(addr: str, timeout_s: float = 90.0) -> tuple[bool, str]:
+def call_sim_reset(addr: str, timeout_s: float = 25.0) -> tuple[bool, str]:
     """Ask the px4_sitl reset listener to shut PX4 down and delete the model.
 
     One line in, one line out: ``RESET`` → ``OK``, ``BUSY``, or ``FAILED ...``.
@@ -160,6 +162,7 @@ class MissionNode(Node):  # type: ignore[misc]
         self.last_state = self.sm.state
         self.ground_thread: threading.Thread | None = None
         self._reset_inflight = False
+        self._reset_block_status = False
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
@@ -225,6 +228,8 @@ class MissionNode(Node):  # type: ignore[misc]
         return self.get_clock().now().nanoseconds * 1e-9
 
     def _on_status(self, msg: Any) -> None:
+        if self._reset_block_status:
+            return
         bridge.apply_vehicle_status(self.snap, msg)
         self.last_status_rx = time.monotonic()
 
@@ -260,7 +265,10 @@ class MissionNode(Node):  # type: ignore[misc]
     # ------------------------------------------------------------ main tick
     def _tick(self) -> None:
         self.snap.now_s = self._now()
-        self.snap.link_ok = (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
+        if self._reset_block_status:
+            self.snap.link_ok = False
+        else:
+            self.snap.link_ok = (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
         with self.lock:
             reqs, cmds = self.req_buf, self.cmd_buf
             self.req_buf, self.cmd_buf = [], []
@@ -337,19 +345,46 @@ class MissionNode(Node):  # type: ignore[misc]
                 resp.message = "BUSY"
                 return resp
             self._reset_inflight = True
+            self._reset_block_status = True
+            self.last_status_rx = -1e9
+            saved_setup = self.snap.ground_setup_ok
+            saved_detail = self.snap.ground_setup_detail
+            saved_home = self.snap.home_valid
             self.snap.ground_setup_ok = None
             self.snap.ground_setup_detail = ""
+            self.snap.home_valid = False
+            self.snap.link_ok = False
         addr = os.environ.get(SIM_RESET_ADDR, "px4_sitl:4599")
+        started = time.monotonic()
         try:
             ok, detail = call_sim_reset(addr)
+            with self.lock:
+                # Statuses from here on are the new autopilot. Keep the link
+                # down until one of those arrives, so a sample queued during
+                # the shutdown cannot look like the fresh vehicle.
+                self._reset_block_status = False
+                self.last_status_rx = -1e9
+                self.snap.link_ok = False
             if not ok:
                 with self.lock:
-                    # Shutdown never started. Drop the latch so the live PX4 is flown again.
-                    if self.snap.link_ok:
-                        self.sm._reset_latched = False
+                    # No new process. Drop the latch so a still-living PX4 is
+                    # flown again instead of being treated as a fresh boot.
+                    self.sm._reset_latched = False
+                    self.sm.link_lost_since = None
+                    self.last_status_rx = time.monotonic()
+                    self.snap.link_ok = True
+                    self.snap.ground_setup_ok = saved_setup
+                    self.snap.ground_setup_detail = saved_detail
+                    self.snap.home_valid = saved_home
                 resp.success = False
                 resp.message = "BUSY" if detail == "BUSY" else "FAILED"
-                event(log, "training_reset", result=resp.message, detail=detail[:200])
+                event(
+                    log,
+                    "training_reset",
+                    result=resp.message,
+                    detail=detail[:200],
+                    wall_s=round(time.monotonic() - started, 2),
+                )
                 return resp
             deadline = time.monotonic() + RESET_READY_WALL_S
             while time.monotonic() < deadline:
@@ -358,16 +393,17 @@ class MissionNode(Node):  # type: ignore[misc]
                 if ready:
                     resp.success = True
                     resp.message = "ready"
-                    event(log, "training_reset", result="ready")
+                    event(log, "training_reset", result="ready", wall_s=round(time.monotonic() - started, 2))
                     return resp
                 time.sleep(0.05)
             resp.success = False
             resp.message = "TIMEOUT"
-            event(log, "training_reset", result="TIMEOUT")
+            event(log, "training_reset", result="TIMEOUT", wall_s=round(time.monotonic() - started, 2))
             return resp
         finally:
             with self.lock:
                 self._reset_inflight = False
+                self._reset_block_status = False
 
     def _reset_ready(self) -> bool:
         """Spawn pose, fresh link, setup done, preflight passing or already arming."""
@@ -415,11 +451,11 @@ class MissionNode(Node):  # type: ignore[misc]
             if self.cfg.preflight.require_mission_upload:
                 # DDS home_position_v1 is one-shot and is often published before
                 # the uXRCE writer exists, so wait briefly and then ask over MAVLink.
-                deadline = time.monotonic() + 2.0
+                deadline = time.monotonic() + 1.0
                 while math.isnan(self.sm.touchdown_alt(self.snap)) and time.monotonic() < deadline:
-                    time.sleep(0.2)
+                    time.sleep(0.05)
                 if math.isnan(self.sm.touchdown_alt(self.snap)):
-                    lat, lon, alt = link.read_home()
+                    lat, lon, alt = link.read_home(timeout_s=1.5)
                     self.snap.home_valid = True
                     self.snap.home_lat_deg, self.snap.home_lon_deg = lat, lon
                     self.snap.home_alt_amsl_m = alt

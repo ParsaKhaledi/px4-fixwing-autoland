@@ -24,7 +24,7 @@ retries are allowed.
 
 `short` is the gating flight, and it is flown twice. The first flight runs
 through to `DISARMED`. The grader then calls `/rl_landing/reset` and waits
-for `ready` (120 s of wall time). The second flight is the same mission
+for `ready` (30 s of wall time; a healthy reset is about 8–15 s). The second flight is the same mission
 again. Each flight is graded on its own:
 `TAKEOFF → APPROACH → LANDED → DISARMED`, with no loiter, no failsafe and
 no Offboard. Both waypoints and the touchdown use the same 30 m / 60 m

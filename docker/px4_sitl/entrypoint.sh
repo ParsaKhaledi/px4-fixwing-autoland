@@ -55,6 +55,21 @@ copy_logs() {
     cp -r "${BUILD_DIR}/rootfs/log/." "${ART_DIR}/ulog/" 2>/dev/null || log "could not copy ulogs"
   fi
 }
+# Move the log dir aside and copy it after the next PX4 has been allowed to
+# start. A full flight's ulog must not sit on the reset path.
+stage_logs() {
+  local src="${BUILD_DIR}/rootfs/log"
+  [[ -d "${src}" ]] || return 0
+  mkdir -p "${ART_DIR}" 2>/dev/null || return 0
+  local staged="${ART_DIR}/.ulog_staging_${$}_${RANDOM}"
+  if mv "${src}" "${staged}" 2>/dev/null; then
+    (
+      mkdir -p "${ART_DIR}/ulog" 2>/dev/null || exit 0
+      cp -a "${staged}/." "${ART_DIR}/ulog/" 2>/dev/null || true
+      rm -rf "${staged}"
+    ) &
+  fi
+}
 px4_pid=""
 gz_pid=""
 reset_pid=""
@@ -80,6 +95,27 @@ trap on_term TERM INT
 rm -f "${HOLD}"
 python3 /usr/local/bin/sim_reset.py &
 reset_pid=$!
+
+# px4-rc.gzsim publishes /gui/track with `gz topic -p` after the spawn, in the
+# same shell that still has to finish booting PX4. Headless has no subscriber.
+# Run that one publish in the background so discovery cannot hold the new
+# autopilot. `gz sim` and `gz service` stay in the foreground.
+GZ_REAL="$(command -v gz)"
+mkdir -p /tmp/fwrl_bin
+cat > /tmp/fwrl_bin/gz << EOF
+#!/bin/sh
+if [ "\$1" = "topic" ]; then
+  case " \$* " in
+    *" -p "*|*" --pub "*)
+      ${GZ_REAL} "\$@" >/tmp/fwrl_gz_topic.log 2>&1 &
+      exit 0
+      ;;
+  esac
+fi
+exec ${GZ_REAL} "\$@"
+EOF
+chmod +x /tmp/fwrl_bin/gz
+export PATH="/tmp/fwrl_bin:${PATH}"
 
 if [[ -f "${BUILD_DIR}/rootfs/gz_env.sh" ]]; then
   set +u
@@ -120,7 +156,7 @@ fi
 export PX4_GZ_STANDALONE=1
 while true; do
   while [[ -f "${HOLD}" ]]; do
-    sleep 0.2
+    sleep 0.05
   done
   log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} headless=${HEADLESS:-0}"
   # PX4 SITL and px4-rc.gzsim look for rootfs/gz_env.sh in the working directory.
@@ -137,11 +173,12 @@ while true; do
     rc=$?
   fi
   set -e
-  copy_logs
   if [[ -f "${HOLD}" ]]; then
+    stage_logs
     log "PX4 exited for training reset"
     continue
   fi
+  copy_logs
   log "PX4 exited with code ${rc}"
   kill -TERM "${gz_pid}" 2>/dev/null || true
   kill -TERM "${reset_pid}" 2>/dev/null || true

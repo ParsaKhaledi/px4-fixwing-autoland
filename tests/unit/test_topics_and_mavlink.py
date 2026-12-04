@@ -77,6 +77,52 @@ def test_read_home_times_out_when_px4_does_not_answer():
         link.read_home(timeout_s=0.0)
 
 
+class _Param:
+    def __init__(self, name: str, value: float, param_type: int) -> None:
+        self.param_id = name
+        self.param_value = value
+        self.param_type = param_type
+
+
+class _ListMav:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def param_request_list_send(self, target_system: int, target_component: int) -> None:
+        self.calls += 1
+        self.target = (target_system, target_component)
+
+
+class _ListConn:
+    def __init__(self, msgs: list[_Param]) -> None:
+        self.mav = _ListMav()
+        self._msgs = list(msgs)
+
+    def recv_match(self, **kwargs: object) -> _Param | None:
+        assert kwargs["type"] == "PARAM_VALUE"
+        if self._msgs:
+            return self._msgs.pop(0)
+        return None
+
+
+def test_read_params_uses_one_list_request():
+    packed = struct.unpack("<f", struct.pack("<i", 7))[0]
+    conn = _ListConn(
+        [
+            _Param("EKF2_GPS_CTRL", packed, 6),
+            _Param("NOT_REQUESTED", 1.0, 9),
+            _Param("FW_AIRSPD_TRIM", 15.0, 9),
+        ]
+    )
+    link = MavlinkLink("udpout:px4:14580")
+    link.conn = conn
+    values = link.read_params(["FW_AIRSPD_TRIM", "EKF2_GPS_CTRL", "MISSING"], attempts=1, timeout_s=0.05)
+    assert conn.mav.calls == 1
+    assert values["EKF2_GPS_CTRL"] == 7.0
+    assert values["FW_AIRSPD_TRIM"] == 15.0
+    assert values["MISSING"] is None
+
+
 def test_decode_param_value_bytewise_int_and_float():
     as_float = struct.unpack("<f", struct.pack("<i", 7))[0]
     assert decode_param_value(as_float, 6) == 7.0  # MAV_PARAM_TYPE_INT32

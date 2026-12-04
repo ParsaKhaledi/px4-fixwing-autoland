@@ -73,28 +73,34 @@ class MavlinkLink:
                 return
         raise MavlinkError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
 
-    def read_params(self, names: Iterable[str], attempts: int = 3, timeout_s: float = 2.0) -> dict[str, float | None]:
-        """Read each parameter by name; missing ones map to None."""
+    def read_params(self, names: Iterable[str], attempts: int = 2, timeout_s: float = 3.0) -> dict[str, float | None]:
+        """Read parameters by name; missing ones map to None.
+
+        One ``PARAM_REQUEST_LIST`` per attempt, not a round trip per name.
+        The call returns as soon as every requested name has arrived.
+        """
         assert self.conn is not None, "connect() first"
-        out: dict[str, float | None] = {}
-        for name in names:
-            value: float | None = None
-            for _ in range(attempts):
-                self.conn.mav.param_request_read_send(
-                    self.target_system, self.target_component, name.encode("ascii"), -1
-                )
-                deadline = time.monotonic() + timeout_s
-                while time.monotonic() < deadline:
-                    msg = self.conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
-                    if msg is None:
-                        continue
-                    pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
-                    if pid.rstrip("\x00") == name:
-                        value = decode_param_value(msg.param_value, msg.param_type)
-                        break
-                if value is not None:
-                    break
-            out[name] = value
+        wanted = list(names)
+        out: dict[str, float | None] = dict.fromkeys(wanted)
+        need = set(wanted)
+        for _ in range(attempts):
+            if not need:
+                break
+            self.conn.mav.param_request_list_send(self.target_system, self.target_component)
+            seen: set[str] = set()
+            deadline = time.monotonic() + timeout_s
+            while time.monotonic() < deadline and need - seen:
+                msg = self.conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
+                if msg is None:
+                    continue
+                pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
+                pid = pid.rstrip("\x00")
+                if pid not in need or pid in seen:
+                    continue
+                out[pid] = decode_param_value(msg.param_value, msg.param_type)
+                seen.add(pid)
+            need -= seen
+        for name, value in out.items():
             event(log, "param_readback", name=name, value=value)
         return out
 

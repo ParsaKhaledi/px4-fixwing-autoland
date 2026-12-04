@@ -157,8 +157,9 @@ one is in progress returns `success=false` and `message=BUSY`. On success
 `message` is `ready`: the new PX4 is on the ground within 5 m of home, the
 link is fresh, ground setup has passed, and the mission is in preflight
 (`detail=ok`) or already arming. `TIMEOUT` means that did not happen within
-120 s of wall time. `FAILED` means the simulator side could not shut PX4
-down or delete the model.
+30 s of wall time. A healthy reset is about 8–15 s: PX4 v1.18 still reboots,
+and `px4-rc.gzsim` sleeps 1 s after the spawn. `FAILED` means the simulator
+side could not shut PX4 down or delete the model.
 
 The service shuts PX4 down with the POSIX `shutdown` command, deletes the
 cessna from the running Gazebo world, and lets the entrypoint spawn a new
