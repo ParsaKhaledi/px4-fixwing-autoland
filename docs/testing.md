@@ -34,7 +34,7 @@ pre-commit install          # same checks on every commit
 
 ```bash
 scripts/ci_build.sh                         # images for cpu + test
-scripts/ci_e2e.sh                           # gating short mission, with a mid-air reset
+scripts/ci_e2e.sh                           # gating short mission, twice, reset between them
 scripts/ci_e2e.sh px4_land                  # demo: loiter, two waypoints, RTL landing
 scripts/ci_e2e.sh integration               # takeoff -> loiter capture
 scripts/ci_e2e.sh nominal                   # RL-guided landing, numeric tolerances
@@ -50,7 +50,7 @@ For each attempt, `scripts/e2e_runner.py`:
    A failed grade is final.
 
 The grader (`fake_rl/grading.py`) checks:
-- **short** (gating): after `/rl_landing/reset` returns `ready`, `TAKEOFF → APPROACH → LANDED → DISARMED`. No loiter, no failsafe, no Offboard. Waypoints and touchdown use the e2e gates. Sim duration from takeoff to disarm is at most 150 s. Speed factor is recorded only.
+- **short** (gating): one full flight to `DISARMED`, then `/rl_landing/reset`, then a second full flight. Each flight is `TAKEOFF → APPROACH → LANDED → DISARMED`. No loiter, no failsafe, no Offboard. Waypoints and touchdown use the e2e gates. Sim duration from takeoff to disarm is at most 150 s on each flight. Speed factor is recorded only. The reset service still accepts a call in the air; this job calls it between the two flights.
 - **px4_land** (the demo, dispatch only): 10 s loiter, two centreline waypoints, then
   RTL. `ready_for_rl` stays false, `fake_rl` is not started, and any RL
   command on the leg is logged and not flown. Touchdown along-track,

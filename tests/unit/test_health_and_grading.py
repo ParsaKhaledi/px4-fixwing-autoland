@@ -9,10 +9,12 @@ from fake_rl.grading import (
     NavSample,
     ObsSample,
     RlEvidence,
+    ShortResetSequence,
     StatusSample,
     Tolerances,
     fit_circle,
     grade,
+    grade_short_pair,
 )
 from mission_service.health import HealthBeacon, is_healthy
 
@@ -262,3 +264,60 @@ def test_grade_rl_land_pipeline_needs_rollout_and_stop_near_target():
     # Without rl evidence (the spike) the pipeline checks are not added.
     spike = grade("rl_land", st, far, 120, 80, True, Tolerances(), nav=_rl_land_nav())
     assert "policy_loaded" not in spike.checks
+
+
+def _short_flight(t0: float) -> tuple[list[StatusSample], list[ObsSample], list[NavSample]]:
+    # WP1 along 1343 m, WP2 along 343 m, both at 30 m. Touchdown near the mark.
+    st = [
+        StatusSample(t0, "TAKEOFF", False),
+        StatusSample(t0 + 5, "APPROACH", False),
+        StatusSample(t0 + 20, "LANDED", False),
+        StatusSample(t0 + 22, "DISARMED", False),
+    ]
+    obs = [
+        ObsSample(t0 + 6, t0 + 5.99, 100, "APPROACH", 0, 0, 30.0, 1343.0, 1.0),
+        ObsSample(t0 + 12, t0 + 11.99, 200, "APPROACH", 0, 0, 30.0, 343.0, 1.0),
+        ObsSample(t0 + 21, t0 + 20.99, 300, "LANDED", 0, 0, 0.0, -10.0, 2.0),
+    ]
+    return st, obs, []
+
+
+def test_short_reset_waits_for_disarm_then_records_the_second_flight():
+    seq = ShortResetSequence()
+    assert not seq.request_reset("APPROACH")
+    assert not seq.finished("APPROACH")
+    assert seq.request_reset("DISARMED")
+    first = _short_flight(10.0)
+    seq.on_reset_sent(*first)
+    assert seq.phase == "resetting"
+    assert not seq.recording()
+    assert not seq.finished("IDLE")
+    seq.on_reset_result(True, "ready")
+    assert seq.recording()
+    assert not seq.finished("TAKEOFF")
+    assert seq.finished("DISARMED")
+    seq.capture_second(*_short_flight(200.0))
+    res = grade_short_pair(seq.flights, 120, 80, True, Tolerances(), waypoints=[(1343.0, 30.0), (343.0, 30.0)])
+    assert res.passed, res.checks
+    assert res.checks["flight1_short_sequence"] and res.checks["flight2_short_sequence"]
+    assert res.metrics["flight1_flight_duration_s"] == pytest.approx(22.0)
+    assert res.metrics["flight2_flight_duration_s"] == pytest.approx(22.0)
+
+
+def test_short_reset_failure_does_not_pass_on_one_flight():
+    seq = ShortResetSequence()
+    seq.on_reset_sent(*_short_flight(10.0))
+    seq.on_reset_result(False, "TIMEOUT")
+    assert seq.finished("DISARMED")
+    assert seq.note == "training reset TIMEOUT"
+    res = grade_short_pair(seq.flights, 120, 80, True, Tolerances(), waypoints=[(1343.0, 30.0), (343.0, 30.0)])
+    assert not res.passed
+    assert not res.checks["two_flights"]
+
+
+def test_short_first_flight_failsafe_does_not_ask_for_reset():
+    seq = ShortResetSequence()
+    assert not seq.request_reset("FAILSAFE_RTL")
+    assert seq.finished("FAILSAFE_RTL")
+    assert seq.phase == "failed"
+    assert "before disarm" in seq.note

@@ -22,14 +22,17 @@ under `artifacts/<run_id>/`. Exit 0 is a pass, 1 is a failed grade, 3 is a
 timeout. A failed grade is final. Infrastructure failures retry only when
 retries are allowed.
 
-`short` is the gating flight. The grader calls `/rl_landing/reset` once the
-aircraft is in `APPROACH` and not yet landed, waits for `ready` (120 s of
-wall time), then grades only the flight that follows. That flight is
+`short` is the gating flight, and it is flown twice. The first flight runs
+through to `DISARMED`. The grader then calls `/rl_landing/reset` and waits
+for `ready` (120 s of wall time). The second flight is the same mission
+again. Each flight is graded on its own:
 `TAKEOFF → APPROACH → LANDED → DISARMED`, with no loiter, no failsafe and
 no Offboard. Both waypoints and the touchdown use the same 30 m / 60 m
 gates as the demo. Sim time from `TAKEOFF` to `DISARMED` must be at most
-150 s. The achieved speed factor (sim span / wall span) is recorded and
-does not pass or fail the run.
+150 s on each flight. The achieved speed factor (sim span / wall span) is
+recorded for each flight and does not pass or fail the run. The reset
+service still accepts a call in the air; this job calls it between the
+two completed flights.
 
 `px4_land` grades the demo: no Offboard, the loiter hold, waypoint
 errors, and the touchdown. The accepted run failed the 30 m touchdown check

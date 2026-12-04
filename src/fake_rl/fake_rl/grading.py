@@ -9,10 +9,13 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
 ``nominal``      full mission with the fake RL ``nominal`` scenario: handshake,
                  RL_GUIDED_APPROACH, LANDING, LANDED, DISARMED, plus numeric
                  tolerances on the loiter and the touchdown point.
-``short``        gating flight: takeoff straight into the uploaded mission,
-                 APPROACH, touchdown, disarm. No loiter, no RTL, no Offboard.
-                 Sim time from TAKEOFF to DISARMED is at most 150 s. The
-                 achieved speed factor is recorded and is not a pass/fail.
+``short``        gating flight, flown twice. Each flight is takeoff straight
+                 into the uploaded mission, APPROACH, touchdown, disarm.
+                 No loiter, no RTL, no Offboard. Sim time from TAKEOFF to
+                 DISARMED is at most 150 s on each flight. The achieved
+                 speed factor is recorded and is not a pass/fail. The
+                 reset service still accepts a call in the air; this mode
+                 calls it once, after the first flight has disarmed.
 ``px4_land``     baseline: takeoff, 10 s loiter, two centreline waypoints, then
                  RTL (RTL_TYPE 1 lands on the uploaded pattern). Touchdown
                  along, cross and total distance, plus each waypoint's
@@ -56,8 +59,10 @@ STOP_SPEED_MPS = 0.2
 # aircraft has been under 0.5 m/s for 3 s, even if it has not yet stopped.
 OFFBOARD_HOLD_SPEED_MPS = 0.5
 STOP_HOLD_S = 3.0
-# Short mission, arm-to-disarm on the flight after a training reset. Sim time.
+# Short mission, arm-to-disarm, on each of the two graded flights. Sim time.
 SHORT_MAX_DURATION_S = 150.0
+SHORT_BAD_END = frozenset({"ABORTED", "FAILSAFE_HOLD", "FAILSAFE_RTL", "FAILSAFE_LOITER"})
+SHORT_DONE = frozenset({"DISARMED", "ABORTED", "FAILSAFE_HOLD"})
 
 
 @dataclass
@@ -519,4 +524,90 @@ def grade(
         res.notes.append(f"unknown mode {mode}")
         return res
     res.passed = all(c.values())
+    return res
+
+
+ShortFlight = tuple[list[StatusSample], list[ObsSample], list[NavSample]]
+
+
+class ShortResetSequence:
+    """When the short e2e calls reset, and which samples belong to each flight.
+
+    ``/rl_landing/reset`` is valid in the air. This sequence does not use
+    that: it waits until the first flight has disarmed, asks once, then
+    records the second flight until that one ends.
+    """
+
+    def __init__(self) -> None:
+        self.phase = "first"  # first | resetting | second | failed
+        self.note = ""
+        self.flights: list[ShortFlight] = []
+
+    def recording(self) -> bool:
+        return self.phase in ("first", "second")
+
+    def request_reset(self, state: str) -> bool:
+        """True only while the first flight is sitting in DISARMED."""
+        return self.phase == "first" and state == "DISARMED"
+
+    def on_reset_sent(self, statuses: list[StatusSample], obs: list[ObsSample], nav: list[NavSample]) -> None:
+        self.flights = [(list(statuses), list(obs), list(nav))]
+        self.phase = "resetting"
+
+    def on_reset_result(self, success: bool, message: str) -> None:
+        if success and message == "ready":
+            self.phase = "second"
+            self.note = ""
+            return
+        self.phase = "failed"
+        self.note = f"training reset {message}"
+
+    def finished(self, state: str) -> bool:
+        if self.phase == "failed":
+            return True
+        if self.phase == "first" and state in SHORT_BAD_END:
+            self.note = "first flight ended before disarm; reset was not called"
+            self.phase = "failed"
+            return True
+        return self.phase == "second" and state in SHORT_DONE
+
+    def capture_second(self, statuses: list[StatusSample], obs: list[ObsSample], nav: list[NavSample]) -> None:
+        if self.phase == "second" and len(self.flights) == 1:
+            self.flights.append((list(statuses), list(obs), list(nav)))
+
+
+def grade_short_pair(
+    flights: list[ShortFlight],
+    loiter_radius_cfg: float,
+    loiter_alt_cfg: float,
+    ground_setup_ok: bool | None,
+    tol: Tolerances,
+    waypoints: list[tuple[float, float]] | None = None,
+) -> GradeResult:
+    """Grade each completed short flight. Both must pass."""
+    res = GradeResult(False, "short")
+    res.checks["two_flights"] = len(flights) == 2
+    if len(flights) != 2:
+        res.notes.append(f"expected two short flights, saw {len(flights)}")
+    passed = len(flights) == 2
+    for i, (statuses, obs, nav) in enumerate(flights, start=1):
+        one = grade(
+            "short",
+            statuses,
+            obs,
+            loiter_radius_cfg,
+            loiter_alt_cfg,
+            ground_setup_ok,
+            tol,
+            waypoints=waypoints,
+            nav=nav,
+        )
+        label = f"flight{i}"
+        for check_name, ok in one.checks.items():
+            res.checks[f"{label}_{check_name}"] = ok
+        for metric_name, metric in one.metrics.items():
+            res.metrics[f"{label}_{metric_name}"] = metric
+        res.notes.append(f"{label}: " + " | ".join(one.notes))
+        passed = passed and one.passed
+    res.passed = passed and all(res.checks.values())
     return res

@@ -95,20 +95,25 @@ log "starting Gazebo world=${PX4_GZ_WORLD}"
 gz sim --verbose="${GZ_VERBOSE:-1}" -r -s "${WORLD_SDF}" &
 gz_pid=$!
 
+# Same ready check as PX4 v1.18 px4-rc.gzsim once the world name is known:
+# /world/<name>/scene/info has a service provider. `gz topic -l` returns
+# before discovery finishes, so a clock-topic grep never sees the topic and
+# PX4 never starts.
+log "waiting for Gazebo world=${PX4_GZ_WORLD}"
 ready=0
 for _ in $(seq 1 60); do
   if ! kill -0 "${gz_pid}" 2>/dev/null; then
     log "Gazebo exited before the world was ready"
     exit 4
   fi
-  if gz topic -l 2>/dev/null | grep -q "/world/${PX4_GZ_WORLD}/clock"; then
+  if gz service -i --service "/world/${PX4_GZ_WORLD}/scene/info" 2>&1 | grep -q "Service providers"; then
     ready=1
     break
   fi
   sleep 1
 done
 if [[ "${ready}" -ne 1 ]]; then
-  log "Gazebo world ${PX4_GZ_WORLD} did not publish /clock"
+  log "Gazebo world ${PX4_GZ_WORLD} scene service was not ready"
   exit 4
 fi
 

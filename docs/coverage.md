@@ -24,7 +24,7 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | Observation builder | frames, units, NaN handling | `tests/unit/test_observation.py` (U) |
 | RL handshake and failure contract | nominal + 8 fault scenarios, attempts, link blip, no RL | `tests/unit/test_rl_contract.py` (C), `tests/e2e/test_e2e_sitl.py` (E) |
 | Fake RL scenarios | each scenario's scripted behaviour, takeover delay, guidance law | `tests/unit/test_fake_rl_brain.py` (U) |
-| Grader | circle fit, tolerance modes, timestamp checks, failure mode grades only the fallback, `rl_land` fails if nav_state leaves OFFBOARD before the 0.2 m/s stop or before the 0.5 m/s flap window | `tests/unit/test_health_and_grading.py` (U) |
+| Grader | circle fit, tolerance modes, timestamp checks, failure mode grades only the fallback, `short` grades two full flights with the reset between them, `rl_land` fails if nav_state leaves OFFBOARD before the 0.2 m/s stop or before the 0.5 m/s flap window | `tests/unit/test_health_and_grading.py` (U) |
 | RL pipeline grade (rl_land + rl_service) | policy hash announced, inference rate, accepted/rejected commands, direct pitch/throttle reached PX4, RL_ROLLOUT sequence, stop point | `tests/unit/test_health_and_grading.py` (U), `tests/e2e/test_e2e_runner_unit.py` (U) |
 | rl_service (policy artifact + inference loop) | manifest + sha256 check, unapproved PPO refused, baseline phases LEG→FINAL→FLARE→ROLLOUT, handshake, stale skip, 20 Hz stats | `tests/unit/test_rl_service.py` (U) |
 | rl_land closed loop | rl_service + rl_gate + state machine on the kinematic mock: Offboard from takeover to stop, touchdown, disarm | `tests/unit/test_rl_land_closed_loop.py` (C) |

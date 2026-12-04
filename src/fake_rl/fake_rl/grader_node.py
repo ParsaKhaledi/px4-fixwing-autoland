@@ -38,7 +38,16 @@ from mission_service.topics import (
 )
 from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus  # type: ignore[import-not-found]
 
-from .grading import NavSample, ObsSample, RlEvidence, StatusSample, Tolerances, grade
+from .grading import (
+    NavSample,
+    ObsSample,
+    RlEvidence,
+    ShortResetSequence,
+    StatusSample,
+    Tolerances,
+    grade,
+    grade_short_pair,
+)
 
 QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
@@ -104,13 +113,12 @@ class Grader(Node):  # type: ignore[misc]
         # RL pipeline evidence (graded in rl_land when rl_service flies): the
         # policy name+hash, the inference stream, and what reached PX4's input.
         self.rl = RlEvidence()
-        # short calls /rl_landing/reset once, in APPROACH, then grades the next flight.
-        self._grading = mode != "short"
-        self._saw_approach = False
+        # short flies the mission, disarms, calls reset once, then flies it again.
+        self._seq = ShortResetSequence() if mode == "short" else None
         self._reset_future: Any = None
-        self._reset_note = ""
-        self._wall_takeoff: float | None = None
-        self._wall_disarm: float | None = None
+        self._reset_after: float | None = None
+        self._wall_takeoff: dict[int, float] = {}
+        self._wall_disarm: dict[int, float] = {}
         self._reset_client = self.create_client(Trigger, "/rl_landing/reset") if mode == "short" else None
         self.create_subscription(RlRequest, "/rl_landing/request", self._rl_request, QOS)
         self.create_subscription(RlCommand, "/rl_landing/command", self._rl_command, QOS)
@@ -129,12 +137,15 @@ class Grader(Node):  # type: ignore[misc]
         if not self._clock_ready():
             return
         self.state = NAMES[m.state] if m.state < len(NAMES) else str(m.state)
+        if self._seq is not None and not self._seq.recording():
+            return
         self.statuses.append(StatusSample(self._now(), self.state, bool(m.ready_for_rl), str(m.detail)))
-        if self.mode == "short" and self._grading:
-            if self.state == "TAKEOFF" and self._wall_takeoff is None:
-                self._wall_takeoff = time.monotonic()
-            if self.state == "DISARMED" and self._wall_disarm is None:
-                self._wall_disarm = time.monotonic()
+        if self._seq is not None:
+            flight = 1 if self._seq.phase == "first" else 2
+            if self.state == "TAKEOFF" and flight not in self._wall_takeoff:
+                self._wall_takeoff[flight] = time.monotonic()
+            if self.state == "DISARMED" and flight not in self._wall_disarm:
+                self._wall_disarm[flight] = time.monotonic()
         self.rl.accepted_max = max(self.rl.accepted_max, int(m.accepted_cmds))
         self.rl.rejected_max = max(self.rl.rejected_max, int(m.rejected_cmds))
 
@@ -155,6 +166,8 @@ class Grader(Node):  # type: ignore[misc]
 
     def _ob(self, m: Any) -> None:
         if not self._clock_ready():
+            return
+        if self._seq is not None and not self._seq.recording():
             return
         stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
         p = m.position_ned_m
@@ -183,46 +196,60 @@ class Grader(Node):  # type: ignore[misc]
         # Sample on position so the stop hold has a speed and a timestamp.
         if self._nav_state is None or not self._clock_ready():
             return
+        if self._seq is not None and not self._seq.recording():
+            return
         speed = math.hypot(float(m.vx), float(m.vy))
         self.nav.append(NavSample(self._now(), self._nav_state, self._armed, speed, self._landed))
 
     def done(self) -> bool:
-        if self.mode == "short" and not self._grading:
-            return False
+        if self._seq is not None:
+            return self._seq.finished(self.state)
         key = self.state
         if self.mode == "integration" and self.statuses and self.statuses[-1].ready_for_rl:
             key = "LOITER_WAIT_RL_READY"
         return key in DONE[self.mode]
 
     def poll_reset(self) -> None:
-        """Ask for one mid-air reset, then keep only the flight that follows ready."""
-        if self.mode != "short" or self._grading:
+        """After the first short flight disarms, reset once and record the next flight."""
+        seq = self._seq
+        if seq is None:
             return
-        if self._reset_future is not None:
-            if self._reset_future.done():
+        if seq.phase == "resetting":
+            if self._reset_future is not None and self._reset_future.done():
                 self._finish_reset()
             return
-        if self.state == "APPROACH" and self._landed is not True:
-            self._saw_approach = True
-        if not self._saw_approach or self._reset_client is None or not self._reset_client.service_is_ready():
+        if not seq.request_reset(self.state):
             return
+        # A few sim seconds so the land samples are in the buffer before the snapshot.
+        if self._reset_after is None:
+            self._reset_after = self._now() + 3.0
+            return
+        if not self._clock_ready() or self._now() < self._reset_after:
+            return
+        if self._reset_client is None or not self._reset_client.service_is_ready():
+            return
+        seq.on_reset_sent(self.statuses, self.obs, self.nav)
+        self.statuses.clear()
+        self.obs.clear()
+        self.nav.clear()
+        self.rl = RlEvidence()
         self._reset_future = self._reset_client.call_async(Trigger.Request())
 
     def _finish_reset(self) -> None:
+        seq = self._seq
+        if seq is None:
+            return
         future = self._reset_future
         self._reset_future = None
         resp = future.result() if future is not None else None
         message = str(resp.message) if resp is not None else "FAILED"
-        if resp is not None and resp.success and message == "ready":
-            self.statuses.clear()
-            self.obs.clear()
-            self.nav.clear()
-            self.rl = RlEvidence()
-            self.state = ""
-            self._grading = True
-            return
-        self._reset_note = f"training reset {message}"
-        self._grading = True
+        ok = resp is not None and bool(resp.success) and message == "ready"
+        seq.on_reset_result(ok, message)
+        self.statuses.clear()
+        self.obs.clear()
+        self.nav.clear()
+        self.rl = RlEvidence()
+        self.state = ""
 
 
 def main() -> int:
@@ -266,31 +293,46 @@ def main() -> int:
             (float(demo.get("wp2_distance_m", 320.0)), float(demo.get("wp2_alt_agl_m", 30.0))),
         ]
     hold_s = float(demo.get("loiter_hold_s", 10.0))
-    res = grade(
-        mode,
-        node.statuses,
-        node.obs,
-        rad_cfg,
-        alt_cfg,
-        gs_ok,
-        Tolerances.from_env(),
-        waypoints=waypoints,
-        loiter_hold_s=hold_s,
-        nav=node.nav,
-        # rl_land is flown by rl_service: grade the whole RL pipeline too.
-        rl=node.rl if mode == "rl_land" else None,
-    )
+    tol = Tolerances.from_env()
     if mode == "short":
-        if node._reset_note:
+        seq = node._seq
+        assert seq is not None
+        if seq.phase == "resetting" and not seq.note:
+            seq.note = "training reset was not acknowledged"
+        if seq.phase == "failed" and not seq.flights and node.statuses:
+            seq.flights.append((list(node.statuses), list(node.obs), list(node.nav)))
+        if seq.phase == "second":
+            seq.capture_second(node.statuses, node.obs, node.nav)
+        res = grade_short_pair(seq.flights, rad_cfg, alt_cfg, gs_ok, tol, waypoints=waypoints)
+        if seq.note:
             res.passed = False
-            res.notes.append(node._reset_note)
-        elif not node._grading:
-            res.passed = False
-            res.notes.append("training reset was not acknowledged")
-        wall_t0, wall_t1 = node._wall_takeoff, node._wall_disarm
-        duration = res.metrics.get("flight_duration_s")
-        if wall_t0 is not None and wall_t1 is not None and isinstance(duration, int | float) and wall_t1 > wall_t0:
-            res.metrics["speed_factor"] = float(duration) / (wall_t1 - wall_t0)
+            res.notes.append(seq.note)
+            res.checks["reset_ready"] = False
+        else:
+            res.checks["reset_ready"] = len(seq.flights) == 2
+            res.passed = bool(res.passed and res.checks["reset_ready"])
+        for flight, t_takeoff in node._wall_takeoff.items():
+            t_disarm = node._wall_disarm.get(flight)
+            duration = res.metrics.get(f"flight{flight}_flight_duration_s")
+            if t_disarm is not None and t_disarm > t_takeoff and isinstance(duration, int | float):
+                res.metrics[f"flight{flight}_speed_factor"] = float(duration) / (t_disarm - t_takeoff)
+        if "flight2_speed_factor" in res.metrics:
+            res.metrics["speed_factor"] = res.metrics["flight2_speed_factor"]
+    else:
+        res = grade(
+            mode,
+            node.statuses,
+            node.obs,
+            rad_cfg,
+            alt_cfg,
+            gs_ok,
+            tol,
+            waypoints=waypoints,
+            loiter_hold_s=hold_s,
+            nav=node.nav,
+            # rl_land is flown by rl_service: grade the whole RL pipeline too.
+            rl=node.rl if mode == "rl_land" else None,
+        )
     if timed_out and mode != "failure":
         res.passed = False
         res.notes.append(f"timeout after {timeout:.0f} s in state {node.state}")
