@@ -494,9 +494,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/README.md": {
-    "mtime": 1796379833.2445927,
-    "seen": 1796385384.6019945,
-    "ast_hash": "ab8f990a35db465a5bf3af7adaf90568",
+    "mtime": 1796428387.378133,
+    "seen": 1796428438.3729718,
+    "ast_hash": "62e835db97ebd1b594a7fe1a8dc62e34",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -584,9 +584,9 @@
     "semantic_hash": ""
   },
   "docs/design_decisions.md": {
-    "mtime": 1796379833.2525923,
-    "seen": 1796385384.6020133,
-    "ast_hash": "9c07981f6eab3b8d08f9e7cada65e00b",
+    "mtime": 1796428389.0061352,
+    "seen": 1796428438.3729877,
+    "ast_hash": "e20284135a871a286f342bfda4a20773",
     "semantic_hash": ""
   },
   "docs/docker.md": {
@@ -638,15 +638,15 @@
     "semantic_hash": ""
   },
   "docs/px4_and_mission.md": {
-    "mtime": 1796379833.2525923,
-    "seen": 1796385384.6020286,
-    "ast_hash": "996b40083a7e2bcf62b9dbd252019704",
+    "mtime": 1796428399.8541527,
+    "seen": 1796428438.373,
+    "ast_hash": "e44ddb66320857cecd69350c66d9d05a",
     "semantic_hash": ""
   },
   "docs/rl_interface.md": {
-    "mtime": 1796405585.9249783,
-    "seen": 1796405609.8816845,
-    "ast_hash": "ab29340c39ea57db38929a5960528363",
+    "mtime": 1796428383.2781274,
+    "seen": 1796428438.3730006,
+    "ast_hash": "803f3a6c2516faef4a438f145ad3bc22",
     "semantic_hash": ""
   },
   "docs/roadmap.md": {
@@ -866,9 +866,9 @@
     "semantic_hash": "6a93c277aefa27a7ce12476bbeddaaa0"
   },
   "docs/ci.md": {
-    "mtime": 1796379833.2525923,
-    "seen": 1796385384.6020103,
-    "ast_hash": "e366d66157680680b0a2384e1f165ae7",
+    "mtime": 1796428384.6021292,
+    "seen": 1796428438.3729854,
+    "ast_hash": "584954140a55a2b46eed8fb3c7435d4e",
     "semantic_hash": ""
   },
   "docker/compose.offline.yaml": {
@@ -1011,9 +1011,9 @@
     "semantic_hash": "dba6d17e8ea97b741e3313f234fb71ac"
   },
   "docs/plans/rl_integration_plan.md": {
-    "mtime": 1796379833.2525923,
-    "seen": 1796385384.6020265,
-    "ast_hash": "c19eee9ca733218f95a29bf0f75241be",
+    "mtime": 1796428390.3661373,
+    "seen": 1796428438.3729985,
+    "ast_hash": "29ab945248d891a5258094eed4260c74",
     "semantic_hash": ""
   },
   "docs/plans/rl_land_spike.md": {
@@ -1077,9 +1077,9 @@
     "semantic_hash": "796989f15994d06940f60a39983889b8"
   },
   "docs/plans/offboard_flap_fix.md": {
-    "mtime": 1796379833.2525923,
-    "seen": 1796385384.6020255,
-    "ast_hash": "31507d592ea74377d58c3438854f1992",
+    "mtime": 1796428391.1981385,
+    "seen": 1796428438.3729973,
+    "ast_hash": "db958fc768d11b39200a69b123ef79be",
     "semantic_hash": ""
   },
   "docker/ros_apps/clock_healthcheck.py": {
@@ -1186,15 +1186,15 @@
     "semantic_hash": ""
   },
   "docs/rl_mission_and_training_guide.md": {
-    "mtime": 1796405587.6289747,
-    "seen": 1796405609.8818083,
-    "ast_hash": "fefc575d0e8d4feb8be76a83270a79d9",
+    "mtime": 1796428426.9582088,
+    "seen": 1796428438.3730023,
+    "ast_hash": "b2b65fbddecfdce42a800ebf87acc10e",
     "semantic_hash": ""
   },
   "docs/rl_simulation_connection.md": {
-    "mtime": 1796379833.2565923,
-    "seen": 1796385384.6020327,
-    "ast_hash": "f906f1276b3bd24a7a91b396703eac4d",
+    "mtime": 1796428388.3381343,
+    "seen": 1796428438.3730032,
+    "ast_hash": "08c9963ed9ae473314b7b170b3d1cde9",
     "semantic_hash": ""
   },
   "src/rl_service/README.md": {

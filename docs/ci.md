@@ -49,12 +49,13 @@ uses, and the workflow also builds `qgc`.
 
 ## What the flight runs
 
-The default flight is `px4_land` (cpu profile + test profile, `fake_rl`
-scaled to 0 by the runner). `workflow_dispatch` inputs:
+The default flight is `short` (cpu profile + test profile, `fake_rl`
+scaled to 0 by the runner): two full flights with `/rl_landing/reset`
+between the disarms. `workflow_dispatch` inputs:
 
 | Input | Default | Values |
 |---|---|---|
-| `e2e_mode` | `px4_land` | `px4_land`, `integration`, `nominal`, `failure` |
+| `e2e_mode` | `short` | `short`, `px4_land`, `integration`, `nominal`, `failure` |
 | `e2e_scenario` | empty (the mode's default) | a `fake_rl` scenario name |
 
 `E2E_TIMEOUT_S` is 900. `E2E_MAX_RETRIES` is 2, and a retry happens only after

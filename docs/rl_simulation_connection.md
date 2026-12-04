@@ -225,7 +225,7 @@ What the grade checks is listed in
 
 The `e2e-rl` job in `.github/workflows/ci.yml` runs `scripts/ci_e2e.sh
 rl_land` on every pull request and push to `main`, after `build`, next to
-the `e2e` (`px4_land`) job. It is `continue-on-error` (non-gating) for now.
+the `e2e` (`short`, two flights with a reset) job. It is `continue-on-error` (non-gating) for now.
 Logs: artifact `e2e-rl-logs-<sha>`; the ulog `e2e-rl-ulog-<sha>` on failure
 or on `main`. See [ci.md](ci.md).
 

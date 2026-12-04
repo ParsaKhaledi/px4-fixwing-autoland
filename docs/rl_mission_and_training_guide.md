@@ -5,7 +5,7 @@ external RL client can take control, what the two landing policies see and
 command, how training is planned, what is not built yet, and what you can
 run now.
 
-It is written from the code on `main` after the PX4 v1.18 upgrade (PR #6).
+It follows the code on `cursor/short-default-mission-aed7` (`1b71bc0`).
 Where the [integration plan](plans/rl_integration_plan.md) still differs from
 the code, this page says so and follows the code.
 
@@ -15,10 +15,14 @@ container diagram in [architecture.md](architecture.md), the plan in
 the [repository README](../README.md).
 
 Pinned stack: PX4 v1.18.0 SITL, Gazebo Harmonic (`gz_rc_cessna`, world
-`default`), ROS 2 Jazzy, Micro XRCE-DDS Agent v2.4.3, `px4_msgs` v1.18.0.
+`pad` for the short flight, `demo` for the demo profile and for RL), ROS 2
+Jazzy, Micro XRCE-DDS Agent v2.4.3, `px4_msgs` v1.18.0.
 
-There is **no trained policy** in this repository. Tests use a scripted
-fake RL, and the CI default flight is the PX4-only baseline.
+There is **no trained policy** in this repository. The shipped flight is
+`profile: short`: PX4 flies a 1 km leg and lands, twice in CI, with
+`/rl_landing/reset` between the two disarms. Gazebo stays up. The RL is not
+in that loop. `rl_service` flies a deterministic baseline when the profile
+is `rl`.
 
 ---
 
@@ -52,33 +56,33 @@ PX4 Offboard, touchdown, `RL_ROLLOUT`, stop and disarm. A trained PPO would
 plug in behind the same `Policy` interface once an SB3 adapter exists. See
 [e2e.md](e2e.md#the-rl-end-to-end-test-rl_land-ci-job-e2e-rl).
 
-CI's merge-gating flight is `px4_land`: PX4 flies its own waypoints and
-RTL landing. The fake RL service is not started for that job. Other e2e
-modes (`integration`, `nominal`, `failure`), run locally or via
-`workflow_dispatch`, use the scripted `fake_rl` stub. That stub only
-exercises the handshake, Offboard takeover from the loiter, and (in
-`nominal`) handover to PX4 at the approach gate. It is not a learned
-policy.
+CI's merge-gating flight is `short`: PX4 flies the short mission to disarm,
+`/rl_landing/reset` puts a new model on the pad, and the same mission flies
+again. `fake_rl` is scaled to 0 for that job. `e2e-rl` is separate and
+`continue-on-error`. Other e2e modes (`px4_land` / `demo`, `integration`,
+`nominal`, `failure`) run locally or via `workflow_dispatch`. `nominal` and
+`integration` use the scripted `fake_rl` stub. That stub exercises the
+handshake, Offboard takeover from the loiter, and (in `nominal`) handover
+to PX4 at the approach gate. It is not a learned policy.
 
-Even if you had trained weights, they would **not fly yet**. These pieces
-are still missing and are the next PRs:
+What a trained policy still does not have:
 
-1. **RL landing phases in the mission state machine** (`LEG`, `FINAL`,
-   `FLARE`, and the rest, including holding Offboard until the aircraft
-   stops). Today Offboard starts after a loiter handshake and, in the
-   default mode, ends at the approach gate.
-2. **An `rl_service` node** that loads the weights, picks the air or
-   ground policy from `landing_phase`, and publishes `RlCommand` live.
-   That node is not in the tree, and the mission does not yet publish a
-   landing phase.
-3. **A complete direct pitch/throttle path into PX4.** `pitch_direct` is
-   already forwarded when `RlCommand.pitch_rad` is finite (after
-   `rl_gate` clamps it). `throttle_direct` is always sent as NaN, and
-   `RlCommand` has no `throttle` field yet.
+1. **Weights.** `rl_service` loads a policy directory and refuses an
+   unapproved PPO. The packaged artifact is the hand-written baseline
+   (`LEG`, `FINAL`, `FLARE`, `ROLLOUT` in `baseline_policy.py`), not a
+   network. The mission does not publish a landing-phase field. The
+   baseline picks the phase itself.
+2. **An online trainer.** `rl_agent` does not talk to ROS, PX4, or Gazebo.
+   The intended loop is to train there, fly an episode through
+   `/rl_landing/*`, and call `/rl_landing/reset` between episodes.
+3. **The pitch and throttle path is already in the gate.** A finite
+   `RlCommand.pitch_rad` is clamped and forwarded as `pitch_direct`.
+   `RlCommand.throttle` is forwarded as `throttle_direct` only together
+   with that pitch, and it is clamped to `throttle_max` (0.35). The
+   airframe has no brakes.
 
-Once those three exist, dropping in trained weights is enough to fly in
-SITL. The weights must still pass the acceptance gate in §3.5 and get
-owner sign-off before they may run in merge CI.
+The weights must still pass the acceptance gate in §3.5 and get owner
+sign-off before they may run in merge CI.
 
 ---
 
@@ -137,8 +141,10 @@ The node ticks the state machine at 20 Hz, streams Offboard heartbeats at
 States are `MissionState` in `src/mission_service/mission_service/model.py`
 and are published on `/rl_landing/status` (stable numeric values).
 
-There are **three mission profiles**. The shipped yaml default is the RL
-approach path. CI's default e2e flight turns on the PX4-only baseline.
+There are **three mission profiles**. The shipped yaml default, and CI's
+gating e2e, is `short`: takeoff, the 1 km leg, PX4 landing, disarm. `demo`
+is the loiter-then-RTL flight. `rl` is the Offboard path below. `short`
+goes from `TAKEOFF` to `APPROACH` and does not enter `LOITER_WAIT_RL`.
 
 ```mermaid
 stateDiagram-v2
@@ -148,7 +154,8 @@ stateDiagram-v2
     PREFLIGHT_CHECKS --> ABORTED: setup failed or timeout
     ARM --> TAKEOFF: armed in AUTO_TAKEOFF
     ARM --> ABORTED: arm failed
-    TAKEOFF --> LOITER_WAIT_RL: takeoff altitude reached
+    TAKEOFF --> APPROACH: short profile, altitude reached
+    TAKEOFF --> LOITER_WAIT_RL: demo or rl, altitude reached
     TAKEOFF --> ABORTED: timeout on ground
     TAKEOFF --> FAILSAFE_RTL: timeout airborne
 
@@ -165,8 +172,8 @@ stateDiagram-v2
     FAILSAFE_LOITER --> FAILSAFE_RTL: not recovered or attempts used
     FAILSAFE_LOITER --> FAILSAFE_HOLD: final_action is hold
 
-    APPROACH --> FAILSAFE_RTL: WP2 reached (px4_land)
-    APPROACH --> LANDED: already on ground
+    APPROACH --> FAILSAFE_RTL: WP2 reached (demo)
+    APPROACH --> LANDED: short profile, PX4 lands the mission
     LANDING --> LANDED: PX4 touchdown
     FAILSAFE_RTL --> LANDED: RTL touchdown
     LANDED --> DISARMED: disarmed
@@ -179,11 +186,11 @@ stateDiagram-v2
 | `IDLE` (0) | Link just came up. Immediately advances. |
 | `PREFLIGHT_CHECKS` (1) | Wait for EKF, home, PX4 preflight, and optional MAVLink ground setup. |
 | `ARM` (2) | Takeoff mode, then arm. Failures on the ground go to `ABORTED`. |
-| `TAKEOFF` (3) | PX4 AUTO.TAKEOFF climbs to 80 m AGL (same as the loiter height) toward the loiter centre 500 m north of home. |
+| `TAKEOFF` (3) | PX4 AUTO.TAKEOFF. `short` climbs to 30 m toward WP1, 400 m east. `demo` and `rl` climb to 80 m toward the loiter centre 500 m north of home. |
 | `LOITER_WAIT_RL` (4) | `DO_REPOSITION` loiter, 120 m radius, 80 m AGL. Once the loiter is captured (radius within 30 m, altitude within 10 m, `nav_state` AUTO.LOITER), `ready_for_rl` becomes true (unless `px4_land` is on). |
 | `RL_GUIDED_APPROACH` (5) | PX4 is in Offboard. The mission forwards gated RL setpoints. |
 | `LANDING` (6) | Default path: the mission has sent `DO_LAND_START` and stopped the Offboard stream. PX4 flies the uploaded straight landing pattern and flare. |
-| `APPROACH` (13) | `px4_land` only: AUTO.MISSION along waypoint 1 then waypoint 2. No Offboard. |
+| `APPROACH` (13) | `short`: AUTO.MISSION through the 1 km leg and the PX4 landing. `demo`: waypoint 1 then waypoint 2, then RTL. No Offboard on either. |
 | `LANDED` (7) | On the ground. PX4 auto-disarms after `COM_DISARM_LAND` (2 s in the param file), or the mission nudges a disarm. |
 | `DISARMED` (8) | Terminal success. |
 | `FAILSAFE_LOITER` (9) | Offboard stopped, loiter here, new `session_id`, RL may take over again (max 2 attempts). |
@@ -191,12 +198,17 @@ stateDiagram-v2
 | `FAILSAFE_HOLD` (11) | Terminal: keep loitering, operator action required (`failsafe.final_action: hold`). |
 | `ABORTED` (12) | Terminal failure on the ground (preflight, arm, or takeoff timeout). |
 
-Default geometry from `mission.yaml`:
+Default geometry from `mission.yaml` (`profile: short`):
+
+- WP1 400 m east of the home used at upload, 30 m AGL. WP2 1400 m east, 30 m AGL. `NAV_LAND` about 1743 m east (30 m on a 5° glide past WP2).
+- World `pad`. No loiter.
+
+`demo` and `rl` still use the runway target:
 
 - Loiter centre: 500 m north of home, radius 120 m, 80 m AGL.
 - Touchdown: 47.397742 N, 8.546923 E (100 m east of the SITL default home), runway heading 90° (east), 300 m × 30 m, 5° glide slope.
 - Approach / handover gate: 400 m before touchdown, about 35 m AGL (`400 * tan(5°)`).
-- `px4_land` waypoints: WP1 700 m before touchdown at 40 m AGL, WP2 320 m at 30 m AGL.
+- Demo waypoints: WP1 700 m before touchdown at 40 m AGL, WP2 320 m at 30 m AGL. Moving this target does not move the short flight.
 
 ### 1.4 When the RL code becomes active
 
@@ -207,7 +219,7 @@ keeps the RL in Offboard through touchdown (`RL_ROLLOUT`) to the stop; the
 `LEG` / `FINAL` / `FLARE` / `ROLLOUT` phases live in the baseline policy
 (`src/rl_service`), not in the mission. The default mode below is unchanged.
 
-**What happens today (default `final_mode: px4_mission_landing`, `px4_land` off):**
+**What happens on `profile: rl` (`final_mode: px4_mission_landing` is the yaml default for that profile only).** The shipped `short` profile never enters this handshake. It logs RL messages and does not fly them.
 
 1. After the loiter is captured, `/rl_landing/status` has `ready_for_rl=true`
    and a new `session_id`.
@@ -231,9 +243,10 @@ there is no handover. The RL stays in Offboard until PX4 reports `landed`,
 then the mission stops the stream and goes to `LANDED`. There is still no
 rollout, taxi, stop-and-disarm law, and no per-phase throttle path.
 
-**`px4_land.enabled=true` (CI default e2e):** no handshake, no Offboard.
+**`profile: demo` (was `px4_land.enabled=true`; not the CI default):** no handshake, no Offboard.
 The aircraft loiters 10 s, flies WP1 then WP2, then RTL. Any `RlCommand`
-on the WP1–WP2 leg is logged and ignored.
+on the WP1–WP2 leg is logged and ignored. The CI default is `short`, which
+also ignores RL commands and lands from the uploaded mission instead of RTL.
 
 **The SITL spike** (`scripts/rl_land_spike.py`, CI workflow `rl-land-spike`)
 is a separate experiment. It flies the stock mission to the loiter, **stops
@@ -247,8 +260,8 @@ What an accepted command actually flies, via `px4_bridge.py`:
   lateral acceleration.
 - `FixedWingLongitudinalSetpoint`: altitude AMSL (height above touchdown plus
   the touchdown AMSL) or height rate, optional EAS, optional `pitch_direct`.
-- `throttle_direct` is **always NaN** today. The `RlCommand` message has
-  `pitch_rad` but no `throttle` field yet.
+- `throttle_direct` is forwarded only when `pitch_rad` is finite, from
+  `RlCommand.throttle`, clamped to `throttle_max`.
 
 `/fmu/in` timestamps are set to 0 so PX4 writes its own `hrt` clock.
 Non-zero host stamps drift under `PX4_SIM_SPEED_FACTOR` > 1 and PX4 then
@@ -601,9 +614,12 @@ The runner does a world reset, starts `cpu` + `test`, and exits with the
 grader. Mode `px4_land` does not start `fake_rl`.
 
 ```bash
-# CI default: PX4-only baseline at 4× (no RL)
+# CI default: two short flights at 4×, reset between the disarms (no RL)
+scripts/ci_e2e.sh short
+# or: python3 scripts/e2e_runner.py --mode short --retries 0 --timeout 900
+
+# The earlier loiter-then-RTL flight (demo profile)
 scripts/ci_e2e.sh px4_land
-# or: python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
 
 # Takeoff, loiter captured, ready_for_rl. Grader stops there.
 scripts/ci_e2e.sh integration
@@ -623,8 +639,9 @@ scripts/ci_e2e.sh rl_land
 ```
 
 CI (`.github/workflows/ci.yml`) on every push to `main` and every pull
-request: `lint`, `unit`, `rl-unit`, four image builds, then e2e `px4_land`
-at 4×. A `workflow_dispatch` can pick `integration` / `nominal` / `failure`.
+request: `lint`, `unit`, `rl-unit`, four image builds, then e2e `short`
+at 4× (two flights, one reset) and `e2e-rl` (`rl_land`, `continue-on-error`).
+A `workflow_dispatch` can pick `px4_land` / `integration` / `nominal` / `failure`.
 
 The Offboard-until-stop spike is a separate workflow,
 `.github/workflows/rl-land-spike.yml`, started by hand. Default factor is
@@ -686,9 +703,9 @@ Join `fwrl_simnet` or use the same `ROS_DOMAIN_ID`, and use sim time.
 
 ### 5.6 What a "deterministic baseline" is today
 
-In CI, the merge-gating flight is `px4_land`: PX4 flies the waypoints and
-RTL landing, and the RL is not in the loop. The accepted touchdown of that
-baseline (`20261121T185816Z`) stopped about 55 m short of the target;
+In CI, the merge-gating flight is `short`: PX4 flies the short mission
+twice, with a reset between the disarms, and the RL is not in the loop.
+The accepted touchdown of the older demo flight (`20261121T185816Z`) stopped about 55 m short of the target;
 Parsa accepted that stop, and the grader's along-track window is temporarily
 60 m. The planned PPO baseline (flare law + taxi) is not in the tree.
 
@@ -696,11 +713,14 @@ Parsa accepted that stop, and the grader's along-track window is temporarily
 
 ## 6. Known limitations
 
-- **No trained policy**, and no training entry point, on `main`.
-- **Offboard starts at the loiter** after a handshake, not at WP1. In the
-  default mode it ends at the approach gate; in `rl_land` it is held
-  through touchdown to the stop (flown by the baseline policy, not a
-  trained one).
+- **No trained policy.** Training is offline in `rl_agent`. Between SITL
+  episodes, call `/rl_landing/reset` (Gazebo stays up, the next model name
+  spawns on the pad, the mission rewinds to item 0).
+- **Offboard starts at the loiter** on `profile: rl`, not at WP1. The
+  shipped `short` profile never enters Offboard. Under `rl`,
+  `px4_mission_landing` ends Offboard at the approach gate; `rl_land`
+  holds it through touchdown to the stop (flown by the baseline policy,
+  not a trained one).
 - **Pitch overshoot.** PX4 does not clamp `pitch_direct` in Offboard. A
   gate and env rate limit of 10 °/s is in place. On the 29 Nov 2026 4×/1×
   ladder, peak pitch was still 26.4° at 4× versus 21.5° at 1× (both inside

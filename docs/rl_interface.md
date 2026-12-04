@@ -1,13 +1,16 @@
 # RL service interface (inputs and outputs)
 
-The RL service is **not part of this repository**. This page is the full contract
-it has to satisfy. The `fake_rl` package (test profile) implements it, including
-the deliberate failure cases, and it is the reference client.
+This page is the contract an RL client has to satisfy. `src/rl_service` is the
+in-tree client (compose profile `rl`, baseline policy, the `rl_land` e2e).
+The `fake_rl` package (test profile) implements the same topics, including
+the deliberate failure cases, and it is the scripted reference. The RL never
+talks to PX4 directly.
 
 - Transport: ROS 2 (Jazzy) DDS on the same `ROS_DOMAIN_ID` as the stack (default 0).
 - Message package: `rl_landing_interfaces` (`src/rl_landing_interfaces/msg`).
-- The RL never talks to PX4 directly. Every command goes through the mission
-  service, which validates it, clamps it and forwards it to PX4.
+- Every command goes through the mission service, which validates it, clamps
+  it and forwards it to PX4. The shipped mission profile is `short` and does
+  not fly these commands. `profile: rl` does.
 
 ## Topics
 

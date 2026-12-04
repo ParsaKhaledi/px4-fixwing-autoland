@@ -328,8 +328,10 @@ commands, so a land-detector mode change or an auto-disarm is visible.
 The e2e grader mode `rl_land` fails when `nav_state` is anything other
 than OFFBOARD between the first OFFBOARD sample and STOPPED, or when the
 vehicle disarms before that stop. Failure flights stay on mode `failure`
-and may leave Offboard. The merge-gating flight is still `px4_land` until
-the mission PR flies `rl_land`. The check is already in
+and may leave Offboard. This plan expected the merge-gating flight to stay
+`px4_land` until a mission PR flew `rl_land`. On this branch the gating
+flight is `short` (two PX4 landings with `/rl_landing/reset` between them).
+`rl_land` is the separate `e2e-rl` job. The check is already in
 `src/fake_rl/fake_rl/grading.py`, so that later flight cannot pass if it
 drops out of Offboard.
 
