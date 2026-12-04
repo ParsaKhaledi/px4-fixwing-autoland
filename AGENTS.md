@@ -20,11 +20,16 @@ After code changes, regenerate from the repository root with `graphify update .`
 The graph is code only. Docs are not nodes. If `graphify` is not installed,
 read `GRAPH_REPORT.md` anyway, then open the files it names.
 
-- MVP flow: `src/mission_service/mission_service/state_machine.py`. Take off,
-  loiter 10 s, waypoint 1 (~700 m, 40 m), waypoint 2 (~320 m, 30 m), log RL
-  commands on that leg without flying them, then RTL and the PX4 landing.
-  The accepted flight (`20261121T185816Z`) used an 80 m trigger. The source
-  `wp2_reach_m` of 15 m was not re-flown.
+- Shipped mission: `src/mission_service/mission_service/state_machine.py`.
+  Profile `short` (the default) takes off east, flies waypoint 1 at 400 m
+  and 30 m, waypoint 2 at 1400 m and 30 m, then the 5° final. No loiter, no
+  RTL, no Offboard. `demo` is the old loiter-then-RTL path (the accepted
+  flight `20261121T185816Z` used an 80 m waypoint-2 trigger; source
+  `wp2_reach_m` is 15 m and was not re-flown). `rl` is the Offboard landing.
+  `/rl_landing/reset` is valid in the air: POSIX shutdown, delete the
+  cessna, spawn again. Gazebo stays up and `/clock` is not rewound. The
+  gating e2e flies `short` twice with one reset between the disarms.
+  `ready` is wall time, cap 60 s.
 - Landing items: `landing_pattern.py` and `src/mission_service/config/mission.yaml`.
 - ROS node and the RL listener: `src/mission_service/mission_service/node.py`.
 - RL I/O contract: `docs/rl_interface.md`. Messages:

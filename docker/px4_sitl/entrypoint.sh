@@ -112,6 +112,25 @@ if [ "\$1" = "topic" ]; then
       ;;
   esac
 fi
+# px4-rc.gzsim calls set_physics on every PX4 start. The world is already at
+# PX4_SIM_SPEED_FACTOR after the first boot. Calling it again on a live world
+# is what a hot respawn does not need, and it has lined up with a GPS
+# horizontal-drift preflight fail on the second aircraft.
+if [ "\$1" = "service" ]; then
+  case " \$* " in
+    *set_physics*)
+      if [ -f /tmp/fwrl_physics_set ]; then
+        exit 0
+      fi
+      ${GZ_REAL} "\$@"
+      status=\$?
+      if [ "\$status" -eq 0 ]; then
+        touch /tmp/fwrl_physics_set
+      fi
+      exit "\$status"
+      ;;
+  esac
+fi
 exec ${GZ_REAL} "\$@"
 EOF
 chmod +x /tmp/fwrl_bin/gz

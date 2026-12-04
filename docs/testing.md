@@ -50,7 +50,7 @@ For each attempt, `scripts/e2e_runner.py`:
    A failed grade is final.
 
 The grader (`fake_rl/grading.py`) checks:
-- **short** (gating): one full flight to `DISARMED`, then `/rl_landing/reset`, then a second full flight. Each flight is `TAKEOFF → APPROACH → LANDED → DISARMED`. No loiter, no failsafe, no Offboard. Waypoints and touchdown use the e2e gates. Sim duration from takeoff to disarm is at most 150 s on each flight. Speed factor is recorded only. The reset service still accepts a call in the air; this job calls it between the two flights. `ready` is wall time, capped at 30 s, and is not part of either flight's sim-time cap.
+- **short** (gating): one full flight to `DISARMED`, then `/rl_landing/reset`, then a second full flight. Each flight is `TAKEOFF → APPROACH → LANDED → DISARMED`. No loiter, no failsafe, no Offboard. Waypoints and touchdown use the e2e gates. Sim duration from takeoff to disarm is at most 150 s on each flight. Speed factor is recorded only. The reset service still accepts a call in the air; this job calls it between the two flights. `ready` is wall time, capped at 60 s, and is not part of either flight's sim-time cap. Shutdown itself is under a second.
 - **px4_land** (the demo, dispatch only): 10 s loiter, two centreline waypoints, then
   RTL. `ready_for_rl` stays false, `fake_rl` is not started, and any RL
   command on the leg is logged and not flown. Touchdown along-track,

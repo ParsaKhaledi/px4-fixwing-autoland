@@ -157,8 +157,11 @@ one is in progress returns `success=false` and `message=BUSY`. On success
 `message` is `ready`: the new PX4 is on the ground within 5 m of home, the
 link is fresh, ground setup has passed, and the mission is in preflight
 (`detail=ok`) or already arming. `TIMEOUT` means that did not happen within
-30 s of wall time. A healthy reset is about 8–15 s: PX4 v1.18 still reboots,
-and `px4-rc.gzsim` sleeps 1 s after the spawn. `FAILED` means the simulator
+60 s of wall time. Shutdown and the model delete are under a second. The
+rest of `ready` is the new autopilot: `px4-rc.gzsim` sleeps 1 s after the
+spawn, then preflight waits for a global position. The first measured
+boot-to-arm on this branch was about 21 s of wall time, and a hot respawn
+can spend longer on the GPS drift check. `FAILED` means the simulator
 side could not shut PX4 down or delete the model.
 
 The service shuts PX4 down with the POSIX `shutdown` command, deletes the

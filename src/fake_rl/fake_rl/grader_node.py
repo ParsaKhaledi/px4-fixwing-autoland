@@ -55,6 +55,14 @@ QOS = QoSProfile(
     history=HistoryPolicy.KEEP_LAST,
     depth=50,
 )
+# Matches mission_service STATUS_QOS. Volatile would drop TAKEOFF: that state
+# lasts about two wall-seconds, and this node often subscribes during APPROACH.
+STATUS_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=300,
+)
 NAMES = [
     "IDLE",
     "PREFLIGHT_CHECKS",
@@ -104,7 +112,7 @@ class Grader(Node):  # type: ignore[misc]
         self._nav_state: int | None = None
         self._armed: bool | None = None
         self._landed: bool | None = None
-        self.create_subscription(RlStatus, "/rl_landing/status", self._st, QOS)
+        self.create_subscription(RlStatus, "/rl_landing/status", self._st, STATUS_QOS)
         self.create_subscription(RlObservation, "/rl_landing/observation", self._ob, QOS)
         # Direct PX4 topics so rl_land can see nav_state without a new Rl* field.
         self.create_subscription(VehicleStatus, VEHICLE_STATUS, self._vehicle_status, PX4_QOS)
@@ -133,13 +141,24 @@ class Grader(Node):  # type: ignore[misc]
         # use_sim_time stays at 0 until the first /clock message; wall time is never 0.
         return self.get_clock().now().nanoseconds > 0
 
-    def _st(self, m: Any) -> None:
+    def _status_t(self, m: Any) -> float | None:
+        """Sim time from the status header, so a latched backlog keeps its stamps."""
+        stamp = m.header.stamp
+        t = float(stamp.sec) + float(stamp.nanosec) * 1e-9
+        if t > 0:
+            return t
         if not self._clock_ready():
+            return None
+        return self._now()
+
+    def _st(self, m: Any) -> None:
+        t = self._status_t(m)
+        if t is None:
             return
         self.state = NAMES[m.state] if m.state < len(NAMES) else str(m.state)
         if self._seq is not None and not self._seq.recording():
             return
-        self.statuses.append(StatusSample(self._now(), self.state, bool(m.ready_for_rl), str(m.detail)))
+        self.statuses.append(StatusSample(t, self.state, bool(m.ready_for_rl), str(m.detail)))
         if self._seq is not None:
             flight = 1 if self._seq.phase == "first" else 2
             if self.state == "TAKEOFF" and flight not in self._wall_takeoff:
