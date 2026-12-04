@@ -123,7 +123,14 @@ class MavlinkLink:
         raise MavlinkError(f"no HOME_POSITION on {self.url} within {timeout_s:.0f} s")
 
     def upload_mission(self, items: list[MissionItem], timeout_s: float = 10.0) -> None:
-        """Upload ``items`` with the MAVLink mission protocol; raise unless ACCEPTED."""
+        """Upload ``items`` and leave PX4's current item at seq 0.
+
+        v1.18 stores ``current_seq = -1`` when every item is uploaded with
+        current=0, and the navigator then keeps the previous index. A
+        restarted SITL still has the finished landing item in dataman, so
+        the next flight starts on ``NAV_LAND``. Command 224 is unsupported
+        here; ``MISSION_SET_CURRENT`` is the rewind.
+        """
         assert self.conn is not None, "connect() first"
         mav = self.conn.mav
         mav.mission_count_send(self.target_system, self.target_component, len(items), 0)
@@ -138,6 +145,7 @@ class MavlinkLink:
                 if msg.type != 0:  # MAV_MISSION_ACCEPTED
                     raise MavlinkError(f"mission upload rejected, MAV_MISSION_RESULT={msg.type}")
                 event(log, "mission_uploaded", items=len(items))
+                self._rewind_to_item_0(timeout_s)
                 return
             it = items[msg.seq]
             mav.mission_item_int_send(
@@ -146,7 +154,7 @@ class MavlinkLink:
                 it.seq,
                 it.frame,
                 it.command,
-                0,
+                1 if it.seq == 0 else 0,
                 1,
                 it.param1,
                 it.param2,
@@ -158,6 +166,22 @@ class MavlinkLink:
                 0,
             )
         raise MavlinkError("mission upload timed out")
+
+    def _rewind_to_item_0(self, timeout_s: float) -> None:
+        """Set the current mission item to 0 and wait until PX4 says so.
+
+        A matching mission CRC skips the upload's index update, so the
+        current flag on item 0 is not enough by itself.
+        """
+        assert self.conn is not None, "connect() first"
+        self.conn.mav.mission_set_current_send(self.target_system, self.target_component, 0)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            msg = self.conn.recv_match(type="MISSION_CURRENT", blocking=True, timeout=0.5)
+            if msg is not None and int(msg.seq) == 0:
+                event(log, "mission_current", seq=0)
+                return
+        raise MavlinkError("PX4 did not set the current mission item to 0")
 
     def close(self) -> None:
         if self.conn is not None:

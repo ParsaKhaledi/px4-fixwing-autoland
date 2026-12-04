@@ -6,7 +6,6 @@
   "7": "px4_params.py",
   "8": "LandingEnv",
   "9": "FakeRlBrain",
-  "11": "logging_setup.py",
   "12": "test_state_machine.py",
   "13": "e2e_runner.py",
   "20": "args",

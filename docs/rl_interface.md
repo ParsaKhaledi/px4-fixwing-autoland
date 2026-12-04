@@ -178,7 +178,10 @@ puts the touchdown GPS and the pad GPS on one topic. `px4_instance` stays
 0, so MAVLink and uXRCE do not move. Gazebo stays up. `/clock` is not
 rewound. There is no force-disarm and no pose jump of the flying model. A
 second `set_spherical_coordinates` and a second `set_physics` are still
-skipped.
+skipped. The new PX4 loads the previous mission from the SITL dataman,
+including the index it finished on (the landing). The upload marks item 0
+current and sends `MISSION_SET_CURRENT` 0. PX4 v1.18 does not implement
+command 224, so that command cannot rewind the index.
 
 ## Minimal client (Python, rclpy)
 

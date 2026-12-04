@@ -713,9 +713,10 @@ Parsa accepted that stop, and the grader's along-track window is temporarily
   baseline). The RL will have to aim short and creep only if throttle
   later proves usable.
 - **`CMD_DO_SET_MISSION_CURRENT` (MAVLink 224)** is logged by PX4 v1.18 as
-  unsupported. The `px4_land` path still starts the mission with
-  `CMD_DO_SET_MODE` AUTO.MISSION, which does work. A later change can
-  switch to the replacement message.
+  unsupported. The upload marks item 0 current and sends
+  `MISSION_SET_CURRENT` 0, because a restarted SITL otherwise keeps the
+  finished landing item. Mission mode is still `CMD_DO_SET_MODE`
+  AUTO.MISSION.
 - **GPS-only height.** There is no rangefinder. Expect a few metres of
   vertical error (`epv_m`). That is why the default mode lets PX4 fly the
   flare.
