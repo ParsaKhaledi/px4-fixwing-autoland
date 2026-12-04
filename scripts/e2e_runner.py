@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one headless SITL job (px4_land / integration / nominal / failure / rl_land) with crash recovery.
+"""Run one headless SITL job (short / px4_land / integration / nominal / failure / rl_land) with crash recovery.
 
 ``rl_land`` is the RL end-to-end flight: ``rl_service`` (compose profile ``rl``)
 loads the hashed baseline policy artifact and flies from the loiter takeover
@@ -37,6 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
 DEFAULT_SCENARIO = {
+    "short": "short",
     "px4_land": "px4_land",
     "integration": "silent",
     "nominal": "nominal",
@@ -173,7 +174,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     # Nothing sends RL commands in this scenario. The mission service still
     # logs any that arrive on the waypoint leg, and does not fly them.
     # rl_land is flown by rl_service; a second RL client would fight it.
-    scale = ["--scale", "fake_rl=0"] if mode in ("px4_land", "rl_land") else []
+    scale = ["--scale", "fake_rl=0"] if mode in ("short", "px4_land", "rl_land") else []
     try:
         proc = compose("up", "--no-build", *scale, "--exit-code-from", "e2e_grader", env=env, timeout=timeout_s + 300)
         grader_rc = proc.returncode
@@ -189,12 +190,26 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     if "e2e_grader" not in codes and not timed_out:
         crashed.append("e2e_grader_missing")
     log("attempt_end", run_id=run_id, grader_rc=grader_rc, crashed=crashed, timed_out=timed_out)
+    if mode == "short":
+        grade_path = run_dir / "grade_short.json"
+        if grade_path.is_file():
+            try:
+                grade = json.loads(grade_path.read_text(encoding="utf-8"))
+                factor = (grade.get("metrics") or {}).get("speed_factor")
+                if factor is not None:
+                    log("speed_factor", run_id=run_id, speed_factor=factor)
+            except (OSError, json.JSONDecodeError, TypeError):
+                pass
     return Attempt(run_id, grader_rc, crashed, timed_out)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--mode", choices=["px4_land", "integration", "nominal", "failure", "rl_land"], default="px4_land")
+    ap.add_argument(
+        "--mode",
+        choices=["short", "px4_land", "integration", "nominal", "failure", "rl_land"],
+        default="short",
+    )
     ap.add_argument("--scenario", default=None, help="fake RL scenario (default depends on mode)")
     ap.add_argument("--timeout", type=float, default=float(os.environ.get("E2E_TIMEOUT_S", "900")))
     ap.add_argument("--retries", type=int, default=int(os.environ.get("E2E_MAX_RETRIES", "2")))
@@ -215,14 +230,23 @@ def main(argv: list[str] | None = None) -> int:
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
     base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
-    if args.mode == "px4_land":
-        # Mission service reads this at startup. The yaml default stays false so
-        # the RL scenarios are unchanged.
-        base_env["MISSION_CFG__PX4_LAND__ENABLED"] = "true"
-    if args.mode == "rl_land":
+    # short is the gating flight (pad world). demo is the old loiter-and-RTL
+    # path. Every RL mode uses profile rl and the demo world, whose touchdown
+    # is the landing_target the policy was built against.
+    if args.mode == "short":
+        base_env["MISSION_CFG__PROFILE"] = "short"
+        base_env["PX4_GZ_WORLD"] = "pad"
+    elif args.mode == "px4_land":
+        base_env["MISSION_CFG__PROFILE"] = "demo"
+        base_env["PX4_GZ_WORLD"] = "demo"
+    elif args.mode == "rl_land":
         base_env["MISSION_FINAL_MODE"] = RL_LAND_FINAL_MODE
         base_env["PX4_PARAMS_NAME"] = RL_LAND_PARAMS_NAME
-        base_env["MISSION_CFG__PX4_LAND__ENABLED"] = "false"
+        base_env["MISSION_CFG__PROFILE"] = "rl"
+        base_env["PX4_GZ_WORLD"] = "demo"
+    else:
+        base_env["MISSION_CFG__PROFILE"] = "rl"
+        base_env["PX4_GZ_WORLD"] = "demo"
     # .env ships delay 0. Nominal needs one full orbit before the circle fit.
     # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
     # longer than that or the sample window is the entry arc again.

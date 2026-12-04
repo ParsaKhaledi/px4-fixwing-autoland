@@ -10,9 +10,8 @@
 - Gazebo Harmonic runtime libraries (`gz-sim8-cli`, `gz-tools2`, `gz-transport13-cli`, `libgz-sim8-plugins`, DART, Ogre 1 and 2) and Mesa for software GL. `gz topic` and `gz service` come from the transport CLI; PX4's startup waits on them. No OpenCV and no GStreamer. The GUI also needs the Qt Quick modules `gz sim -g` imports (`qml-module-qtquick2`, Controls 1 and 2, Dialogs); they are not dependencies of `libgz-gui8`. Unversioned symlinks point at the versioned physics and render plugins, which is what `gz sim` asks to load
 - `server.config` is the stock world plugins minus `OpticalFlowSystem` and `GstCameraSystem`
 - the SITL build directory and the Gazebo models and worlds, at the same paths
-  (`gz_env.sh` hard-codes `/px4/...`), plus `runway.sdf` and `baylands.sdf`
-  from `includes/gz/`. Default world is stock `default` (grey plane); GUI
-  scripts set `PX4_GZ_WORLD=baylands`
+  (`gz_env.sh` hard-codes `/px4/...`), plus `pad.sdf`, `demo.sdf` and
+  `baylands.sdf` from `includes/gz/`. The default world is `pad`
 - a `gz_assets` stage that downloads OpenRobotics Baylands v3 and Coast Water
   v3 (SHA-256 pinned) into `/opt/gz_models`. `GZ_SIM_RESOURCE_PATH` points
   there. `GZ_FUEL_CACHE_PATH=/tmp/gz_fuel` stays empty. `GZ_BAYLANDS=0` skips
@@ -21,8 +20,9 @@
 | File | Purpose |
 |---|---|
 | `Dockerfile` | the image |
-| `entrypoint.sh` | turns `/px4_params/$PX4_PARAMS_NAME` into `PX4_PARAM_*` env vars (applied by `rcS`); resolves the agent's IP into `UXRCE_DDS_AG_IP`; starts `px4 -d` from `rootfs/` (so `gz_env.sh` is found) with airframe 4003 `gz_rc_cessna` headless; copies ulogs to `artifacts/$RUN_ID/ulog` on exit (best-effort: the process stays the image uid, and a host-owned directory must not abort SITL) |
-| `healthcheck.sh` | healthy when `gz sim` runs, `vehicle_status` is published and the uXRCE client is "Running, connected" |
+| `entrypoint.sh` | turns `/px4_params/$PX4_PARAMS_NAME` into `PX4_PARAM_*` env vars (applied by `rcS`); resolves the agent's IP into `UXRCE_DDS_AG_IP`; starts Gazebo, then loops `px4 -d` (`PX4_GZ_STANDALONE=1`) so a training reset can shut PX4 down without stopping the world; copies ulogs on each PX4 exit |
+| `sim_reset.py` | listens on port 4599. `RESET` holds the loop, runs POSIX `px4-shutdown`, deletes the cessna, then releases the hold |
+| `healthcheck.sh` | fails at once if `gz sim` is dead. A missing `vehicle_status` or uXRCE link is tolerated for 30 s after the last good check |
 | `patches/` | reserved for future backports; none applied on v1.18.0 (see `patches/README.md`) |
 | `gz_gui.sh` | `gz sim -g` GUI client for the `gui` profile (needs `DISPLAY`) |
 

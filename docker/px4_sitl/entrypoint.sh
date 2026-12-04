@@ -3,9 +3,10 @@
 #  1. Exports every value from the PX4 params file as PX4_PARAM_<NAME>=<VALUE>
 #     (PX4's rcS applies these with `param set`, see includes/px4_params/README.md).
 #  2. Resolves the micro_xrce_agent container IP and passes it as UXRCE_DDS_AG_IP.
-#  3. Runs PX4 SITL (which starts Gazebo Harmonic, headless unless HEADLESS is empty).
-#  4. On exit copies the PX4 ulogs into $ARTIFACTS_DIR/$RUN_ID/ulog and returns
-#     PX4's exit code, so compose's bounded `restart: on-failure:N` can retry.
+#  3. Starts Gazebo, then loops PX4 SITL with PX4_GZ_STANDALONE=1.
+#     A training reset (hold file) shuts PX4 down and spawns it again.
+#     An unexpected PX4 exit still ends the container, so compose can retry.
+#  4. On each PX4 exit copies the ulogs into $ARTIFACTS_DIR/$RUN_ID/ulog.
 set -euo pipefail
 
 log() { printf '{"service":"px4_sitl","run_id":"%s","msg":"%s"}\n' "${RUN_ID:-manual}" "$*"; }
@@ -55,30 +56,83 @@ copy_logs() {
   fi
 }
 px4_pid=""
+gz_pid=""
+reset_pid=""
+HOLD="${FWRL_PX4_HOLD:-/tmp/fwrl_px4_hold}"
 # shellcheck disable=SC2317  # invoked via trap
 on_term() {
   log "stopping PX4"
   if [[ -n "${px4_pid}" ]]; then
     kill -TERM "${px4_pid}" 2>/dev/null || true
   fi
+  if [[ -n "${gz_pid}" ]]; then
+    kill -TERM "${gz_pid}" 2>/dev/null || true
+  fi
+  if [[ -n "${reset_pid}" ]]; then
+    kill -TERM "${reset_pid}" 2>/dev/null || true
+  fi
 }
 trap on_term TERM INT
 
-log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} headless=${HEADLESS:-0}"
-# PX4 SITL and px4-rc.gzsim look for rootfs/gz_env.sh in the working directory.
-# -d skips the interactive pxh shell; the process stays in the foreground.
-cd "${BUILD_DIR}/rootfs"
-"${BUILD_DIR}/bin/px4" -d &
-px4_pid=$!
-set +e
-wait "${px4_pid}"
-rc=$?
-# A trapped signal interrupts `wait`; wait again so PX4 can flush its ulog.
-if kill -0 "${px4_pid}" 2>/dev/null; then
+# Gazebo stays up across a training reset. PX4 is the process that loops.
+# PX4_GZ_STANDALONE=1 makes px4-rc.gzsim attach to this server and spawn the
+# model; it does not start a second world. A shutdown then does not kill Gazebo.
+rm -f "${HOLD}"
+python3 /usr/local/bin/sim_reset.py &
+reset_pid=$!
+
+if [[ -f "${BUILD_DIR}/rootfs/gz_env.sh" ]]; then
+  set +u
+  # shellcheck disable=SC1091
+  source "${BUILD_DIR}/rootfs/gz_env.sh"
+  set -u
+fi
+WORLD_SDF="/px4/Tools/simulation/gz/worlds/${PX4_GZ_WORLD}.sdf"
+SERVER_CONFIG="/px4/src/modules/simulation/gz_bridge/server.config"
+log "starting Gazebo world=${PX4_GZ_WORLD}"
+gz sim --verbose="${GZ_VERBOSE:-1}" -r -s --server-config "${SERVER_CONFIG}" "${WORLD_SDF}" &
+gz_pid=$!
+
+ready=0
+for _ in $(seq 1 60); do
+  if gz topic -l 2>/dev/null | grep -q "/world/${PX4_GZ_WORLD}/clock"; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "${ready}" -ne 1 ]]; then
+  log "Gazebo world ${PX4_GZ_WORLD} did not publish /clock"
+  exit 4
+fi
+
+export PX4_GZ_STANDALONE=1
+while true; do
+  while [[ -f "${HOLD}" ]]; do
+    sleep 0.2
+  done
+  log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} headless=${HEADLESS:-0}"
+  # PX4 SITL and px4-rc.gzsim look for rootfs/gz_env.sh in the working directory.
+  # -d skips the interactive pxh shell.
+  cd "${BUILD_DIR}/rootfs"
+  "${BUILD_DIR}/bin/px4" -d &
+  px4_pid=$!
+  set +e
   wait "${px4_pid}"
   rc=$?
-fi
-set -e
-copy_logs
-log "PX4 exited with code ${rc}"
-exit "${rc}"
+  # A trapped signal interrupts `wait`; wait again so PX4 can flush its ulog.
+  if kill -0 "${px4_pid}" 2>/dev/null; then
+    wait "${px4_pid}"
+    rc=$?
+  fi
+  set -e
+  copy_logs
+  if [[ -f "${HOLD}" ]]; then
+    log "PX4 exited for training reset"
+    continue
+  fi
+  log "PX4 exited with code ${rc}"
+  kill -TERM "${gz_pid}" 2>/dev/null || true
+  kill -TERM "${reset_pid}" 2>/dev/null || true
+  exit "${rc}"
+done

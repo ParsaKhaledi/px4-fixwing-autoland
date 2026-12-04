@@ -31,11 +31,12 @@ on:
         description: Headless mode passed to scripts/ci_e2e.sh
         type: choice
         options:
+          - short
           - px4_land
           - integration
           - nominal
           - failure
-        default: px4_land
+        default: short
       e2e_scenario:
         description: fake_rl scenario; empty uses the mode default
         required: false
@@ -239,7 +240,7 @@ jobs:
       IMAGE_TAG: ${{ github.sha }}
       E2E_TIMEOUT_S: "900"
       E2E_MAX_RETRIES: "2"
-      E2E_MODE: ${{ github.event.inputs.e2e_mode || 'px4_land' }}
+      E2E_MODE: ${{ github.event.inputs.e2e_mode || 'short' }}
       E2E_SCENARIO: ${{ github.event.inputs.e2e_scenario || '' }}
     steps:
       - name: Checkout

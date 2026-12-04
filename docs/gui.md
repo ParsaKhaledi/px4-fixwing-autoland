@@ -40,9 +40,9 @@ xhost -local:docker                    # revoke X access again
 - `gz_gui` runs `gz sim -g` (GUI client only) from the PX4 image. It shares the
   `px4_sitl` network namespace, so it finds the headless Gazebo server there.
   `HEADLESS=1` stays set in `px4_sitl`, so the server never opens a window.
-  `scripts/gui_up.sh` sets `PX4_GZ_WORLD=baylands`. The terrain is baked into
-  the image, so the GUI does not download from Gazebo Fuel. Headless cpu/CI
-  keep the stock grey `default` world. The Resource Spawner panel may still
+  `scripts/gui_up.sh` sets `PX4_GZ_WORLD=pad`. Baylands is
+  `PX4_GZ_WORLD=baylands`; that terrain is baked into the image, so it does
+  not download from Gazebo Fuel. The Resource Spawner panel may still
   try to list Fuel owners when opened; that is the panel, not the world.
 - `qgc` runs QGroundControl v5.1.5 in the same namespace. PX4's GCS MAVLink
   instance sends to UDP 14550 on localhost, and QGC listens there by default.

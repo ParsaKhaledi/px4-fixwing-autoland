@@ -9,6 +9,10 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
 ``nominal``      full mission with the fake RL ``nominal`` scenario: handshake,
                  RL_GUIDED_APPROACH, LANDING, LANDED, DISARMED, plus numeric
                  tolerances on the loiter and the touchdown point.
+``short``        gating flight: takeoff straight into the uploaded mission,
+                 APPROACH, touchdown, disarm. No loiter, no RTL, no Offboard.
+                 Sim time from TAKEOFF to DISARMED is at most 150 s. The
+                 achieved speed factor is recorded and is not a pass/fail.
 ``px4_land``     baseline: takeoff, 10 s loiter, two centreline waypoints, then
                  RTL (RTL_TYPE 1 lands on the uploaded pattern). Touchdown
                  along, cross and total distance, plus each waypoint's
@@ -52,6 +56,8 @@ STOP_SPEED_MPS = 0.2
 # aircraft has been under 0.5 m/s for 3 s, even if it has not yet stopped.
 OFFBOARD_HOLD_SPEED_MPS = 0.5
 STOP_HOLD_S = 3.0
+# Short mission, arm-to-disarm on the flight after a training reset. Sim time.
+SHORT_MAX_DURATION_S = 150.0
 
 
 @dataclass
@@ -397,6 +403,46 @@ def grade(
         # Status is published on the capture edge and on the way out. Allow 2 s
         # for a sample that lands just inside the hold.
         c["loiter_hold"] = hold_s >= loiter_hold_s - 2.0
+        landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
+        if landed:
+            last = landed[-1]
+            total = math.hypot(last.along, last.cross)
+            res.metrics["touchdown_along_m"] = last.along
+            res.metrics["touchdown_cross_m"] = last.cross
+            res.metrics["touchdown_total_m"] = total
+            c["touchdown_along"] = abs(last.along) <= tol.touchdown_along_m
+            c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+            c["touchdown_total"] = total <= tol.touchdown_total_m
+        else:
+            c["touchdown_along"] = c["touchdown_cross"] = c["touchdown_total"] = False
+        wps = waypoints or []
+        c["waypoints_configured"] = len(wps) >= 2
+        for i, wp in enumerate(wps[:2], start=1):
+            horiz, alt_err = _closest_waypoint(obs, wp[0], wp[1])
+            res.metrics[f"wp{i}_along_m"] = wp[0]
+            res.metrics[f"wp{i}_alt_m"] = wp[1]
+            res.metrics[f"wp{i}_pos_err_m"] = horiz
+            res.metrics[f"wp{i}_alt_err_m"] = alt_err
+            c[f"wp{i}_position"] = horiz <= tol.waypoint_pos_m
+            c[f"wp{i}_altitude"] = abs(alt_err) <= tol.waypoint_alt_m
+    elif mode == "short":
+        c["ground_setup_ok"] = ground_setup_ok is True
+        order = ["TAKEOFF", "APPROACH", "LANDED", "DISARMED"]
+        idx = [visited.index(s) if s in visited else -1 for s in order]
+        c["short_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
+        c["no_loiter"] = "LOITER_WAIT_RL" not in visited
+        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited)
+        c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited and not any(
+            s.nav_state == NAV_STATE_OFFBOARD for s in (nav or [])
+        )
+        takeoff_t = next((s.t for s in statuses if s.state == "TAKEOFF"), None)
+        disarm_t = next((s.t for s in reversed(statuses) if s.state == "DISARMED"), None)
+        if takeoff_t is not None and disarm_t is not None:
+            duration = disarm_t - takeoff_t
+            res.metrics["flight_duration_s"] = duration
+            c["flight_duration"] = 0.0 <= duration <= SHORT_MAX_DURATION_S
+        else:
+            c["flight_duration"] = False
         landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
         if landed:
             last = landed[-1]

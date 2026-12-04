@@ -98,7 +98,7 @@ PX4_HOME_LAT=47.397742
 PX4_HOME_LON=8.545594
 PX4_HOME_ALT=0                # keep 0, see the note in .env.example
 MISSION_FINAL_MODE=px4_mission_landing
-MISSION_CFG__PX4_LAND__ENABLED=false   # baseline MVP; the e2e sets true
+MISSION_CFG__PROFILE=short             # short, demo, or rl
 LOG_LEVEL=INFO
 DISPLAY=:0                    # gui profile only
 ```
@@ -132,8 +132,9 @@ are private. Log in with a PAT that has `read:packages`, set
 `docker compose --profile cpu pull` and
 `docker compose --profile cpu up --no-build`. See [docs/ci.md](docs/ci.md).
 
-`PX4_GZ_WORLD=baylands` uses terrain baked into `px4_sitl` (no Gazebo Fuel
-at runtime). cpu and CI stay on `default`. See [docs/docker.md](docs/docker.md).
+`PX4_GZ_WORLD=pad` is the short-mission field (cpu and GUI). `demo` is the
+two-runway world. `baylands` uses terrain baked into `px4_sitl` (no Gazebo
+Fuel at runtime). See [docs/docker.md](docs/docker.md).
 
 ### 3. Run with Docker Compose
 

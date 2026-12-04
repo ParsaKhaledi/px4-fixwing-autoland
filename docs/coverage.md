@@ -35,7 +35,7 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | E2E runner | world reset, crash detection, timeout, bounded retries | `tests/e2e/test_e2e_runner_unit.py` (U) |
 | Cleanup scripts | artifact pruning, dry run, project-scoped docker commands | `tests/unit/test_cleanup.py` (U) |
 | Repo rules | README in every folder, compose profiles, healthchecks, depends_on healthy, single network, no `latest`, multi-stage non-root Dockerfiles, `.env.example` complete, CI headless (cpu only), module docstrings | `tests/unit/test_repo_hygiene.py` (U) |
-| Gazebo worlds | `<world name>` matches the file stem; no remote `<uri>` in `includes/gz` | `tests/unit/test_gz_worlds.py` (U) |
+| Gazebo worlds | `<world name>` matches the file stem; no remote `<uri>`; pad centre is the short touchdown and the bound is 15 m outside it; demo has the north takeoff runway and the east landing runway | `tests/unit/test_gz_worlds.py` (U) |
 | GHCR retention | last successful build kept; index children and attestations not deleted | `tests/unit/test_ghcr_retain.py` (U) |
 | RL landing spike harness | not-executed report has null measurements; quaternion pitch; sample reducer; ulog name scan; Offboard-hold reducer; speed-factor ladder | `tests/unit/test_rl_land_spike.py` (U) |
 | Faster-than-realtime sim time | `USE_SIM_TIME` switch; `clock_bridge` compose service; `UXRCE_DDS_SYNCT 0`; gravity fix is upstream in PX4 v1.18.0 (PX4#27488); achieved-speed summary | `tests/unit/test_sim_time.py` (U), `tests/unit/test_rl_land_spike.py` (U) |

@@ -15,10 +15,11 @@ Return mode (RTL_TYPE=1), so the GPS-only fallback lands on the same runway.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from . import geo
-from .config import LandingTargetCfg
+from .config import LandingTargetCfg, MissionConfig, ShortCfg
 
 MAV_CMD_NAV_WAYPOINT = 16
 MAV_CMD_NAV_LAND = 21
@@ -44,6 +45,73 @@ class MissionItem:
 # Fixed-wing Navigator ignores a mission item's acceptance radius (param2).
 # mission_block.cpp applies it only for rotary wing. The radius that matters
 # is NAV_ACC_RAD, widened by the NPFG switch distance when that topic is fresh.
+
+# Short profile flies east (heading 90, Gazebo +X). North offset is 0.
+SHORT_HEADING_RAD = math.pi / 2
+
+
+def short_glide_m(alt_agl_m: float, glide_slope_deg: float) -> float:
+    """Ground distance of a ``glide_slope_deg`` final from ``alt_agl_m``."""
+    return alt_agl_m / math.tan(math.radians(glide_slope_deg))
+
+
+def short_touchdown_east_m(short: ShortCfg, glide_slope_deg: float) -> float:
+    """Metres east of home of the short touchdown."""
+    return short.wp1_east_m + short.wp_separation_m + short_glide_m(short.alt_agl_m, glide_slope_deg)
+
+
+def short_point(home_lat_deg: float, home_lon_deg: float, east_m: float) -> tuple[float, float]:
+    """Lat/lon of a point ``east_m`` east of home, on the centreline."""
+    return geo.local_ned_to_global(0.0, east_m, home_lat_deg, home_lon_deg)
+
+
+def touchdown_latlon(cfg: MissionConfig, home_lat_deg: float, home_lon_deg: float) -> tuple[float, float]:
+    """Active touchdown. Short is a home offset; demo and RL use ``landing_target``."""
+    if cfg.profile == "short" and math.isfinite(home_lat_deg) and math.isfinite(home_lon_deg):
+        east = short_touchdown_east_m(cfg.short, cfg.landing_target.glide_slope_deg)
+        return short_point(home_lat_deg, home_lon_deg, east)
+    return cfg.landing_target.lat_deg, cfg.landing_target.lon_deg
+
+
+def build_short_mission(
+    short: ShortCfg,
+    glide_slope_deg: float,
+    home_lat_deg: float,
+    home_lon_deg: float,
+    home_alt_amsl_m: float,
+) -> list[MissionItem]:
+    """Five items: WP1, WP2, land-start, landing-start waypoint, NAV_LAND.
+
+    WP1 and WP2 are level at ``short.alt_agl_m``. The landing-start waypoint
+    is the same point as WP2, so a failsafe RTL (RTL_TYPE=1) continues forward
+    instead of turning back to a gate behind the aircraft. The nominal short
+    path does not send RTL; it leaves PX4 in this mission until touchdown.
+    """
+    alt = short.alt_agl_m
+    wp1_east = short.wp1_east_m
+    wp2_east = short.wp1_east_m + short.wp_separation_m
+    td_east = short_touchdown_east_m(short, glide_slope_deg)
+
+    def _at(seq: int, east_m: float, alt_agl_m: float, command: int, frame: int = MAV_FRAME_GLOBAL_INT) -> MissionItem:
+        lat, lon = short_point(home_lat_deg, home_lon_deg, east_m)
+        return MissionItem(seq, command, lat, lon, home_alt_amsl_m + alt_agl_m, frame=frame)
+
+    wp2 = _at(1, wp2_east, alt, MAV_CMD_NAV_WAYPOINT)
+    return [
+        _at(0, wp1_east, alt, MAV_CMD_NAV_WAYPOINT),
+        wp2,
+        MissionItem(
+            2,
+            MAV_CMD_DO_LAND_START,
+            wp2.lat_deg,
+            wp2.lon_deg,
+            wp2.alt_amsl_m,
+            param4=0.0,
+            frame=MAV_FRAME_MISSION,
+        ),
+        MissionItem(3, MAV_CMD_NAV_WAYPOINT, wp2.lat_deg, wp2.lon_deg, wp2.alt_amsl_m),
+        _at(4, td_east, 0.0, MAV_CMD_NAV_LAND),
+    ]
 
 
 def build_px4_land_mission(

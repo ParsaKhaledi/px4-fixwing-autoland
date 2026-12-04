@@ -28,12 +28,15 @@ the mission service exits with code 2.
 | `landing_target.runway_length_m` / `runway_width_m` | 300 / 30 | informational, sent to the RL |
 | `landing_target.glide_slope_deg` | 5 | gate height = gate distance × tan(slope) ≈ 35 m |
 | `landing_target.approach_gate_distance_m` | 400 | handover gate before touchdown |
-| `landing_target.final_mode` | px4_mission_landing | or `rl_full` (experimental) |
-| `px4_land.enabled` | false | baseline profile: no RL. The e2e sets `MISSION_CFG__PX4_LAND__ENABLED=true` |
-| `px4_land.loiter_hold_s` | 10 | seconds of captured loiter before the mission starts |
-| `px4_land.wp1_alt_agl_m` / `wp1_distance_m` | 40 / 700 | first centreline point, about 700 m before the landing point |
-| `px4_land.wp2_alt_agl_m` / `wp2_distance_m` | 30 / 320 | second centreline point, about 320 m before the landing point |
-| `px4_land.wp2_reach_m` | 15 | RTL when this close to waypoint 2, or once the aircraft has passed it. Not overridden onto `NAV_ACC_RAD` |
+| `landing_target.final_mode` | px4_mission_landing | consumed by `profile: rl` (`rl_full` is experimental, `rl_land` flies the ground roll) |
+| `profile` | short | `short` (default), `demo`, or `rl`. `MISSION_CFG__PROFILE` overrides it |
+| `short.wp1_east_m` | 400 | WP1, metres east of home, at `short.alt_agl_m` |
+| `short.wp_separation_m` | 1000 | level leg from WP1 to WP2 |
+| `short.alt_agl_m` | 30 | WP1, WP2 and the short takeoff target. The 5° final is `landing_target.glide_slope_deg` |
+| `demo.loiter_hold_s` | 10 | seconds of captured loiter before the demo mission starts |
+| `demo.wp1_alt_agl_m` / `wp1_distance_m` | 40 / 700 | first centreline point, about 700 m before the demo landing point |
+| `demo.wp2_alt_agl_m` / `wp2_distance_m` | 30 / 320 | second centreline point, about 320 m before the demo landing point |
+| `demo.wp2_reach_m` | 15 | demo RTL when this close to waypoint 2, or once the aircraft has passed it. Not overridden onto `NAV_ACC_RAD` |
 | `handover_gate.*` | 80 m along, 25 m cross, 12 m height, 20°, 12–20 m/s | gate box |
 | `rl_interface.observation_rate_hz` / `status_rate_hz` | 20 / 2 | |
 | `rl_interface.min_command_rate_hz` | 10 | documented minimum rate for the RL |
@@ -65,13 +68,14 @@ the mission service exits with code 2.
 | `LOG_MODULES_OFF` | – | e.g. `rl_gate,mavlink` |
 | `LOG_LEVEL_<MODULE>` | – | per-module level, e.g. `LOG_LEVEL_STATE_MACHINE=DEBUG` |
 | `PX4_PARAMS_NAME` | gps_only_fw.params | file in `includes/px4_params` |
-| `PX4_GZ_WORLD` | `default` (cpu/CI); `baylands` via `gui_up.sh` / `run.sh gui` | Gazebo world. `default` = stock grey plane. GUI defaults to baked-in `baylands` (no Fuel). Optional: `runway` from `includes/gz/runway.sdf` |
+| `PX4_GZ_WORLD` | `pad` | Gazebo world. `pad` is the short-mission field (cpu and GUI). `demo` is the two-runway world. `baylands` is explicit and baked in (no Fuel) |
 | `GZ_BAYLANDS` | `1` | Build arg. `0` skips downloading Baylands and Coast Water into the px4_sitl image |
 | `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |
 | `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
 | `PX4_SIM_SPEED_FACTOR` | 1 | Gazebo lockstep speed (`docs.px4.io` v1.16 Gazebo, “Change Simulation Speed”). The spike workflow tries 4, then 2, then 1 |
 | `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |
-| `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | |
+| `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | `MISSION_FINAL_MODE` is the rl profile's `final_mode` |
+| `MISSION_CFG__PROFILE` | short | `short`, `demo`, or `rl`. `MISSION_CFG__PX4_LAND__ENABLED=true` still selects `demo` when this is unset; both set and disagreeing exits 2 |
 | `DISPLAY` | :0 | gui profile |
 | `GZ_GUI_RENDER_ENGINE` | ogre2 | use `ogre` if ogre2 is too slow in software GL |
 | `QGC_SOFTWARE_GL` | 1 | force Mesa llvmpipe for QGC |

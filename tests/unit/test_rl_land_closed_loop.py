@@ -154,7 +154,7 @@ def _run(cfg: MissionConfig, max_time_s: float = 900.0, dt: float = 0.05):
 def test_rl_land_closed_loop_holds_offboard_to_stop_and_disarms(cfg):
     from dataclasses import replace
 
-    land = replace(cfg, landing_target=replace(cfg.landing_target, final_mode="rl_land"))
+    land = replace(cfg, profile="rl", landing_target=replace(cfg.landing_target, final_mode="rl_land"))
     sm, mock, client, nav, direct = _run(land)
     states = [t[2] for t in sm.transitions]
     assert sm.state == MissionState.DISARMED, states

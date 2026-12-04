@@ -63,7 +63,7 @@ at z 0.093 m. Details are in
 [plans/baylands_offline_world.md](plans/baylands_offline_world.md).
 
 `GZ_BAYLANDS=0` builds the image without the meshes (about 400 MB smaller).
-Baylands then fails to load. CI keeps `PX4_GZ_WORLD=default`.
+Baylands then fails to load. CI and the GUI default to `PX4_GZ_WORLD=pad`.
 
 Offline check (Gazebo alone, no network):
 

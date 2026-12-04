@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from . import geo
 from .config import MissionConfig
+from .landing_pattern import touchdown_latlon
 from .model import NAN, MissionState, VehicleSnapshot
 
 
@@ -59,8 +60,9 @@ def build_observation(
 ) -> Observation:
     """Return the observation for the current tick (NaN where data is invalid)."""
     lt = cfg.landing_target
+    td_lat, td_lon = touchdown_latlon(cfg, snap.home_lat_deg, snap.home_lon_deg)
     if snap.position_ok and math.isfinite(snap.lat_deg) and math.isfinite(touchdown_alt_amsl_m):
-        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, lt.lat_deg, lt.lon_deg)
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, td_lat, td_lon)
         d = -(snap.alt_amsl_m - touchdown_alt_amsl_m)
     else:
         n = e = d = NAN

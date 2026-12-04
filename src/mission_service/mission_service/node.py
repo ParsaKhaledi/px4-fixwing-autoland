@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import socket
 import sys
 import threading
 import time
@@ -34,7 +35,8 @@ from px4_msgs.msg import (  # type: ignore[import-not-found]
     VehicleStatus,
     Wind,
 )
-from rclpy.executors import ExternalShutdownException  # type: ignore[import-not-found]
+from rclpy.callback_groups import ReentrantCallbackGroup  # type: ignore[import-not-found]
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor  # type: ignore[import-not-found]
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import (  # type: ignore[import-not-found]
     DurabilityPolicy,
@@ -42,6 +44,7 @@ from rclpy.qos import (  # type: ignore[import-not-found]
     QoSProfile,
     ReliabilityPolicy,
 )
+from std_srvs.srv import Trigger  # type: ignore[import-not-found]
 
 from rl_landing_interfaces.msg import (  # type: ignore[import-not-found]
     LandingTarget,
@@ -51,16 +54,17 @@ from rl_landing_interfaces.msg import (  # type: ignore[import-not-found]
     RlStatus,
 )
 
-from . import __version__, topics
+from . import __version__, geo, topics
 from . import px4_bridge as bridge
 from .config import ConfigError, MissionConfig, load_config
 from .health import HealthBeacon
-from .landing_pattern import build_landing_pattern, build_px4_land_mission
+from .landing_pattern import build_landing_pattern, build_px4_land_mission, build_short_mission, touchdown_latlon
 from .logging_setup import event, get_logger, setup_logging
 from .mavlink_link import MavlinkError, MavlinkLink
 from .model import (
     ForwardSetpoint,
     FwSetpoint,
+    MissionState,
     Px4Command,
     RequestGroundSetup,
     RlCommandIn,
@@ -97,6 +101,42 @@ LATCHED_QOS = QoSProfile(
 )
 TICK_HZ = 20.0
 OFFBOARD_STREAM_HZ = 20.0
+# Wall-clock wait for a fresh autopilot after /rl_landing/reset. Not sim time:
+# the clock can pause while PX4 is down.
+RESET_READY_WALL_S = 120.0
+RESET_POSE_M = 5.0
+RESET_SPEED_MPS = 1.0
+SIM_RESET_ADDR = "SIM_RESET_ADDR"
+
+
+def call_sim_reset(addr: str, timeout_s: float = 90.0) -> tuple[bool, str]:
+    """Ask the px4_sitl reset listener to shut PX4 down and delete the model.
+
+    One line in, one line out: ``RESET`` → ``OK``, ``BUSY``, or ``FAILED ...``.
+    The listener then releases the entrypoint, which spawns a new cessna.
+    """
+    host, sep, port_s = addr.rpartition(":")
+    if not sep:
+        return False, "FAILED bad address"
+    try:
+        port = int(port_s)
+        with socket.create_connection((host, port), timeout=timeout_s) as sock:
+            sock.settimeout(timeout_s)
+            sock.sendall(b"RESET\n")
+            data = b""
+            while b"\n" not in data:
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError as exc:
+        return False, f"FAILED {exc}"
+    line = data.decode("utf-8", errors="replace").strip()
+    if line == "OK":
+        return True, "OK"
+    if line == "BUSY":
+        return False, "BUSY"
+    return False, line or "FAILED"
 
 
 class MissionNode(Node):  # type: ignore[misc]
@@ -119,6 +159,7 @@ class MissionNode(Node):  # type: ignore[misc]
         self.obs_seq = 0
         self.last_state = self.sm.state
         self.ground_thread: threading.Thread | None = None
+        self._reset_inflight = False
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
@@ -165,7 +206,13 @@ class MissionNode(Node):  # type: ignore[misc]
         self.pub_obs = pub(RlObservation, topics.RL_OBSERVATION, RL_QOS)
         self.pub_status = pub(RlStatus, topics.RL_STATUS, RL_QOS)
         self.pub_target = pub(LandingTarget, topics.RL_LANDING_TARGET, LATCHED_QOS)
-        self.target_published_alt: float | None = None
+        self.target_published: tuple[float, float, float] | None = None
+        self.create_service(
+            Trigger,
+            "/rl_landing/reset",
+            self._on_reset,
+            callback_group=ReentrantCallbackGroup(),
+        )
 
         self.create_timer(1.0 / TICK_HZ, self._tick)
         self.create_timer(1.0 / OFFBOARD_STREAM_HZ, self._stream_offboard)
@@ -217,11 +264,11 @@ class MissionNode(Node):  # type: ignore[misc]
         with self.lock:
             reqs, cmds = self.req_buf, self.cmd_buf
             self.req_buf, self.cmd_buf = [], []
-        try:
-            actions = self.sm.step(self.snap, reqs, cmds)
-        except Exception:  # never let a logic bug kill the node silently
-            log.exception("state machine step failed")
-            raise
+            try:
+                actions = self.sm.step(self.snap, reqs, cmds)
+            except Exception:  # never let a logic bug kill the node silently
+                log.exception("state machine step failed")
+                raise
         for act in actions:
             self._execute(act)
         if self.sm.state != self.last_state:
@@ -252,7 +299,12 @@ class MissionNode(Node):  # type: ignore[misc]
                 self.pub_lat.publish(lat)
                 self.pub_lon.publish(lon)
         elif isinstance(act, RequestGroundSetup):
-            self._start_ground_setup()
+            if self.ground_thread and self.ground_thread.is_alive():
+                # A reset during upload must not open a second MAVLink session.
+                # Leave the flag clear so preflight asks again when this one ends.
+                self.sm._ground_setup_requested = False
+            else:
+                self._start_ground_setup()
 
     def _stream_offboard(self) -> None:
         """Offboard heartbeat + re-publish last setpoint so PX4 never sees a gap."""
@@ -269,10 +321,74 @@ class MissionNode(Node):  # type: ignore[misc]
         if self.ground_thread and self.ground_thread.is_alive():
             return
         self.snap.ground_setup_ok = None
-        self.ground_thread = threading.Thread(target=self._ground_setup, daemon=True)
+        gen = self.sm.vehicle_generation
+        self.ground_thread = threading.Thread(target=self._ground_setup, args=(gen,), daemon=True)
         self.ground_thread.start()
 
-    def _ground_setup(self) -> None:
+    def _on_reset(self, _req: Trigger.Request, resp: Trigger.Response) -> Trigger.Response:
+        """POSIX shutdown, delete the model, wait until preflight can arm.
+
+        Valid in the air. ``message`` is ``ready``, ``BUSY``, ``TIMEOUT`` or ``FAILED``.
+        The wait is wall time: sim time can pause across the PX4 gap.
+        """
+        with self.lock:
+            if self._reset_inflight or self.sm.request_reset() == "BUSY":
+                resp.success = False
+                resp.message = "BUSY"
+                return resp
+            self._reset_inflight = True
+            self.snap.ground_setup_ok = None
+            self.snap.ground_setup_detail = ""
+        addr = os.environ.get(SIM_RESET_ADDR, "px4_sitl:4599")
+        try:
+            ok, detail = call_sim_reset(addr)
+            if not ok:
+                with self.lock:
+                    # Shutdown never started. Drop the latch so the live PX4 is flown again.
+                    if self.snap.link_ok:
+                        self.sm._reset_latched = False
+                resp.success = False
+                resp.message = "BUSY" if detail == "BUSY" else "FAILED"
+                event(log, "training_reset", result=resp.message, detail=detail[:200])
+                return resp
+            deadline = time.monotonic() + RESET_READY_WALL_S
+            while time.monotonic() < deadline:
+                with self.lock:
+                    ready = self._reset_ready()
+                if ready:
+                    resp.success = True
+                    resp.message = "ready"
+                    event(log, "training_reset", result="ready")
+                    return resp
+                time.sleep(0.05)
+            resp.success = False
+            resp.message = "TIMEOUT"
+            event(log, "training_reset", result="TIMEOUT")
+            return resp
+        finally:
+            with self.lock:
+                self._reset_inflight = False
+
+    def _reset_ready(self) -> bool:
+        """Spawn pose, fresh link, setup done, preflight passing or already arming."""
+        snap, sm = self.snap, self.sm
+        if not snap.link_ok or not snap.home_valid or not snap.landed:
+            return False
+        if snap.ground_setup_ok is not True:
+            return False
+        if not (math.isfinite(snap.lat_deg) and math.isfinite(snap.home_lat_deg)):
+            return False
+        north, east = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, snap.home_lat_deg, snap.home_lon_deg)
+        if math.hypot(north, east) > RESET_POSE_M:
+            return False
+        speed = snap.groundspeed_mps
+        if not math.isfinite(speed) or speed > RESET_SPEED_MPS:
+            return False
+        if sm.state == MissionState.ARM:
+            return True
+        return sm.state == MissionState.PREFLIGHT_CHECKS and sm.detail == "ok"
+
+    def _ground_setup(self, generation: int) -> None:
         """Param read-back + landing-pattern upload over MAVLink (runs in a thread)."""
         url = os.environ.get("PX4_MAVLINK_URL", "udpout:px4_sitl:14580")
         params_file = os.environ.get("PX4_PARAMS_FILE", "/px4_params/gps_only_fw.params")
@@ -311,10 +427,18 @@ class MissionNode(Node):  # type: ignore[misc]
                 if math.isnan(td_alt):
                     raise MavlinkError("home altitude unknown, cannot build landing pattern")
                 lt = self.cfg.landing_target
-                if self.cfg.px4_land.enabled:
-                    pl = self.cfg.px4_land
+                if self.cfg.profile == "short":
+                    items = build_short_mission(
+                        self.cfg.short,
+                        lt.glide_slope_deg,
+                        self.snap.home_lat_deg,
+                        self.snap.home_lon_deg,
+                        td_alt,
+                    )
+                elif self.cfg.profile == "demo":
+                    demo = self.cfg.demo
                     items = build_px4_land_mission(
-                        lt, td_alt, pl.wp1_alt_agl_m, pl.wp1_distance_m, pl.wp2_alt_agl_m, pl.wp2_distance_m
+                        lt, td_alt, demo.wp1_alt_agl_m, demo.wp1_distance_m, demo.wp2_alt_agl_m, demo.wp2_distance_m
                     )
                 else:
                     items = build_landing_pattern(lt, td_alt)
@@ -328,8 +452,12 @@ class MissionNode(Node):  # type: ignore[misc]
             link.close()
             report["ok"] = ok
             self._write_artifact("ground_setup.json", report)
-        self.snap.ground_setup_detail = detail
-        self.snap.ground_setup_ok = ok
+        with self.lock:
+            if generation != self.sm.vehicle_generation or self.sm._reset_latched:
+                event(log, "ground_setup_discarded", generation=generation, current=self.sm.vehicle_generation)
+                return
+            self.snap.ground_setup_detail = detail
+            self.snap.ground_setup_ok = ok
 
     def _write_artifact(self, name: str, data: dict[str, Any]) -> None:
         try:
@@ -394,21 +522,25 @@ class MissionNode(Node):  # type: ignore[misc]
 
     def _maybe_publish_target(self) -> None:
         alt = self.sm.touchdown_alt(self.snap)
-        if math.isnan(alt) or alt == self.target_published_alt:
+        if math.isnan(alt):
+            return
+        lat, lon = touchdown_latlon(self.cfg, self.snap.home_lat_deg, self.snap.home_lon_deg)
+        key = (round(lat, 6), round(lon, 6), round(float(alt), 2))
+        if key == self.target_published:
             return
         lt = self.cfg.landing_target
         m = LandingTarget()
         m.header.stamp = self.get_clock().now().to_msg()
         m.header.frame_id = "wgs84"
-        m.lat_deg, m.lon_deg, m.alt_amsl_m = lt.lat_deg, lt.lon_deg, float(alt)
+        m.lat_deg, m.lon_deg, m.alt_amsl_m = lat, lon, float(alt)
         m.runway_heading_rad = lt.runway_heading_rad
         m.runway_length_m, m.runway_width_m = lt.runway_length_m, lt.runway_width_m
         m.glide_slope_deg = lt.glide_slope_deg
         m.approach_gate_distance_m, m.approach_gate_height_m = lt.approach_gate_distance_m, lt.gate_height_m
         m.final_mode = lt.final_mode
         self.pub_target.publish(m)
-        self.target_published_alt = alt
-        event(log, "landing_target_published", alt_amsl_m=alt)
+        self.target_published = key
+        event(log, "landing_target_published", alt_amsl_m=alt, lat_deg=lat, lon_deg=lon, profile=self.cfg.profile)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -424,8 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     event(log, "config_loaded", path=cfg_path, log_file=str(log_file))
     rclpy.init(args=argv)
     node = MissionNode(cfg, run_id)
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass  # docker stop (SIGTERM) or Ctrl-C
     finally:

@@ -5,6 +5,15 @@
 # (fail fast). Full reference: docs/config_reference.md
 schema_version: 1
 
+# Which mission runs. One field, one owner.
+#   short  default. Take off toward WP1, fly 1 km level, PX4 lands. No loiter, no RTL.
+#   demo   today's flown mission: 10 s loiter, two centreline waypoints, RTL.
+#   rl     handshake and Offboard. landing_target.final_mode picks the landing.
+# MISSION_CFG__PROFILE overrides this. MISSION_CFG__PX4_LAND__ENABLED=true is a
+# deprecated alias that selects demo only when PROFILE was not set. Both set
+# and disagreeing exits 2.
+profile: short
+
 takeoff:
   # Height above home at which takeoff is done [m]. Same as the loiter altitude:
   # rc_cessna stalls if takeoff stops at 40 m and DO_REPOSITION immediately asks
@@ -49,14 +58,23 @@ landing_target:
   # rl_land: RL holds Offboard from the takeover through flare, touchdown and
   #   the ground roll until the aircraft stops (RL_ROLLOUT), then the mission
   #   disarms. Needs COM_DISARM_LAND -1 (gps_only_fw_rl_land.params).
+  # Read when profile is rl. short and demo do not fly this.
   final_mode: px4_mission_landing
 
-# Baseline MVP. Off unless MISSION_CFG__PX4_LAND__ENABLED=true.
-# Take off, loiter 10 s, fly the two centreline points, then RTL.
-# RTL_TYPE=1 uses the uploaded landing pattern, so PX4 lands at the target.
+# Default mission. Offsets are metres east of PX4_HOME, heading 90.
+# WP2 is wp1_east_m + wp_separation_m. Touchdown is alt_agl_m/tan(glide)
+# beyond WP2 (~1743 m at these numbers). Takeoff uses alt_agl_m, not
+# takeoff.alt_agl_m, so the climb and the next item are the same height.
+short:
+  wp1_east_m: 400.0
+  wp_separation_m: 1000.0
+  alt_agl_m: 30.0
+
+# The flown demo. Same geometry as the old px4_land block. RTL at waypoint 2.
+# RTL_TYPE=1 uses the uploaded landing pattern, so PX4 lands at landing_target.
 # RL commands on the leg between the points are logged and ignored.
-px4_land:
-  enabled: false
+# wp2_reach_m stays 15. The accepted flight used about 80 m and was not re-flown.
+demo:
   loiter_hold_s: 10.0
   # 40 m, about 700 m before the touchdown. Far enough to finish the turn
   # off the loiter 500 m north of home.

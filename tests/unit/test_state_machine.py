@@ -77,7 +77,14 @@ def sm_factory(cfg):
 
 
 def to_loiter(cfg):
-    """Drive a state machine to LOITER_WAIT_RL with a captured loiter; return (sm, snap)."""
+    """Drive a state machine to LOITER_WAIT_RL with a captured loiter; return (sm, snap).
+
+    The shipped profile is ``short``, which never loiters. Tests that want the
+    RL path get ``profile=rl`` here. A caller that already set ``demo`` stays
+    on the loiter-and-RTL path.
+    """
+    if cfg.profile == "short":
+        cfg = replace(cfg, profile="rl")
     sm = sm_factory(cfg)
     sm.step(ground_snap(0.0))
     sm.step(ground_snap(0.1))
@@ -105,7 +112,7 @@ def to_loiter(cfg):
         airspeed_eas_mps=15.0,
     )
     sm.step(snap)
-    if cfg.px4_land.enabled:
+    if cfg.profile == "demo":
         assert not sm.ready_for_rl
     else:
         assert sm.ready_for_rl
@@ -157,7 +164,13 @@ def test_idle_to_arm_requests_ground_setup_and_sends_takeoff_then_arm(cfg):
     acts = sm.step(ground_snap(0.3))
     cmds = commands(acts)
     assert [c.command for c in cmds] == [CMD_NAV_TAKEOFF, CMD_COMPONENT_ARM_DISARM]
-    assert cmds[0].params[6] == pytest.approx(HOME[2] + cfg.takeoff.alt_agl_m)
+    # Short aims at WP1, at the short altitude, not the 500 m north loiter.
+    from mission_service.landing_pattern import short_point
+
+    lat, lon = short_point(HOME[0], HOME[1], cfg.short.wp1_east_m)
+    assert cmds[0].params[4] == pytest.approx(lat)
+    assert cmds[0].params[5] == pytest.approx(lon)
+    assert cmds[0].params[6] == pytest.approx(HOME[2] + cfg.short.alt_agl_m)
 
 
 def test_preflight_waits_on_bad_gps_then_times_out(cfg):
@@ -388,7 +401,7 @@ def test_status_snapshot(cfg):
 
 
 def _px4_land(cfg):
-    return replace(cfg, px4_land=replace(cfg.px4_land, enabled=True))
+    return replace(cfg, profile="demo")
 
 
 def _on_centreline(cfg, along_m, height_m, t, cross_m=0.0):
@@ -429,8 +442,8 @@ def test_px4_land_logs_rl_then_rtl_at_second_waypoint(cfg):
     sm, snap = to_loiter(cfg)
     sm.step(replace(snap, now_s=12.0))
     assert sm.state == S.APPROACH
-    d1 = cfg.px4_land.wp1_distance_m
-    d2 = cfg.px4_land.wp2_distance_m
+    d1 = cfg.demo.wp1_distance_m
+    d2 = cfg.demo.wp2_distance_m
     sm.step(_on_centreline(cfg, d1, 40.0, 20.0))
     assert sm._on_leg and not sm.ready_for_rl
     mid = (d1 + d2) / 2.0
@@ -458,8 +471,8 @@ def test_px4_land_rtl_when_past_wp2_or_mission_advances(cfg):
     cfg = _px4_land(cfg)
     sm, snap = to_loiter(cfg)
     sm.step(replace(snap, now_s=12.0))
-    d1 = cfg.px4_land.wp1_distance_m
-    d2 = cfg.px4_land.wp2_distance_m
+    d1 = cfg.demo.wp1_distance_m
+    d2 = cfg.demo.wp2_distance_m
     sm.step(_on_centreline(cfg, d1, 40.0, 20.0))
     # 40 m off the centreline and 5 m past the along-track: outside 15 m, but passed.
     past = _on_centreline(cfg, d2 - 5.0, 30.0, 30.0, cross_m=40.0)
@@ -478,7 +491,7 @@ def test_px4_land_rtl_when_past_wp2_or_mission_advances(cfg):
 
 
 def _rl_land(cfg):
-    return replace(cfg, landing_target=replace(cfg.landing_target, final_mode="rl_land"))
+    return replace(cfg, profile="rl", landing_target=replace(cfg.landing_target, final_mode="rl_land"))
 
 
 def _near_touchdown(cfg, snap, t, along_m=-20.0, speed=8.0, **kw):
@@ -594,3 +607,53 @@ def test_rl_land_release_on_ground_stops_stream(cfg):
         [RlRequestIn(t + 0.05, RlRequestType.RELEASE, sm.gate.session_id)],
     )
     assert sm.state == S.LANDED and sm.detail == "RL_RELEASE_ON_GROUND" and SetOffboardStream(False) in acts
+
+
+def _to_short_approach(cfg):
+    sm = sm_factory(cfg)
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(0.1))
+    sm.step(ground_snap(0.2, armed=True, nav_state=NAV_STATE_AUTO_TAKEOFF))
+    air = ground_snap(
+        1.0,
+        armed=True,
+        landed=False,
+        nav_state=NAV_STATE_AUTO_TAKEOFF,
+        alt_amsl_m=HOME[2] + cfg.command_takeoff_alt_agl_m(),
+    )
+    sm.step(air)
+    assert sm.state == S.APPROACH
+    return sm, air
+
+
+def _reset_then_restore(sm, snap, t0):
+    """Latch, drop the link, restore. Must reach IDLE without a crash restart."""
+    assert sm.request_reset() == "accepted"
+    assert sm.request_reset() == "BUSY"
+    before = sm.px4_restarts
+    acts = sm.step(replace(snap, now_s=t0))
+    assert not commands(acts, CMD_COMPONENT_ARM_DISARM)
+    assert not commands(acts, CMD_NAV_RETURN_TO_LAUNCH)
+    sm.step(replace(snap, now_s=t0 + 1.0, link_ok=False))
+    assert sm.px4_restarts == before
+    # Looks like a crash (was airborne, now on the ground and disarmed). The latch
+    # has to win, or this would increment px4_restarts.
+    sm.step(replace(snap, now_s=t0 + 2.0, link_ok=True, landed=True, armed=False))
+    assert sm.state == S.IDLE
+    assert sm.detail == "TRAINING_RESET"
+    assert sm.px4_restarts == before
+
+
+def test_reset_from_approach_is_not_a_refusal(cfg):
+    sm, air = _to_short_approach(cfg)
+    _reset_then_restore(sm, air, 5.0)
+
+
+def test_reset_from_disarmed_is_not_a_refusal(cfg):
+    sm, air = _to_short_approach(cfg)
+    sm.step(replace(air, now_s=2.0, landed=True, nav_state=NAV_STATE_AUTO_MISSION))
+    assert sm.state == S.LANDED
+    down = replace(air, now_s=2.1, landed=True, armed=False, nav_state=NAV_STATE_AUTO_MISSION)
+    sm.step(down)
+    assert sm.state == S.DISARMED
+    _reset_then_restore(sm, down, 5.0)

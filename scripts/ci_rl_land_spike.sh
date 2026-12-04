@@ -63,12 +63,13 @@ services:
     environment:
       PX4_SIM_SPEED_FACTOR: "${factor}"
       PX4_PARAMS_FILE: /spike/spike_disarm_off.params
+      PX4_GZ_WORLD: demo
     volumes:
       - \${SPIKE_PARAMS_FILE}:/spike/spike_disarm_off.params:ro
   mission_service:
     environment:
       PX4_PARAMS_FILE: /spike/spike_disarm_off.params
-      MISSION_CFG__PX4_LAND__ENABLED: "true"
+      MISSION_CFG__PROFILE: demo
     volumes:
       - \${SPIKE_PARAMS_FILE}:/spike/spike_disarm_off.params:ro
 EOF
@@ -84,7 +85,7 @@ gz_rtf() {
     return 0
   fi
   docker exec "${cid}" bash -c \
-    'timeout 15 gz topic -e -t "/world/${PX4_GZ_WORLD:-default}/stats" -n 5 2>&1' \
+    'timeout 15 gz topic -e -t "/world/${PX4_GZ_WORLD:-pad}/stats" -n 5 2>&1' \
     | awk '/real_time_factor:/ { v=$2; n++; if (min=="" || v<min) min=v; if (max=="" || v>max) max=v }
            END { if (n) printf "rtf=%s..%s n=%d\n", min, max, n; else print "no stats message" }' \
     || echo "gz topic failed"

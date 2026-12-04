@@ -146,6 +146,25 @@ which then loiters (each counts as one attempt).
 | Not recovered within `rl_lost_loiter_s` (30 s), or attempts used up | final action: `FAILSAFE_RTL` (RTL_TYPE 1 → the same mission landing pattern) or `FAILSAFE_HOLD` |
 | Mission service dies while in Offboard | PX4 loses the offboard stream: after `COM_OF_LOSS_T` (1 s) it applies `COM_OBL_RC_ACT` = 5 (Hold) |
 
+## Training reset (`LandingBackend.reset`)
+
+`/rl_landing/reset` (`std_srvs/Trigger`) puts the aircraft back on the ground
+at the spawn pose so a client can fly again without restarting Gazebo. Call
+this service and do not open a PX4 or Gazebo client.
+
+It is accepted in every mission state, including the air. A second call while
+one is in progress returns `success=false` and `message=BUSY`. On success
+`message` is `ready`: the new PX4 is on the ground within 5 m of home, the
+link is fresh, ground setup has passed, and the mission is in preflight
+(`detail=ok`) or already arming. `TIMEOUT` means that did not happen within
+120 s of wall time. `FAILED` means the simulator side could not shut PX4
+down or delete the model.
+
+The service shuts PX4 down with the POSIX `shutdown` command, deletes the
+cessna from the running Gazebo world, and lets the entrypoint spawn a new
+one. Gazebo stays up. `/clock` is not rewound. There is no force-disarm and
+no pose jump of the flying model.
+
 ## Minimal client (Python, rclpy)
 
 ```python
