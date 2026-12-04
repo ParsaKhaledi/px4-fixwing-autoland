@@ -93,6 +93,8 @@ trap on_term TERM INT
 # PX4_GZ_STANDALONE=1 makes px4-rc.gzsim attach to this server and spawn the
 # model; it does not start a second world. A shutdown then does not kill Gazebo.
 rm -f "${HOLD}"
+# A container start is a new world. Drop a spawn name left by an old reset.
+rm -f "${FWRL_SPAWN_NAME_FILE:-/tmp/fwrl_next_spawn}"
 python3 /usr/local/bin/sim_reset.py &
 reset_pid=$!
 
@@ -181,11 +183,60 @@ if [[ "${ready}" -ne 1 ]]; then
 fi
 
 export PX4_GZ_STANDALONE=1
+# px4-rc.gzsim names the model ${MODEL}_${px4_instance} and passes that to
+# both the create call and `gz_bridge start -n`. gz-sim 8.16 does not drop
+# the navsat / mag / baro publishers when the model entity is removed, so a
+# second create of the same name puts two GPS streams on one topic. The
+# override keeps px4_instance at 0 (MAVLink and uXRCE stay put) and only
+# changes the Gazebo name. Absent FWRL_SPAWN_NAME, the stock name is used.
+# The file in etc/ is what a fresh rootfs is copied from. rootfs/etc appears
+# only after PX4 has run, and a later start reads that copy.
+patch_gzsim() {
+  local gzsim="$1"
+  [[ -f "${gzsim}" ]] || return 0
+  if grep -q 'FWRL_SPAWN_NAME' "${gzsim}"; then
+    return 0
+  fi
+  # The ${} is text written into px4-rc.gzsim. This shell must not expand it.
+  # shellcheck disable=SC2016
+  if ! grep -q 'MODEL_NAME_INSTANCE="${MODEL_NAME}_${px4_instance}"' "${gzsim}"; then
+    log "px4-rc.gzsim has no MODEL_NAME_INSTANCE assignment to override (${gzsim})"
+    exit 4
+  fi
+  # shellcheck disable=SC2016
+  sed -i 's|MODEL_NAME_INSTANCE="${MODEL_NAME}_${px4_instance}"|MODEL_NAME_INSTANCE="${FWRL_SPAWN_NAME:-${MODEL_NAME}_${px4_instance}}"|' "${gzsim}"
+  log "px4-rc.gzsim spawn name can be overridden (${gzsim})"
+}
+if [[ ! -f "${BUILD_DIR}/etc/init.d-posix/px4-rc.gzsim" ]]; then
+  log "px4-rc.gzsim missing at ${BUILD_DIR}/etc/init.d-posix/px4-rc.gzsim"
+  exit 4
+fi
+patch_gzsim "${BUILD_DIR}/etc/init.d-posix/px4-rc.gzsim"
+patch_gzsim "${BUILD_DIR}/rootfs/etc/init.d-posix/px4-rc.gzsim"
 while true; do
   while [[ -f "${HOLD}" ]]; do
     sleep 0.05
   done
-  log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} headless=${HEADLESS:-0}"
+  # Create path. A set PX4_GZ_MODEL_NAME makes px4-rc.gzsim attach to the
+  # model that is already there, which after a landing is the touchdown.
+  # The pose is explicit so the spawn is the world origin (the pad). v1.18
+  # logs "Gazebo model pose:" from this value. Upstream still discards the
+  # create Boolean; sim_reset.py fails the reset if the old model is listed.
+  unset PX4_GZ_MODEL_NAME
+  export PX4_GZ_MODEL_POSE="0,0,0,0,0,0"
+  # PX4 copies etc/ into rootfs on its first start. Patch that copy too.
+  patch_gzsim "${BUILD_DIR}/rootfs/etc/init.d-posix/px4-rc.gzsim"
+  unset FWRL_SPAWN_NAME
+  spawn_file="${FWRL_SPAWN_NAME_FILE:-/tmp/fwrl_next_spawn}"
+  if [[ -s "${spawn_file}" ]]; then
+    spawn_name="$(tr -d '[:space:]' < "${spawn_file}")"
+    if [[ ! "${spawn_name}" =~ ^[A-Za-z0-9_]+$ ]]; then
+      log "refusing spawn name ${spawn_name}"
+      exit 4
+    fi
+    export FWRL_SPAWN_NAME="${spawn_name}"
+  fi
+  log "starting PX4 SYS_AUTOSTART=${PX4_SYS_AUTOSTART} model=${PX4_SIM_MODEL} world=${PX4_GZ_WORLD} pose=${PX4_GZ_MODEL_POSE} spawn=${FWRL_SPAWN_NAME:-default} headless=${HEADLESS:-0}"
   # PX4 SITL and px4-rc.gzsim look for rootfs/gz_env.sh in the working directory.
   # -d skips the interactive pxh shell.
   cd "${BUILD_DIR}/rootfs"

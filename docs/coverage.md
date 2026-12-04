@@ -32,7 +32,7 @@ I and E need Docker and `RUN_SITL=1`. They were executed on this host on
 | Health beacon | file freshness for the Docker healthcheck | `tests/unit/test_health_and_grading.py` (U) |
 | Structured logging | JSON/kv, run id, module toggles, per-module level, artifacts file | `tests/unit/test_logging.py` (U) |
 | Topic names and MAVLink decoding | versioned `_v1` topics, bytewise int params, one `PARAM_REQUEST_LIST` for read-back | `tests/unit/test_topics_and_mavlink.py` (U) |
-| Training reset model name | v1.18 spawn name `rc_cessna_0`, explicit name left as given | `tests/unit/test_sim_reset.py` (U) |
+| Training reset model name | v1.18 spawn name `rc_cessna_0`; delete fails if `gz model --list` still shows it; the next create uses `rc_cessna_1` (then `_2`, …) so leaked gz-sim 8.16 GPS publishers are not reused; ready requires the pad (`PX4_HOME_*`), not the new EKF home | `tests/unit/test_sim_reset.py` (U), `tests/unit/test_geo.py` (U), `tests/unit/test_gz_wrapper.py` (U) |
 | E2E runner | world reset, crash detection, timeout, bounded retries | `tests/e2e/test_e2e_runner_unit.py` (U) |
 | Cleanup scripts | artifact pruning, dry run, project-scoped docker commands | `tests/unit/test_cleanup.py` (U) |
 | Repo rules | README in every folder, compose profiles, healthchecks, depends_on healthy, single network, no `latest`, multi-stage non-root Dockerfiles, `.env.example` complete, CI headless (cpu only), module docstrings | `tests/unit/test_repo_hygiene.py` (U) |

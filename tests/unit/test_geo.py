@@ -75,6 +75,11 @@ def test_home_jump_rejects_a_landing_site_fix():
     lat, lon = geo.local_ned_to_global(0.0, 1743.0, *REF)
     assert geo.home_jump_m(REF[0], REF[1], lat, lon) == pytest.approx(1743.0, abs=1.0)
     assert geo.home_jump_m(REF[0], REF[1], REF[0], REF[1]) == pytest.approx(0.0, abs=0.01)
+    assert geo.within_horizontal_m(lat, lon, *REF, 5.0) is False
+    assert geo.within_horizontal_m(*REF, *REF, 5.0) is True
+    near_lat, near_lon = geo.local_ned_to_global(3.0, 0.0, *REF)
+    assert geo.within_horizontal_m(near_lat, near_lon, *REF, 5.0) is True
+    assert geo.within_horizontal_m(float("nan"), REF[1], *REF, 5.0) is False
 
 
 def test_runway_point_roundtrip():

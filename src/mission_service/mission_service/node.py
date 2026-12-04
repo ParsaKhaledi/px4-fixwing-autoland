@@ -118,12 +118,38 @@ OFFBOARD_STREAM_HZ = 20.0
 # PREFLIGHT_OK. A hot respawn has also reported GPS horizontal drift, so the
 # cap sits above that first-boot measurement.
 RESET_READY_WALL_S = 60.0
+# Aircraft and MAVLink home must both be this close to PX4_HOME_*, the pad.
+# "Within 5 m of the new EKF home" accepts a landing-site latch.
 RESET_POSE_M = 5.0
 RESET_SPEED_MPS = 1.0
 # A later home_position that jumps by more than this is not a new spawn.
 # The short pattern and the observation frame stay on the home used at arm.
 HOME_JUMP_M = 50.0
 SIM_RESET_ADDR = "SIM_RESET_ADDR"
+
+
+def pad_latlon() -> tuple[float, float]:
+    """``PX4_HOME_LAT/LON`` from the environment. Non-finite when unset or junk."""
+    try:
+        return float(os.environ["PX4_HOME_LAT"]), float(os.environ["PX4_HOME_LON"])
+    except (KeyError, ValueError):
+        return float("nan"), float("nan")
+
+
+def metres_from_pad(lat_deg: float, lon_deg: float) -> float:
+    """Horizontal metres from ``PX4_HOME_*``. NaN when either side is unknown."""
+    pad_lat, pad_lon = pad_latlon()
+    if not all(math.isfinite(v) for v in (lat_deg, lon_deg, pad_lat, pad_lon)):
+        return float("nan")
+    return geo.home_jump_m(pad_lat, pad_lon, lat_deg, lon_deg)
+
+
+def logged_metres_from_pad(lat_deg: float, lon_deg: float) -> float | None:
+    """Same distance, rounded, or None when it cannot be computed."""
+    metres = metres_from_pad(lat_deg, lon_deg)
+    if not math.isfinite(metres):
+        return None
+    return round(metres, 1)
 
 
 def call_sim_reset(addr: str, timeout_s: float = 25.0) -> tuple[bool, str]:
@@ -510,9 +536,17 @@ class MissionNode(Node):  # type: ignore[misc]
                 with self.lock:
                     ready = self._reset_ready()
                 if ready:
+                    home_pad_m, pose_pad_m = self._pad_distances()
                     resp.success = True
                     resp.message = "ready"
-                    event(log, "training_reset", result="ready", wall_s=round(time.monotonic() - started, 2))
+                    event(
+                        log,
+                        "training_reset",
+                        result="ready",
+                        wall_s=round(time.monotonic() - started, 2),
+                        home_pad_m=home_pad_m,
+                        pose_pad_m=pose_pad_m,
+                    )
                     return resp
                 time.sleep(0.05)
             resp.success = False
@@ -531,6 +565,8 @@ class MissionNode(Node):  # type: ignore[misc]
                     position_ok=self.snap.position_ok,
                     ground_setup=self.snap.ground_setup_ok,
                     landed=self.snap.landed,
+                    home_pad_m=logged_metres_from_pad(self.snap.home_lat_deg, self.snap.home_lon_deg),
+                    pose_pad_m=logged_metres_from_pad(self.snap.lat_deg, self.snap.lon_deg),
                 )
             return resp
         finally:
@@ -538,17 +574,28 @@ class MissionNode(Node):  # type: ignore[misc]
                 self._reset_inflight = False
                 self._reset_block_status = False
 
+    def _pad_distances(self) -> tuple[float | None, float | None]:
+        snap = self.snap
+        return (
+            logged_metres_from_pad(snap.home_lat_deg, snap.home_lon_deg),
+            logged_metres_from_pad(snap.lat_deg, snap.lon_deg),
+        )
+
     def _reset_ready(self) -> bool:
-        """Spawn pose, fresh link, setup done, preflight passing or already arming."""
+        """On the pad, fresh link, setup done, preflight passing or already arming.
+
+        The pad is ``PX4_HOME_*``. The home the new EKF just latched is not
+        enough: after a missed delete that home is the touchdown.
+        """
         snap, sm = self.snap, self.sm
         if not snap.link_ok or not snap.home_valid or not snap.landed:
             return False
         if snap.ground_setup_ok is not True:
             return False
-        if not (math.isfinite(snap.lat_deg) and math.isfinite(snap.home_lat_deg)):
+        pad_lat, pad_lon = pad_latlon()
+        if not geo.within_horizontal_m(snap.home_lat_deg, snap.home_lon_deg, pad_lat, pad_lon, RESET_POSE_M):
             return False
-        north, east = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, snap.home_lat_deg, snap.home_lon_deg)
-        if math.hypot(north, east) > RESET_POSE_M:
+        if not geo.within_horizontal_m(snap.lat_deg, snap.lon_deg, pad_lat, pad_lon, RESET_POSE_M):
             return False
         speed = snap.groundspeed_mps
         if not math.isfinite(speed) or speed > RESET_SPEED_MPS:

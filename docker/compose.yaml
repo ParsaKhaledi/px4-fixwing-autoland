@@ -192,6 +192,11 @@ services:
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
       PX4_MAVLINK_URL: udpout:px4_sitl:14580
+      # Ready after a reset requires the aircraft and the MAVLink home within
+      # a few metres of this pad, not of whatever home the new EKF latched.
+      PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
+      PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
+      PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEALTH_FILE: /tmp/fwrl_health.json
       LOG_LEVEL_STATE_MACHINE: ${LOG_LEVEL_STATE_MACHINE:-}
       LOG_LEVEL_RL_GATE: ${LOG_LEVEL_RL_GATE:-}

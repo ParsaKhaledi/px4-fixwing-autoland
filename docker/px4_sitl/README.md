@@ -21,7 +21,7 @@
 |---|---|
 | `Dockerfile` | the image |
 | `entrypoint.sh` | turns `/px4_params/$PX4_PARAMS_NAME` into `PX4_PARAM_*` env vars (applied by `rcS`); resolves the agent's IP into `UXRCE_DDS_AG_IP`; starts Gazebo, then loops `px4 -d` (`PX4_GZ_STANDALONE=1`) so a training reset can shut PX4 down without stopping the world; copies ulogs on each PX4 exit |
-| `sim_reset.py` | listens on port 4599. `RESET` holds the loop, runs POSIX `px4-shutdown`, deletes the cessna, then releases the hold |
+| `sim_reset.py` | listens on port 4599. `RESET` holds the loop, runs POSIX `px4-shutdown`, deletes the cessna, and fails if `gz model --list` still shows it. It then records the next spawn name (`rc_cessna_1`, …) so the create path does not reuse a topic whose navsat publisher gz-sim 8.16 never drops, and releases the hold |
 | `healthcheck.sh` | fails at once if `gz sim` is dead. A missing `vehicle_status` or uXRCE link is tolerated for 30 s after the last good check |
 | `patches/` | reserved for future backports; none applied on v1.18.0 (see `patches/README.md`) |
 | `gz_gui.sh` | `gz sim -g` GUI client for the `gui` profile (needs `DISPLAY`) |

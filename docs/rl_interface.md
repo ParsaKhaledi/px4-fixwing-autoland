@@ -154,20 +154,31 @@ this service and do not open a PX4 or Gazebo client.
 
 It is accepted in every mission state, including the air. A second call while
 one is in progress returns `success=false` and `message=BUSY`. On success
-`message` is `ready`: the new PX4 is on the ground within 5 m of home, the
-link is fresh, ground setup has passed, and the mission is in preflight
-(`detail=ok`) or already arming. `TIMEOUT` means that did not happen within
-60 s of wall time. Shutdown and the model delete are under a second. The
-rest of `ready` is the new autopilot: `px4-rc.gzsim` sleeps 1 s after the
-spawn, then preflight waits for a global position. The first measured
-boot-to-arm on this branch was about 21 s of wall time, and a hot respawn
-can spend longer on the GPS drift check. `FAILED` means the simulator
-side could not shut PX4 down or delete the model.
+`message` is `ready`: the new PX4 is on the ground within 5 m of
+`PX4_HOME_LAT/LON` (the pad), and so is the MAVLink home. Being within 5 m
+of whatever home the new EKF latched is not enough. The link is fresh,
+ground setup has passed, and the mission is in preflight (`detail=ok`) or
+already arming. `TIMEOUT` means that did not happen within 60 s of wall
+time. Shutdown and the model delete are under a second. The rest of
+`ready` is the new autopilot: `px4-rc.gzsim` sleeps 1 s after the spawn,
+then preflight waits for a global position. The first measured boot-to-arm
+on this branch was about 21 s of wall time, and a hot respawn can spend
+longer on the GPS drift check. `FAILED` means the simulator side could not
+shut PX4 down or delete the model. A delete that leaves `rc_cessna_0` in
+`gz model --list` is `FAILED`, and the entrypoint hold stays so PX4 does
+not attach to the aircraft that just landed.
 
 The service shuts PX4 down with the POSIX `shutdown` command, deletes the
 cessna from the running Gazebo world, and lets the entrypoint spawn a new
-one. Gazebo stays up. `/clock` is not rewound. There is no force-disarm and
-no pose jump of the flying model.
+one (`PX4_GZ_MODEL_NAME` unset, `PX4_GZ_MODEL_POSE=0,0,0,0,0,0`). The new
+model is the next name (`rc_cessna_1`, then `rc_cessna_2`), not
+`rc_cessna_0` again. gz-sim 8.16 keeps the deleted model's navsat,
+magnetometer, and barometer publishers, so a second create of the same name
+puts the touchdown GPS and the pad GPS on one topic. `px4_instance` stays
+0, so MAVLink and uXRCE do not move. Gazebo stays up. `/clock` is not
+rewound. There is no force-disarm and no pose jump of the flying model. A
+second `set_spherical_coordinates` and a second `set_physics` are still
+skipped.
 
 ## Minimal client (Python, rclpy)
 

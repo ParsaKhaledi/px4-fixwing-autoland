@@ -31,6 +31,32 @@ def _wrapper(tmp_path: Path) -> Path:
     return path
 
 
+def test_respawn_unsets_model_name_and_sets_origin_pose() -> None:
+    text = _ENTRY.read_text(encoding="utf-8")
+    assert "unset PX4_GZ_MODEL_NAME" in text
+    assert 'export PX4_GZ_MODEL_POSE="0,0,0,0,0,0"' in text
+
+
+def test_spawn_name_override_is_one_assignment(tmp_path: Path) -> None:
+    """The Gazebo name can change without moving px4_instance."""
+    text = _ENTRY.read_text(encoding="utf-8")
+    needle = 'MODEL_NAME_INSTANCE="${MODEL_NAME}_${px4_instance}"'
+    replacement = 'MODEL_NAME_INSTANCE="${FWRL_SPAWN_NAME:-${MODEL_NAME}_${px4_instance}}"'
+    assert replacement in text
+    script = tmp_path / "px4-rc.gzsim"
+    script.write_text(f"\t{needle}\n", encoding="utf-8")
+    subprocess.check_call(
+        [
+            "sed",
+            "-i",
+            f"s|{needle}|{replacement}|",
+            str(script),
+        ]
+    )
+    assert replacement in script.read_text(encoding="utf-8")
+    assert "export FWRL_SPAWN_NAME" in text
+
+
 def test_second_origin_and_physics_calls_are_skipped(tmp_path: Path) -> None:
     wrap = _wrapper(tmp_path)
     calls = tmp_path / "calls"

@@ -6,11 +6,17 @@ Listens on 0.0.0.0:4599. One line ``RESET`` does, in order:
 1. Hold the entrypoint so it will not spawn a second PX4 yet.
 2. Run the POSIX ``px4-shutdown`` command (not a vehicle reboot).
 3. Wait until that process is gone.
-4. Delete the cessna. The name is the one PX4 v1.18 spawns
-   (``${PX4_SIM_MODEL#*gz_}_<instance>``, usually ``rc_cessna_0``). A scene
-   list is only the fallback if that remove fails.
-5. Release the hold. The entrypoint starts PX4 with ``PX4_GZ_STANDALONE=1``,
-   which spawns a new model at the default pose.
+4. Delete the cessna PX4 is using (the first flight is ``rc_cessna_0``).
+   ``gz model --list`` must no longer show it. A remove that reports success
+   while the model remains is a failure: ``px4-rc.gzsim`` discards the
+   create Boolean and ``gz_bridge`` would attach to the touchdown.
+5. Record the next spawn name (``rc_cessna_1``, then ``rc_cessna_2``, …).
+   gz-sim 8.16 leaves the deleted model's navsat, magnetometer, and
+   barometer publishers on the old topic. Creating ``rc_cessna_0`` again
+   stacks a second GPS there, and the new EKF homes at the touchdown.
+6. Release the hold. The entrypoint starts PX4 with ``PX4_GZ_STANDALONE=1``,
+   ``PX4_GZ_MODEL_NAME`` unset, and that spawn name, so the next start
+   creates a new model at ``PX4_GZ_MODEL_POSE``. ``px4_instance`` stays 0.
 
 Gazebo itself stays up. This does not rewind ``/clock``. A failed remove
 keeps the hold and answers ``FAILED`` so a second aircraft is not spawned.
@@ -26,6 +32,8 @@ import time
 from pathlib import Path
 
 HOLD = Path(os.environ.get("FWRL_PX4_HOLD", "/tmp/fwrl_px4_hold"))
+# Read by entrypoint.sh on the next PX4 start and passed as FWRL_SPAWN_NAME.
+SPAWN_NAME_FILE = Path(os.environ.get("FWRL_SPAWN_NAME_FILE", "/tmp/fwrl_next_spawn"))
 PORT = 4599
 BUILD = Path("/px4/build/px4_sitl_default")
 ROOTFS = BUILD / "rootfs"
@@ -59,11 +67,40 @@ def gazebo_model_name(sim_model: str, instance: str = "0", explicit: str = "") -
 
 
 def _spawn_name() -> str:
+    """Name the create path spawns on a fresh world. Ignore ``PX4_GZ_MODEL_NAME``.
+
+    The entrypoint unsets that variable so ``px4-rc.gzsim`` creates a model.
+    Deleting the attach name instead would leave ``rc_cessna_0`` in the world.
+    """
     return gazebo_model_name(
         os.environ.get("PX4_SIM_MODEL", "gz_rc_cessna"),
         os.environ.get("PX4_INSTANCE", "0"),
-        os.environ.get("PX4_GZ_MODEL_NAME", ""),
     )
+
+
+def next_spawn_name(current: str) -> str:
+    """Next create-path name. ``rc_cessna_0`` becomes ``rc_cessna_1``."""
+    base, sep, suffix = current.rpartition("_")
+    if sep and suffix.isdigit():
+        return f"{base}_{int(suffix) + 1}"
+    return f"{current}_1"
+
+
+def current_spawn_name() -> str:
+    """Model to delete. The spawn file is the name the previous reset selected."""
+    path = Path(os.environ.get("FWRL_SPAWN_NAME_FILE", str(SPAWN_NAME_FILE)))
+    if path.is_file():
+        name = path.read_text(encoding="utf-8").strip()
+        if name:
+            return name
+    return _spawn_name()
+
+
+def _write_next_spawn(current: str) -> str:
+    nxt = next_spawn_name(current)
+    path = Path(os.environ.get("FWRL_SPAWN_NAME_FILE", str(SPAWN_NAME_FILE)))
+    path.write_text(nxt + "\n", encoding="utf-8")
+    return nxt
 
 
 def _log(msg: str) -> None:
@@ -115,21 +152,38 @@ def _world() -> str:
 
 
 def _model_names(world: str) -> list[str]:
+    # gz-sim 8.16 rejects ``-w`` / ``--world`` (exit 255 and a help dump).
+    # ``gz model --list`` discovers the one running world. With GZ_VERBOSE
+    # the discovery log is on stdout ahead of the model block, so only the
+    # lines under "Available models:" count. An empty block is a missed
+    # reply, not proof the cessna is gone.
     out = subprocess.run(
-        ["gz", "model", "--list", "-w", world],
+        ["gz", "model", "--list"],
         check=False,
         capture_output=True,
         text=True,
         timeout=GZ_TIMEOUT_S,
     )
+    text = (out.stdout or "") + (out.stderr or "")
+    if out.returncode != 0:
+        raise RuntimeError(f"gz model --list failed for {world}: {text[-300:]}")
     names: list[str] = []
+    in_list = False
     for line in (out.stdout or "").splitlines():
-        text = line.strip().lstrip("-").strip()
-        if not text or text.lower().startswith("available") or text.startswith("["):
+        if line.strip().lower().startswith("available models"):
+            in_list = True
             continue
-        if "requesting" in text.lower():
+        if not in_list:
             continue
-        names.append(text.split()[0])
+        if not line.strip().startswith("-"):
+            if names:
+                break
+            continue
+        item = line.strip().lstrip("-").strip()
+        if item:
+            names.append(item.split()[0])
+    if not names:
+        raise RuntimeError(f"gz model --list returned no models for {world}: {text[-300:]}")
     return names
 
 
@@ -163,22 +217,39 @@ def _remove_model(world: str, name: str) -> None:
 
 
 def _remove_spawned(world: str) -> None:
-    """Remove the model PX4 will spawn again. List the scene only if that fails."""
-    expected = _spawn_name()
-    try:
-        _remove_model(world, expected)
-    except (RuntimeError, subprocess.TimeoutExpired) as exc:
-        _log(f"remove {expected} failed ({exc}); listing the scene")
-    else:
-        _log(f"removed {expected}")
-        return
-    names = [n for n in _model_names(world) if "cessna" in n.lower()]
-    if not names:
-        _log(f"no cessna in world {world}; continuing")
-        return
-    for name in names:
-        _remove_model(world, name)
-        _log(f"removed {name}")
+    """Delete the model PX4 is using. Fail if ``gz model --list`` still shows it.
+
+    On success, write the next spawn name. The entrypoint passes it to
+    ``px4-rc.gzsim`` so the create path does not reuse the leaked sensor topic.
+    """
+    expected = current_spawn_name()
+    last = "not attempted"
+    for attempt in range(1, 4):
+        try:
+            _remove_model(world, expected)
+            _log(f"remove {expected} attempt {attempt} accepted")
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            last = str(exc)
+            _log(f"remove {expected} attempt {attempt} failed ({exc})")
+        # The entity system applies the remove on a later world step.
+        deadline = time.monotonic() + 1.0
+        while True:
+            try:
+                names = _model_names(world)
+            except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                last = str(exc)
+                _log(f"gz model --list attempt {attempt} failed ({exc})")
+                break
+            if expected not in names:
+                nxt = _write_next_spawn(expected)
+                _log(f"confirmed {expected} gone; next spawn {nxt}")
+                return
+            last = f"still listed: {names}"
+            if time.monotonic() >= deadline:
+                _log(f"{expected} {last}")
+                break
+            time.sleep(0.1)
+    raise RuntimeError(f"{expected} still present after delete ({last})")
 
 
 def reset_once() -> str:
