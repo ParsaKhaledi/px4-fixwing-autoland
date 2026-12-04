@@ -88,13 +88,19 @@ if [[ -f "${BUILD_DIR}/rootfs/gz_env.sh" ]]; then
   set -u
 fi
 WORLD_SDF="/px4/Tools/simulation/gz/worlds/${PX4_GZ_WORLD}.sdf"
-SERVER_CONFIG="/px4/src/modules/simulation/gz_bridge/server.config"
+# Same launch as PX4 v1.18 px4-rc.gzsim. Harmonic loads plugins from
+# GZ_SIM_SERVER_CONFIG_PATH, which gz_env.sh points at server.config.
+# The `gz sim` CLI in this image rejects --server-config.
 log "starting Gazebo world=${PX4_GZ_WORLD}"
-gz sim --verbose="${GZ_VERBOSE:-1}" -r -s --server-config "${SERVER_CONFIG}" "${WORLD_SDF}" &
+gz sim --verbose="${GZ_VERBOSE:-1}" -r -s "${WORLD_SDF}" &
 gz_pid=$!
 
 ready=0
 for _ in $(seq 1 60); do
+  if ! kill -0 "${gz_pid}" 2>/dev/null; then
+    log "Gazebo exited before the world was ready"
+    exit 4
+  fi
   if gz topic -l 2>/dev/null | grep -q "/world/${PX4_GZ_WORLD}/clock"; then
     ready=1
     break

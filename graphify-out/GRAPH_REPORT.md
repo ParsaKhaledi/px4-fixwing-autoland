@@ -1,7 +1,7 @@
 # Graph Report - px4-fixwing-autoland  (2026-12-04)
 
 ## Corpus Check
-- 117 files · ~120,674 words
+- 117 files · ~120,717 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 34 file(s) not represented in the graph (top: (none) 9, .msg 5, .xml 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `99dcf128`
+- Built from commit: `720f4972`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -130,16 +130,16 @@
 10. `grade()` - 24 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `main()` --indirect_call--> `log()`  [INFERRED]
-  src/mission_service/mission_service/node.py → scripts/e2e_runner.py
-- `cfg()` --uses--> `MissionConfig`  [INFERRED]
-  tests/conftest.py → src/mission_service/mission_service/config.py
-- `run_closed_loop()` --uses--> `MissionConfig`  [INFERRED]
-  tests/support/harness.py → src/mission_service/mission_service/config.py
-- `MockPx4` --uses--> `MissionConfig`  [INFERRED]
-  tests/support/kinematic_mock.py → src/mission_service/mission_service/config.py
-- `_run()` --uses--> `MissionConfig`  [INFERRED]
-  tests/unit/test_rl_land_closed_loop.py → src/mission_service/mission_service/config.py
+- `run_closed_loop()` --uses--> `MissionState`  [INFERRED]
+  tests/support/harness.py → src/mission_service/mission_service/model.py
+- `RunResult` --uses--> `MissionState`  [INFERRED]
+  tests/support/harness.py → src/mission_service/mission_service/model.py
+- `run_closed_loop()` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/support/harness.py → src/fake_rl/fake_rl/brain.py
+- `RunResult` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/support/harness.py → src/fake_rl/fake_rl/brain.py
+- `test_nothing_before_status()` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/unit/test_fake_rl_brain.py → src/fake_rl/fake_rl/brain.py
 
 ## Import Cycles
 - None detected.
@@ -471,7 +471,7 @@ Cohesion: 0.50
 Nodes (4): needs, runs-on, timeout-minutes, e2e
 
 ## Knowledge Gaps
-- **10 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `PX4_GZ_STANDALONE`, `PX4_SIM_SPEED_FACTOR`, `HOST_UID`, `HOST_GID` (+5 more)
+- **10 isolated node(s):** `PX4_PARAM_UXRCE_DDS_AG_IP`, `PX4_GZ_STANDALONE`, `GZ_SIM_RESOURCE_PATH`, `PX4_SIM_SPEED_FACTOR`, `HOST_UID` (+5 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 830 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **29 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -479,15 +479,15 @@ Nodes (4): needs, runs-on, timeout-minutes, e2e
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `jobs` to `ci.yml`, `e2e`, `test_e2e_sitl.py`, `px4_sitl`, `env`?**
-  _High betweenness centrality (0.074) - this node is a cross-community bridge._
+  _High betweenness centrality (0.064) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `VehicleSnapshot` (e.g. with `apply_airspeed()` and `apply_attitude()`) actually correct?**
   _`VehicleSnapshot` has 13 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `PX4_GZ_STANDALONE`, `PX4_SIM_SPEED_FACTOR` to the rest of the system?**
+- **What connects `PX4_PARAM_UXRCE_DDS_AG_IP`, `PX4_GZ_STANDALONE`, `GZ_SIM_RESOURCE_PATH` to the rest of the system?**
   _10 weakly-connected nodes found - possible missing edges._
 - **Should `ghcr_retain.py` be split into smaller, more focused modules?**
   _Cohesion score 0.07869742198100407 - nodes in this community are weakly interconnected._
-- **Why does `e2e` connect `e2e` to `rl-land-spike.yml`, `e2e_mode`, `px4_sitl`, `jobs`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `main()` connect `ghcr_retain.py` to `run_closed_loop`, `math`, `rl_service/node.py`, `rl_gate.py`, `geo.py`?**
+  _High betweenness centrality (0.024) - this node is a cross-community bridge._
 - **Are the 6 inferred relationships involving `MissionStateMachine` (e.g. with `MissionNode` and `MissionConfig`) actually correct?**
   _`MissionStateMachine` has 6 INFERRED edges - model-reasoned connections that need verification._
 - **Should `rl_land_spike.py` be split into smaller, more focused modules?**
