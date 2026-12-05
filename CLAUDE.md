@@ -2,6 +2,13 @@
 
 Same instructions as [AGENTS.md](AGENTS.md). They apply in a local clone.
 
+**Mandatory:** before mission/RL/sim/reset/e2e work, follow
+[`.cursor/rules/rl-docs-and-graphify.mdc`](.cursor/rules/rl-docs-and-graphify.mdc):
+read the RL docs in order (`rl_mission_and_training_guide` → `rl_interface` →
+`rl_simulation_connection` → `architecture`, then e2e/testing/ci as needed),
+then Graphify (`GRAPH_REPORT` + query before grep). No in-tree trained policy;
+offline train, then `/rl_landing/*` + `/rl_landing/reset`.
+
 Read `graphify-out/GRAPH_REPORT.md` first. Query the graph before grepping
 (`graphify query`, `graphify path`, `graphify explain`). After code changes
 run `graphify update .` from the repository root. Install with

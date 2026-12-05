@@ -3,6 +3,19 @@
 This applies in a local clone as well as in CI. Install the graph tool once
 with `pip install graphifyy`. The human-facing notes are `docs/graphify.md`.
 
+## Mandatory: RL docs + Graphify
+
+Before mission, RL, PX4-sim, reset, or e2e work, follow
+`.cursor/rules/rl-docs-and-graphify.mdc` (`alwaysApply: true`):
+
+1. Read in order: `docs/rl_mission_and_training_guide.md`,
+   `docs/rl_interface.md`, `docs/rl_simulation_connection.md`,
+   `docs/architecture.md` (then e2e/testing/ci as needed), then
+   `.cursor/rules/graphify.mdc` and `graphify-out/GRAPH_REPORT.md`.
+2. Use Graphify before grepping or opening source (see below).
+3. Do not invent an online trained-policy loop: no weights in-tree; train
+   offline, then fly via `/rl_landing/*` and `/rl_landing/reset`.
+
 Read `graphify-out/GRAPH_REPORT.md` before exploring this repository. Then
 query `graphify-out/graph.json` before grepping:
 
