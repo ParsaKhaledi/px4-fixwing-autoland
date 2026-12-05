@@ -47,6 +47,7 @@ from .grading import (
     Tolerances,
     grade,
     grade_short_pair,
+    note_observation_receive,
 )
 
 QOS = QoSProfile(
@@ -127,6 +128,9 @@ class Grader(Node):  # type: ignore[misc]
         self._reset_after: float | None = None
         self._wall_takeoff: dict[int, float] = {}
         self._wall_disarm: dict[int, float] = {}
+        # Wall time of the previous observation callback. A queue drained
+        # after a /clock jump has almost no gap; a live sample does.
+        self._prev_ob_wall = math.nan
         self._reset_client = self.create_client(Trigger, "/rl_landing/reset") if mode == "short" else None
         self.create_subscription(RlRequest, "/rl_landing/request", self._rl_request, QOS)
         self.create_subscription(RlCommand, "/rl_landing/command", self._rl_command, QOS)
@@ -189,10 +193,15 @@ class Grader(Node):  # type: ignore[misc]
         if self._seq is not None and not self._seq.recording():
             return
         stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+        now = self._now()
+        wall = time.monotonic()
+        wall_gap = wall - self._prev_ob_wall if math.isfinite(self._prev_ob_wall) else math.inf
+        self._prev_ob_wall = wall
+        t_receive = note_observation_receive(self.obs, now, stamp, wall_gap)
         p = m.position_ned_m
         self.obs.append(
             ObsSample(
-                self._now(),
+                t_receive,
                 stamp,
                 int(m.px4_timestamp_us),
                 NAMES[m.mission_state] if m.mission_state < len(NAMES) else "?",

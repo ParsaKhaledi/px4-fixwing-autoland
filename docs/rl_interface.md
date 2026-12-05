@@ -108,6 +108,8 @@ counted in `RlStatus.rejected_cmds` and `last_reject_reason`.
 
 Clamped commands are accepted with reason `OK_CLAMPED` and the clamped field names are logged.
 
+A sim-time timer that is catching up after missing `/clock` fires once per overdue period and would stamp those fires in the past (`STALE`, and the same gap on an observation is the grader's delay). The RL client and the observation publisher drop those fires. The fire that jumps to the live clock is the one that is published. `max_command_age_s` stays 0.3 s.
+
 ## Handshake
 
 ![RL handshake](assets/rl_sequence.png)

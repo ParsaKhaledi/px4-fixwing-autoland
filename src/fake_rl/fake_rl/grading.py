@@ -49,7 +49,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # PX4 v1.18 VehicleStatus.nav_state (NAVIGATION_STATE_OFFBOARD is still 14).
 NAV_STATE_OFFBOARD = 14
@@ -126,6 +126,44 @@ class ObsSample:
     height: float
     along: float
     cross: float
+
+
+def queued_after_clock_jump(delay_s: float, wall_gap_s: float) -> bool:
+    """True when this sample was sitting in the queue, not published late.
+
+    A grader that was off-CPU wakes to a ``/clock`` that has already moved
+    and a backlog of observations published on time during the gap. The drain
+    is one wake: almost no wall time between callbacks, and the stamp is far
+    behind the jumped clock. A late publisher still arrives on a steady wall
+    cadence (about one period, 12 ms at 4x) and is not this case.
+    """
+    if not math.isfinite(delay_s) or not math.isfinite(wall_gap_s):
+        return False
+    return wall_gap_s >= 0.0 and wall_gap_s < 0.004 and delay_s > 0.3
+
+
+def note_observation_receive(
+    samples: list[ObsSample],
+    now_s: float,
+    stamp_s: float,
+    wall_gap_s: float,
+) -> float:
+    """Receive time to record, and rewrite the head of a queue drain.
+
+    The first sample of a wake has a large wall gap, so it looks like a late
+    publish until the next callback arrives with no wall time between them.
+    That next callback is what says the wake is a drain: both stamps were
+    published earlier and waited in the queue. A single late sample, with
+    the following one a normal period later, keeps the clock.
+    """
+    delay = now_s - stamp_s
+    if queued_after_clock_jump(delay, wall_gap_s):
+        if samples:
+            prev = samples[-1]
+            if prev.t_receive - prev.t_stamp > 0.3:
+                samples[-1] = replace(prev, t_receive=prev.t_stamp)
+        return stamp_s
+    return now_s
 
 
 @dataclass

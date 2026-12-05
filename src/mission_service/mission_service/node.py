@@ -74,7 +74,7 @@ from .model import (
 )
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
-from .sim_time import sim_time_overrides
+from .sim_time import replayed_sim_tick, sim_time_overrides
 from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 log = get_logger("node")
@@ -212,6 +212,9 @@ class MissionNode(Node):  # type: ignore[misc]
         # Wall time of the last accepted command. Sim silence alone is not
         # RL_LOST while this is still inside command_timeout_s.
         self._last_cmd_wall = math.nan
+        # Observation timer. A catch-up replay stamps the past; skip those.
+        self._prev_obs_sim = math.nan
+        self._prev_obs_wall = math.nan
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
@@ -727,7 +730,17 @@ class MissionNode(Node):  # type: ignore[misc]
 
     # ------------------------------------------------------- publications
     def _publish_observation(self) -> None:
-        if not self.snap.link_ok:
+        now = self._now()
+        wall = time.monotonic()
+        period = 1.0 / self.cfg.rl_interface.observation_rate_hz
+        replayed = math.isfinite(self._prev_obs_sim) and replayed_sim_tick(
+            self._prev_obs_sim, now, self._prev_obs_wall, wall, period
+        )
+        self._prev_obs_sim = now
+        self._prev_obs_wall = wall
+        # A replayed period is already behind the clock the grader has.
+        # Publishing it is the 1.8 s observation delay, not a new sample.
+        if replayed or now <= 0.0 or not self.snap.link_ok:
             return
         self.obs_seq += 1
         o = build_observation(

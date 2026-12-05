@@ -15,6 +15,8 @@ from fake_rl.grading import (
     fit_circle,
     grade,
     grade_short_pair,
+    note_observation_receive,
+    queued_after_clock_jump,
 )
 from mission_service.health import HealthBeacon, is_healthy
 
@@ -194,6 +196,32 @@ def test_grade_accepts_a_single_subsecond_delay():
     st = statuses("TAKEOFF", "LOITER_WAIT_RL")
     slow = circle_obs("LOITER_WAIT_RL", 0.0, delay=0.708)
     assert grade("integration", st, slow, 120, 80, True, Tolerances()).checks["obs_delay_bounded"]
+
+
+def _sample(receive: float, stamp: float) -> ObsSample:
+    return ObsSample(receive, stamp, 1, "RL_GUIDED_APPROACH", 0.0, 0.0, 30.0, 400.0, 0.0)
+
+
+def test_queue_drained_after_a_clock_jump_is_not_observation_delay():
+    # 13b3df0 e2e-rl: grader clock already at 125.6, oldest queued stamp 123.8.
+    # The first callback has the stall's wall gap. The rest share the wake.
+    samples: list[ObsSample] = []
+    now = 125.608
+    first = note_observation_receive(samples, now, 123.800, wall_gap_s=0.454)
+    samples.append(_sample(first, 123.800))
+    assert first == pytest.approx(125.608)
+    for stamp in (123.852, 124.000, 124.252):
+        got = note_observation_receive(samples, now, stamp, wall_gap_s=0.001)
+        samples.append(_sample(got, stamp))
+        assert got == pytest.approx(stamp)
+    # The head is rewritten once the next callback shows this wake is a drain.
+    assert samples[0].t_receive == pytest.approx(123.800)
+    assert max(s.t_receive - s.t_stamp for s in samples) == pytest.approx(0.0)
+    # A late stamp on a steady cadence is still late. The cap stays 1 s.
+    assert not queued_after_clock_jump(1.808, 0.012)
+    steady: list[ObsSample] = []
+    late = note_observation_receive(steady, 125.608, 123.800, wall_gap_s=0.012)
+    assert late == pytest.approx(125.608)
 
 
 def test_grade_timestamp_checks():
