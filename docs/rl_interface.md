@@ -160,8 +160,11 @@ one is in progress returns `success=false` and `message=BUSY`. On success
 `message` is `ready`: the new PX4 is on the ground within 5 m of
 `PX4_HOME_LAT/LON` (the pad), and so is the MAVLink home. Being within 5 m
 of whatever home the new EKF latched is not enough. The link is fresh,
-ground setup has passed, and the mission is in preflight (`detail=ok`) or
-already arming. `TIMEOUT` means that did not happen within 60 s of wall
+ground setup has passed, and the mission is still in preflight
+(`detail=ok`). It does not arm until that reply has gone out: the ARM
+state can be a single tick, shorter than the waiter's poll, and a takeoff
+started inside the call is not a second flight. `TIMEOUT` means that did
+not happen within 60 s of wall
 time. Shutdown and the model delete are under a second. The rest of
 `ready` is the new autopilot: `px4-rc.gzsim` sleeps 1 s after the spawn,
 then preflight waits for a global position. The first measured boot-to-arm

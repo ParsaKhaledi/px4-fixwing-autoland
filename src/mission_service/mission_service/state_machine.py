@@ -152,6 +152,13 @@ class MissionStateMachine:
         # Does not consume px4_restarts.
         self._reset_latched = False
         self.vehicle_generation = 0
+        # While set, preflight may reach detail "ok" and must not arm. The
+        # reset service's poll is 50 ms and the ARM state can be one tick, so
+        # leaving preflight in the same step is shorter than the waiter. The
+        # node clears this once it has sampled the pad; the next step still
+        # waits one tick so the service reply is out before takeoff.
+        self.defer_arm = False
+        self._arm_release_ticks = 0
 
     # ------------------------------------------------------------------ helpers
     def _go(self, new: MissionState, now: float, reason: str) -> None:
@@ -535,6 +542,16 @@ class MissionStateMachine:
         self.detail = "waiting:" + ",".join(failed) if failed else "ok"
         if not failed:
             self._loiter_lat, self._loiter_lon = self.loiter_center(snap)
+            if self.defer_arm:
+                # Stay here until the reset waiter has seen the pad. Each
+                # held step reloads the release delay so the first step after
+                # the waiter clears the flag cannot arm in the same turn as
+                # the service reply.
+                self._arm_release_ticks = 1
+                return
+            if self._arm_release_ticks > 0:
+                self._arm_release_ticks -= 1
+                return
             self._go(S.ARM, now, "PREFLIGHT_OK")
             return
         if self._elapsed(now) > cfg.timeouts.preflight_s:

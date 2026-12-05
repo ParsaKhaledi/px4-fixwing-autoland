@@ -666,6 +666,23 @@ def _reset_then_restore(sm, snap, t0):
     assert sm.px4_restarts == before
 
 
+def test_defer_arm_holds_preflight_until_the_waiter_has_replied(cfg):
+    """The reset poll is 50 ms. Leaving preflight in the same step misses it."""
+    sm = sm_factory(cfg)
+    sm.defer_arm = True
+    sm.step(ground_snap(0.0))
+    sm.step(ground_snap(1.0))
+    assert sm.state == S.PREFLIGHT_CHECKS
+    assert sm.detail == "ok"
+    assert not commands(sm.step(ground_snap(1.1)))
+    sm.defer_arm = False
+    # The step that was waiting on the lock must not arm in the same turn.
+    sm.step(ground_snap(1.2))
+    assert sm.state == S.PREFLIGHT_CHECKS
+    sm.step(ground_snap(1.3))
+    assert sm.state == S.ARM
+
+
 def test_reset_from_approach_is_not_a_refusal(cfg):
     sm, air = _to_short_approach(cfg)
     _reset_then_restore(sm, air, 5.0)

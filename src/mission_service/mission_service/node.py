@@ -486,6 +486,7 @@ class MissionNode(Node):  # type: ignore[misc]
                 resp.message = "BUSY"
                 return resp
             self._reset_inflight = True
+            self.sm.defer_arm = True
             self._reset_block_status = True
             self.last_status_rx = -1e9
             saved_setup = self.snap.ground_setup_ok
@@ -553,6 +554,9 @@ class MissionNode(Node):  # type: ignore[misc]
                     home_pad_m, pose_pad_m = self._pad_distances()
                     resp.success = True
                     resp.message = "ready"
+                    # Preflight stays put for one more tick after this returns,
+                    # so the reply is out before the machine arms.
+                    self.sm.defer_arm = False
                     event(
                         log,
                         "training_reset",
@@ -587,6 +591,9 @@ class MissionNode(Node):  # type: ignore[misc]
             with self.lock:
                 self._reset_inflight = False
                 self._reset_block_status = False
+                if not resp.success:
+                    self.sm.defer_arm = False
+                    self.sm._arm_release_ticks = 0
 
     def _pad_distances(self) -> tuple[float | None, float | None]:
         snap = self.snap
