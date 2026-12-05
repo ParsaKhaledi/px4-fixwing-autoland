@@ -21,6 +21,7 @@ import json
 import math
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -151,11 +152,19 @@ class RlServiceNode(Node):  # type: ignore[misc]
             "phases": [{"t_s": round(t, 2), "phase": p} for t, p in self.client.phase_log],
             "t_s": round(now, 2),
         }
-        try:
-            self._report_path.parent.mkdir(parents=True, exist_ok=True)
-            self._report_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        except OSError as exc:
-            _log("report_write_failed", error=str(exc))
+        # The timer thread is the command publisher. A slow artifact write
+        # (the ff52f19 e2e-rl gap opened on this report) must not hold it.
+        path = self._report_path
+        text = json.dumps(data, indent=2)
+
+        def _write() -> None:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            except OSError as exc:
+                _log("report_write_failed", error=str(exc))
+
+        threading.Thread(target=_write, name="rl_service_report", daemon=True).start()
 
 
 def main(argv: list[str] | None = None) -> int:

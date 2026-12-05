@@ -141,7 +141,7 @@ which then loiters (each counts as one attempt).
 | No TAKEOVER within `takeover_timeout_s` (120 s) of loiter capture | keep loitering until then, then the final action (default **RTL**) |
 | TAKEOVER, but no valid commands within 0.5 s | takeover cancelled; still waiting in loiter |
 | Offboard switch refused (retries exhausted) | takeover cancelled, hold here |
-| No valid command for `command_timeout_s` (0.5 s) while in control | `FAILSAFE_LOITER` (`RL_LOST:<last reason>`): PX4 loiters at the current point |
+| No valid command for `command_timeout_s` (0.5 s) on both the sim clock and the wall clock while in control | `FAILSAFE_LOITER` (`RL_LOST:<last reason>`): PX4 loiters at the current point. Sim time alone crossing 0.5 s while the wall clock has not is the RL process not being scheduled, not a quiet policy |
 | `ABORT` / `RELEASE` | `FAILSAFE_LOITER` |
 | PX4 leaves Offboard by itself (its own failsafe, e.g. `COM_OF_LOSS_T`) | the mission does not fight it: `FAILSAFE_LOITER` |
 | More than `geofence_radius_m` (2 km) from touchdown | `FAILSAFE_LOITER` (`GEOFENCE`) |

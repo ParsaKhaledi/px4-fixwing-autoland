@@ -75,7 +75,7 @@ from .model import (
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
 from .sim_time import sim_time_overrides
-from .state_machine import MissionStateMachine, forgive_unscheduled_silence
+from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 log = get_logger("node")
 px4_log = get_logger("px4")
@@ -209,6 +209,9 @@ class MissionNode(Node):  # type: ignore[misc]
         # that just landed must not become the next pattern's origin.
         self._require_mavlink_home = False
         self._prev_tick_sim = math.nan
+        # Wall time of the last accepted command. Sim silence alone is not
+        # RL_LOST while this is still inside command_timeout_s.
+        self._last_cmd_wall = math.nan
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
@@ -402,9 +405,19 @@ class MissionNode(Node):  # type: ignore[misc]
         self.sm.last_valid_cmd_s = forgive_unscheduled_silence(self.sm.last_valid_cmd_s, gap, tick_s)
         self.sm.takeover.last_valid_s = forgive_unscheduled_silence(self.sm.takeover.last_valid_s, gap, tick_s)
 
+    def _forgive_peer_stall(self, now: float) -> None:
+        """The RL process, not this one, was off the CPU. See forgive_peer_stall."""
+        if not math.isfinite(self._last_cmd_wall):
+            return
+        wall_gap = time.monotonic() - self._last_cmd_wall
+        timeout = self.cfg.rl_interface.command_timeout_s
+        self.sm.last_valid_cmd_s = forgive_peer_stall(self.sm.last_valid_cmd_s, now, wall_gap, timeout)
+        self.sm.takeover.last_valid_s = forgive_peer_stall(self.sm.takeover.last_valid_s, now, wall_gap, timeout)
+
     def _tick(self) -> None:
         now = self._now()
         self._forgive_tick_gap(now)
+        self._forgive_peer_stall(now)
         self.snap.now_s = now
         if self._reset_block_status:
             self.snap.link_ok = False
@@ -413,11 +426,14 @@ class MissionNode(Node):  # type: ignore[misc]
         with self.lock:
             reqs, cmds = self.req_buf, self.cmd_buf
             self.req_buf, self.cmd_buf = [], []
+            before_cmd = self.sm.last_valid_cmd_s
             try:
                 actions = self.sm.step(self.snap, reqs, cmds)
             except Exception:  # never let a logic bug kill the node silently
                 log.exception("state machine step failed")
                 raise
+            if self.sm.last_valid_cmd_s != before_cmd and math.isfinite(self.sm.last_valid_cmd_s):
+                self._last_cmd_wall = time.monotonic()
         for act in actions:
             self._execute(act)
         if self.sm.state != self.last_state:

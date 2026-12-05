@@ -28,7 +28,7 @@ from mission_service.model import (
     SetOffboardStream,
     VehicleSnapshot,
 )
-from mission_service.state_machine import MissionStateMachine, forgive_unscheduled_silence
+from mission_service.state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 pytestmark = pytest.mark.unit
 S = MissionState
@@ -288,6 +288,29 @@ def test_forgive_unscheduled_silence_leaves_a_normal_tick_alone():
     assert forgive_unscheduled_silence(10.0, 0.05, 0.05) == 10.0
     assert forgive_unscheduled_silence(10.0, 0.66, 0.05) == pytest.approx(10.61)
     assert math.isnan(forgive_unscheduled_silence(float("nan"), 0.66, 0.05))
+
+
+def test_peer_stall_is_not_rl_silence(cfg):
+    # CI e2e-rl on ff52f19: the mission kept ticking, the RL process did not.
+    # 0.60 s of sim passed in 0.14 s of wall, then one fresh command. That
+    # must not leave Offboard. A stall that also lasts 0.5 s of wall still does.
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    t0 = snap.now_s
+    timeout = cfg.rl_interface.command_timeout_s
+    stalled = forgive_peer_stall(sm.last_valid_cmd_s, t0 + 0.60, 0.14, timeout)
+    sm.last_valid_cmd_s = stalled
+    sm.step(replace(snap, now_s=t0 + 0.60))
+    assert sm.state == S.RL_GUIDED_APPROACH
+    sm.last_valid_cmd_s = forgive_peer_stall(t0, t0 + 0.60, 0.60, timeout)
+    sm.step(replace(snap, now_s=t0 + 0.60))
+    assert sm.state == S.FAILSAFE_LOITER and sm.detail.startswith("RL_LOST")
+
+
+def test_forgive_peer_stall_matches_the_wall_gap():
+    assert forgive_peer_stall(10.0, 10.60, 0.14, 0.5) == pytest.approx(10.46)
+    assert forgive_peer_stall(10.0, 10.60, 0.60, 0.5) == 10.0
+    assert forgive_peer_stall(10.0, 10.20, 0.10, 0.5) == 10.0
 
 
 def test_rl_silence_in_approach_goes_to_failsafe_loiter_then_rtl(cfg):

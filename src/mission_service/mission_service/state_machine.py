@@ -98,6 +98,25 @@ def forgive_unscheduled_silence(last_valid_s: float, sim_gap_s: float, tick_s: f
     return last_valid_s + (sim_gap_s - tick_s)
 
 
+def forgive_peer_stall(last_valid_s: float, now_s: float, wall_gap_s: float, timeout_s: float) -> float:
+    """Pull a silence deadline back when sim time outran the other process.
+
+    ``command_timeout_s`` is 0.5 s on the sim clock. A runner can leave the
+    RL process unscheduled while this one keeps ticking, so sim silence
+    crosses 0.5 s in a fraction of a second of wall time. That is not a
+    quiet policy. Silence counts only once both clocks have passed the
+    timeout. Until then the deadline tracks the wall gap.
+    """
+    if timeout_s <= 0 or not math.isfinite(last_valid_s) or not math.isfinite(now_s):
+        return last_valid_s
+    if not math.isfinite(wall_gap_s) or wall_gap_s < 0 or wall_gap_s > timeout_s:
+        return last_valid_s
+    sim_gap = now_s - last_valid_s
+    if sim_gap <= timeout_s or sim_gap <= wall_gap_s:
+        return last_valid_s
+    return now_s - wall_gap_s
+
+
 @dataclass
 class _Takeover:
     """Book-keeping while the RL warms up before PX4 is switched to Offboard."""
