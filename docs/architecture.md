@@ -2,7 +2,9 @@
 
 The stack is PX4 SITL and Gazebo behind the Micro XRCE-DDS agent. The mission
 service is the only component that commands PX4. The RL, when one is running,
-talks only to the mission service.
+talks only to the mission service. The shipped profile is `short`: takeoff
+straight into an uploaded east-west mission, then the PX4 landing. `demo` is
+the loiter-then-RTL path in the state table below. `rl` is the Offboard landing.
 
 ```mermaid
 flowchart LR

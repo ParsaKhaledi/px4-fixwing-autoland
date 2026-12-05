@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import socket
 import sys
 import threading
 import time
@@ -34,7 +35,8 @@ from px4_msgs.msg import (  # type: ignore[import-not-found]
     VehicleStatus,
     Wind,
 )
-from rclpy.executors import ExternalShutdownException  # type: ignore[import-not-found]
+from rclpy.callback_groups import ReentrantCallbackGroup  # type: ignore[import-not-found]
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor  # type: ignore[import-not-found]
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import (  # type: ignore[import-not-found]
     DurabilityPolicy,
@@ -42,6 +44,7 @@ from rclpy.qos import (  # type: ignore[import-not-found]
     QoSProfile,
     ReliabilityPolicy,
 )
+from std_srvs.srv import Trigger  # type: ignore[import-not-found]
 
 from rl_landing_interfaces.msg import (  # type: ignore[import-not-found]
     LandingTarget,
@@ -51,16 +54,17 @@ from rl_landing_interfaces.msg import (  # type: ignore[import-not-found]
     RlStatus,
 )
 
-from . import __version__, topics
+from . import __version__, geo, topics
 from . import px4_bridge as bridge
 from .config import ConfigError, MissionConfig, load_config
 from .health import HealthBeacon
-from .landing_pattern import build_landing_pattern, build_px4_land_mission
+from .landing_pattern import build_landing_pattern, build_px4_land_mission, build_short_mission, touchdown_latlon
 from .logging_setup import event, get_logger, setup_logging
 from .mavlink_link import MavlinkError, MavlinkLink
 from .model import (
     ForwardSetpoint,
     FwSetpoint,
+    MissionState,
     Px4Command,
     RequestGroundSetup,
     RlCommandIn,
@@ -70,8 +74,8 @@ from .model import (
 )
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
-from .sim_time import sim_time_overrides
-from .state_machine import MissionStateMachine
+from .sim_time import replayed_sim_tick, sim_time_overrides
+from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 log = get_logger("node")
 px4_log = get_logger("px4")
@@ -95,8 +99,87 @@ LATCHED_QOS = QoSProfile(
     history=HistoryPolicy.KEEP_LAST,
     depth=1,
 )
+# Status is published at 2 Hz. A late grader (the short takeoff lasts about
+# two wall-seconds at 4x) still needs TAKEOFF. Transient-local depth holds
+# about two minutes of that stream for a subscriber that joins mid-flight.
+STATUS_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE,
+    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+    history=HistoryPolicy.KEEP_LAST,
+    depth=300,
+)
 TICK_HZ = 20.0
 OFFBOARD_STREAM_HZ = 20.0
+# Wall-clock wait for a fresh autopilot after /rl_landing/reset. Not sim time:
+# the clock can pause while PX4 is down. Shutdown and the model delete are
+# under a second. The rest is the new PX4: px4-rc.gzsim sleeps 1 s after the
+# spawn, then the EKF has to publish a global position. The first short flight
+# on this branch needed about 21 s of wall time from process start to
+# PREFLIGHT_OK. A hot respawn has also reported GPS horizontal drift, so the
+# cap sits above that first-boot measurement.
+RESET_READY_WALL_S = 60.0
+# Aircraft and MAVLink home must both be this close to PX4_HOME_*, the pad.
+# "Within 5 m of the new EKF home" accepts a landing-site latch.
+RESET_POSE_M = 5.0
+RESET_SPEED_MPS = 1.0
+# A later home_position that jumps by more than this is not a new spawn.
+# The short pattern and the observation frame stay on the home used at arm.
+HOME_JUMP_M = 50.0
+SIM_RESET_ADDR = "SIM_RESET_ADDR"
+
+
+def pad_latlon() -> tuple[float, float]:
+    """``PX4_HOME_LAT/LON`` from the environment. Non-finite when unset or junk."""
+    try:
+        return float(os.environ["PX4_HOME_LAT"]), float(os.environ["PX4_HOME_LON"])
+    except (KeyError, ValueError):
+        return float("nan"), float("nan")
+
+
+def metres_from_pad(lat_deg: float, lon_deg: float) -> float:
+    """Horizontal metres from ``PX4_HOME_*``. NaN when either side is unknown."""
+    pad_lat, pad_lon = pad_latlon()
+    if not all(math.isfinite(v) for v in (lat_deg, lon_deg, pad_lat, pad_lon)):
+        return float("nan")
+    return geo.home_jump_m(pad_lat, pad_lon, lat_deg, lon_deg)
+
+
+def logged_metres_from_pad(lat_deg: float, lon_deg: float) -> float | None:
+    """Same distance, rounded, or None when it cannot be computed."""
+    metres = metres_from_pad(lat_deg, lon_deg)
+    if not math.isfinite(metres):
+        return None
+    return round(metres, 1)
+
+
+def call_sim_reset(addr: str, timeout_s: float = 25.0) -> tuple[bool, str]:
+    """Ask the px4_sitl reset listener to shut PX4 down and delete the model.
+
+    One line in, one line out: ``RESET`` → ``OK``, ``BUSY``, or ``FAILED ...``.
+    The listener then releases the entrypoint, which spawns a new cessna.
+    """
+    host, sep, port_s = addr.rpartition(":")
+    if not sep:
+        return False, "FAILED bad address"
+    try:
+        port = int(port_s)
+        with socket.create_connection((host, port), timeout=timeout_s) as sock:
+            sock.settimeout(timeout_s)
+            sock.sendall(b"RESET\n")
+            data = b""
+            while b"\n" not in data:
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError as exc:
+        return False, f"FAILED {exc}"
+    line = data.decode("utf-8", errors="replace").strip()
+    if line == "OK":
+        return True, "OK"
+    if line == "BUSY":
+        return False, "BUSY"
+    return False, line or "FAILED"
 
 
 class MissionNode(Node):  # type: ignore[misc]
@@ -119,22 +202,25 @@ class MissionNode(Node):  # type: ignore[misc]
         self.obs_seq = 0
         self.last_state = self.sm.state
         self.ground_thread: threading.Thread | None = None
+        self._reset_inflight = False
+        self._reset_block_status = False
+        # Set for the whole reset until MAVLink reads the new PX4's home.
+        # DDS home_position is one-shot and a queued sample from the aircraft
+        # that just landed must not become the next pattern's origin.
+        self._require_mavlink_home = False
+        self._prev_tick_sim = math.nan
+        # Wall time of the last accepted command. Sim silence alone is not
+        # RL_LOST while this is still inside command_timeout_s.
+        self._last_cmd_wall = math.nan
+        # Observation timer. A catch-up replay stamps the past; skip those.
+        self._prev_obs_sim = math.nan
+        self._prev_obs_wall = math.nan
         self.artifacts = Path(os.environ.get("ARTIFACTS_DIR", "/artifacts")) / run_id
 
         sub = self.create_subscription
         sub(VehicleStatus, topics.VEHICLE_STATUS, self._on_status, PX4_QOS)
-        sub(
-            VehicleLocalPosition,
-            topics.VEHICLE_LOCAL_POSITION,
-            lambda m: bridge.apply_local_position(self.snap, m),
-            PX4_QOS,
-        )
-        sub(
-            VehicleGlobalPosition,
-            topics.VEHICLE_GLOBAL_POSITION,
-            lambda m: bridge.apply_global_position(self.snap, m),
-            PX4_QOS,
-        )
+        sub(VehicleLocalPosition, topics.VEHICLE_LOCAL_POSITION, self._on_local, PX4_QOS)
+        sub(VehicleGlobalPosition, topics.VEHICLE_GLOBAL_POSITION, self._on_global, PX4_QOS)
         sub(VehicleAttitude, topics.VEHICLE_ATTITUDE, lambda m: bridge.apply_attitude(self.snap, m), PX4_QOS)
         sub(VehicleOdometry, topics.VEHICLE_ODOMETRY, lambda m: bridge.apply_odometry(self.snap, m), PX4_QOS)
         sub(
@@ -143,7 +229,7 @@ class MissionNode(Node):  # type: ignore[misc]
             lambda m: bridge.apply_land_detected(self.snap, m),
             PX4_QOS,
         )
-        sub(HomePosition, topics.HOME_POSITION, lambda m: bridge.apply_home(self.snap, m), PX4_QOS)
+        sub(HomePosition, topics.HOME_POSITION, self._on_home, PX4_QOS)
         sub(AirspeedValidated, topics.AIRSPEED_VALIDATED, lambda m: bridge.apply_airspeed(self.snap, m), PX4_QOS)
         sub(Wind, topics.WIND, lambda m: bridge.apply_wind(self.snap, m), PX4_QOS)
         sub(MissionResult, topics.MISSION_RESULT, lambda m: bridge.apply_mission_result(self.snap, m), PX4_QOS)
@@ -163,9 +249,15 @@ class MissionNode(Node):  # type: ignore[misc]
         self.pub_lat = pub(FixedWingLateralSetpoint, topics.FW_LATERAL_SETPOINT, PX4_QOS)
         self.pub_lon = pub(FixedWingLongitudinalSetpoint, topics.FW_LONGITUDINAL_SETPOINT, PX4_QOS)
         self.pub_obs = pub(RlObservation, topics.RL_OBSERVATION, RL_QOS)
-        self.pub_status = pub(RlStatus, topics.RL_STATUS, RL_QOS)
+        self.pub_status = pub(RlStatus, topics.RL_STATUS, STATUS_QOS)
         self.pub_target = pub(LandingTarget, topics.RL_LANDING_TARGET, LATCHED_QOS)
-        self.target_published_alt: float | None = None
+        self.target_published: tuple[float, float, float] | None = None
+        self.create_service(
+            Trigger,
+            "/rl_landing/reset",
+            self._on_reset,
+            callback_group=ReentrantCallbackGroup(),
+        )
 
         self.create_timer(1.0 / TICK_HZ, self._tick)
         self.create_timer(1.0 / OFFBOARD_STREAM_HZ, self._stream_offboard)
@@ -178,8 +270,102 @@ class MissionNode(Node):  # type: ignore[misc]
         return self.get_clock().now().nanoseconds * 1e-9
 
     def _on_status(self, msg: Any) -> None:
+        if self._reset_block_status:
+            return
         bridge.apply_vehicle_status(self.snap, msg)
         self.last_status_rx = time.monotonic()
+
+    def _on_local(self, msg: Any) -> None:
+        # A sample queued while PX4 is down is still the aircraft that just landed.
+        if self._reset_block_status or self._require_mavlink_home:
+            return
+        bridge.apply_local_position(self.snap, msg)
+
+    def _on_global(self, msg: Any) -> None:
+        if self._reset_block_status or self._require_mavlink_home:
+            return
+        if bool(getattr(msg, "lat_lon_valid", False)) and self._far_fix(float(msg.lat), float(msg.lon)):
+            # One sample from the aircraft that just landed, or a queued copy of it.
+            # A real flight moves a few metres per sample, so this does not clip the leg.
+            return
+        bridge.apply_global_position(self.snap, msg)
+
+    def _far_fix(self, lat_deg: float, lon_deg: float) -> bool:
+        """True when this fix is not a continuation of the pose we are tracking.
+
+        After a reset the pose is cleared, so the only reference is the new home,
+        and only while that reset is still in progress. In flight the reference
+        is the previous fix.
+        """
+        snap = self.snap
+        if math.isfinite(snap.lat_deg) and math.isfinite(snap.lon_deg):
+            return geo.home_jump_m(snap.lat_deg, snap.lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+        if self._reset_inflight and snap.home_valid and math.isfinite(snap.home_lat_deg):
+            return geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+        return False
+
+    def _invalidate_pose(self) -> None:
+        """Drop the previous aircraft's fix so the 5 m spawn check waits for the new one."""
+        snap = self.snap
+        snap.lat_deg = float("nan")
+        snap.lon_deg = float("nan")
+        snap.alt_amsl_m = float("nan")
+        snap.xy_valid = False
+        snap.z_valid = False
+        snap.v_xy_valid = False
+        snap.xy_global = False
+        snap.vel_ned_mps = (float("nan"), float("nan"), float("nan"))
+        snap.eph_m = float("nan")
+        snap.epv_m = float("nan")
+
+    def _pose_tuple(self) -> tuple[Any, ...]:
+        snap = self.snap
+        return (
+            snap.lat_deg,
+            snap.lon_deg,
+            snap.alt_amsl_m,
+            snap.xy_valid,
+            snap.z_valid,
+            snap.v_xy_valid,
+            snap.xy_global,
+            snap.vel_ned_mps,
+            snap.eph_m,
+            snap.epv_m,
+        )
+
+    def _restore_pose(self, saved: tuple[Any, ...]) -> None:
+        snap = self.snap
+        (
+            snap.lat_deg,
+            snap.lon_deg,
+            snap.alt_amsl_m,
+            snap.xy_valid,
+            snap.z_valid,
+            snap.v_xy_valid,
+            snap.xy_global,
+            snap.vel_ned_mps,
+            snap.eph_m,
+            snap.epv_m,
+        ) = saved
+
+    def _on_home(self, msg: Any) -> None:
+        """Keep the armed home. A fix that jumps is the landing site, not a new spawn."""
+        if self._reset_block_status or self._require_mavlink_home:
+            return
+        if not (bool(msg.valid_hpos) and bool(msg.valid_alt)):
+            return
+        lat, lon, alt = float(msg.lat), float(msg.lon), float(msg.alt)
+        snap = self.snap
+        if (
+            snap.home_valid
+            and math.isfinite(snap.home_lat_deg)
+            and math.isfinite(snap.home_lon_deg)
+            and geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat, lon) > HOME_JUMP_M
+        ):
+            event(log, "home_update_ignored", lat_deg=lat, lon_deg=lon, jump_m=HOME_JUMP_M)
+            return
+        snap.home_valid = True
+        snap.home_lat_deg, snap.home_lon_deg, snap.home_alt_amsl_m = lat, lon, alt
 
     def _on_ack(self, msg: Any) -> None:
         event(px4_log, "px4_command_ack", command=int(msg.command), result=int(msg.result))
@@ -211,17 +397,46 @@ class MissionNode(Node):  # type: ignore[misc]
             self.req_buf.append(RlRequestIn(self._now(), int(msg.request), str(msg.session_id), str(msg.rl_name)))
 
     # ------------------------------------------------------------ main tick
+    def _forgive_tick_gap(self, now: float) -> None:
+        """A missed run of ticks is not the RL going quiet. See forgive_unscheduled_silence."""
+        prev = self._prev_tick_sim
+        self._prev_tick_sim = now
+        if not math.isfinite(prev):
+            return
+        gap = now - prev
+        tick_s = 1.0 / TICK_HZ
+        self.sm.last_valid_cmd_s = forgive_unscheduled_silence(self.sm.last_valid_cmd_s, gap, tick_s)
+        self.sm.takeover.last_valid_s = forgive_unscheduled_silence(self.sm.takeover.last_valid_s, gap, tick_s)
+
+    def _forgive_peer_stall(self, now: float) -> None:
+        """The RL process, not this one, was off the CPU. See forgive_peer_stall."""
+        if not math.isfinite(self._last_cmd_wall):
+            return
+        wall_gap = time.monotonic() - self._last_cmd_wall
+        timeout = self.cfg.rl_interface.command_timeout_s
+        self.sm.last_valid_cmd_s = forgive_peer_stall(self.sm.last_valid_cmd_s, now, wall_gap, timeout)
+        self.sm.takeover.last_valid_s = forgive_peer_stall(self.sm.takeover.last_valid_s, now, wall_gap, timeout)
+
     def _tick(self) -> None:
-        self.snap.now_s = self._now()
-        self.snap.link_ok = (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
+        now = self._now()
+        self._forgive_tick_gap(now)
+        self._forgive_peer_stall(now)
+        self.snap.now_s = now
+        if self._reset_block_status:
+            self.snap.link_ok = False
+        else:
+            self.snap.link_ok = (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
         with self.lock:
             reqs, cmds = self.req_buf, self.cmd_buf
             self.req_buf, self.cmd_buf = [], []
-        try:
-            actions = self.sm.step(self.snap, reqs, cmds)
-        except Exception:  # never let a logic bug kill the node silently
-            log.exception("state machine step failed")
-            raise
+            before_cmd = self.sm.last_valid_cmd_s
+            try:
+                actions = self.sm.step(self.snap, reqs, cmds)
+            except Exception:  # never let a logic bug kill the node silently
+                log.exception("state machine step failed")
+                raise
+            if self.sm.last_valid_cmd_s != before_cmd and math.isfinite(self.sm.last_valid_cmd_s):
+                self._last_cmd_wall = time.monotonic()
         for act in actions:
             self._execute(act)
         if self.sm.state != self.last_state:
@@ -252,7 +467,12 @@ class MissionNode(Node):  # type: ignore[misc]
                 self.pub_lat.publish(lat)
                 self.pub_lon.publish(lon)
         elif isinstance(act, RequestGroundSetup):
-            self._start_ground_setup()
+            if self.ground_thread and self.ground_thread.is_alive():
+                # A reset during upload must not open a second MAVLink session.
+                # Leave the flag clear so preflight asks again when this one ends.
+                self.sm._ground_setup_requested = False
+            else:
+                self._start_ground_setup()
 
     def _stream_offboard(self) -> None:
         """Offboard heartbeat + re-publish last setpoint so PX4 never sees a gap."""
@@ -269,10 +489,162 @@ class MissionNode(Node):  # type: ignore[misc]
         if self.ground_thread and self.ground_thread.is_alive():
             return
         self.snap.ground_setup_ok = None
-        self.ground_thread = threading.Thread(target=self._ground_setup, daemon=True)
+        gen = self.sm.vehicle_generation
+        self.ground_thread = threading.Thread(target=self._ground_setup, args=(gen,), daemon=True)
         self.ground_thread.start()
 
-    def _ground_setup(self) -> None:
+    def _on_reset(self, _req: Trigger.Request, resp: Trigger.Response) -> Trigger.Response:
+        """POSIX shutdown, delete the model, wait until preflight can arm.
+
+        Valid in the air. ``message`` is ``ready``, ``BUSY``, ``TIMEOUT`` or ``FAILED``.
+        The wait is wall time: sim time can pause across the PX4 gap.
+        """
+        with self.lock:
+            if self._reset_inflight or self.sm.request_reset() == "BUSY":
+                resp.success = False
+                resp.message = "BUSY"
+                return resp
+            self._reset_inflight = True
+            self.sm.defer_arm = True
+            self._reset_block_status = True
+            self.last_status_rx = -1e9
+            saved_setup = self.snap.ground_setup_ok
+            saved_detail = self.snap.ground_setup_detail
+            saved_home = (
+                self.snap.home_lat_deg,
+                self.snap.home_lon_deg,
+                self.snap.home_alt_amsl_m,
+                self.snap.home_valid,
+            )
+            saved_pose = self._pose_tuple()
+            self.snap.ground_setup_ok = None
+            self.snap.ground_setup_detail = ""
+            self.snap.home_valid = False
+            self.snap.home_lat_deg = float("nan")
+            self.snap.home_lon_deg = float("nan")
+            self.snap.home_alt_amsl_m = float("nan")
+            self._require_mavlink_home = True
+            self._invalidate_pose()
+            self.snap.link_ok = False
+        addr = os.environ.get(SIM_RESET_ADDR, "px4_sitl:4599")
+        started = time.monotonic()
+        try:
+            ok, detail = call_sim_reset(addr)
+            with self.lock:
+                # Statuses from here on are the new autopilot. Keep the link
+                # down until one of those arrives, so a sample queued during
+                # the shutdown cannot look like the fresh vehicle.
+                self._reset_block_status = False
+                self.last_status_rx = -1e9
+                self.snap.link_ok = False
+            if not ok:
+                with self.lock:
+                    # No new process. Drop the latch so a still-living PX4 is
+                    # flown again instead of being treated as a fresh boot.
+                    self.sm._reset_latched = False
+                    self.sm.link_lost_since = None
+                    self.last_status_rx = time.monotonic()
+                    self.snap.link_ok = True
+                    self.snap.ground_setup_ok = saved_setup
+                    self.snap.ground_setup_detail = saved_detail
+                    (
+                        self.snap.home_lat_deg,
+                        self.snap.home_lon_deg,
+                        self.snap.home_alt_amsl_m,
+                        self.snap.home_valid,
+                    ) = saved_home
+                    self._restore_pose(saved_pose)
+                    self._require_mavlink_home = False
+                resp.success = False
+                resp.message = "BUSY" if detail == "BUSY" else "FAILED"
+                event(
+                    log,
+                    "training_reset",
+                    result=resp.message,
+                    detail=detail[:200],
+                    wall_s=round(time.monotonic() - started, 2),
+                )
+                return resp
+            deadline = time.monotonic() + RESET_READY_WALL_S
+            while time.monotonic() < deadline:
+                with self.lock:
+                    ready = self._reset_ready()
+                if ready:
+                    home_pad_m, pose_pad_m = self._pad_distances()
+                    resp.success = True
+                    resp.message = "ready"
+                    # Preflight stays put for one more tick after this returns,
+                    # so the reply is out before the machine arms.
+                    self.sm.defer_arm = False
+                    event(
+                        log,
+                        "training_reset",
+                        result="ready",
+                        wall_s=round(time.monotonic() - started, 2),
+                        home_pad_m=home_pad_m,
+                        pose_pad_m=pose_pad_m,
+                    )
+                    return resp
+                time.sleep(0.05)
+            resp.success = False
+            resp.message = "TIMEOUT"
+            with self.lock:
+                event(
+                    log,
+                    "training_reset",
+                    result="TIMEOUT",
+                    wall_s=round(time.monotonic() - started, 2),
+                    detail=self.sm.detail,
+                    home_valid=self.snap.home_valid,
+                    preflight=self.snap.preflight_checks_pass,
+                    eph_m=self.snap.eph_m,
+                    epv_m=self.snap.epv_m,
+                    position_ok=self.snap.position_ok,
+                    ground_setup=self.snap.ground_setup_ok,
+                    landed=self.snap.landed,
+                    home_pad_m=logged_metres_from_pad(self.snap.home_lat_deg, self.snap.home_lon_deg),
+                    pose_pad_m=logged_metres_from_pad(self.snap.lat_deg, self.snap.lon_deg),
+                )
+            return resp
+        finally:
+            with self.lock:
+                self._reset_inflight = False
+                self._reset_block_status = False
+                if not resp.success:
+                    self.sm.defer_arm = False
+                    self.sm._arm_release_ticks = 0
+
+    def _pad_distances(self) -> tuple[float | None, float | None]:
+        snap = self.snap
+        return (
+            logged_metres_from_pad(snap.home_lat_deg, snap.home_lon_deg),
+            logged_metres_from_pad(snap.lat_deg, snap.lon_deg),
+        )
+
+    def _reset_ready(self) -> bool:
+        """On the pad, fresh link, setup done, preflight passing or already arming.
+
+        The pad is ``PX4_HOME_*``. The home the new EKF just latched is not
+        enough: after a missed delete that home is the touchdown.
+        """
+        snap, sm = self.snap, self.sm
+        if not snap.link_ok or not snap.home_valid or not snap.landed:
+            return False
+        if snap.ground_setup_ok is not True:
+            return False
+        pad_lat, pad_lon = pad_latlon()
+        if not geo.within_horizontal_m(snap.home_lat_deg, snap.home_lon_deg, pad_lat, pad_lon, RESET_POSE_M):
+            return False
+        if not geo.within_horizontal_m(snap.lat_deg, snap.lon_deg, pad_lat, pad_lon, RESET_POSE_M):
+            return False
+        speed = snap.groundspeed_mps
+        if not math.isfinite(speed) or speed > RESET_SPEED_MPS:
+            return False
+        if sm.state == MissionState.ARM:
+            return True
+        return sm.state == MissionState.PREFLIGHT_CHECKS and sm.detail == "ok"
+
+    def _ground_setup(self, generation: int) -> None:
         """Param read-back + landing-pattern upload over MAVLink (runs in a thread)."""
         url = os.environ.get("PX4_MAVLINK_URL", "udpout:px4_sitl:14580")
         params_file = os.environ.get("PX4_PARAMS_FILE", "/px4_params/gps_only_fw.params")
@@ -299,22 +671,36 @@ class MissionNode(Node):  # type: ignore[misc]
             if self.cfg.preflight.require_mission_upload:
                 # DDS home_position_v1 is one-shot and is often published before
                 # the uXRCE writer exists, so wait briefly and then ask over MAVLink.
-                deadline = time.monotonic() + 2.0
-                while math.isnan(self.sm.touchdown_alt(self.snap)) and time.monotonic() < deadline:
-                    time.sleep(0.2)
-                if math.isnan(self.sm.touchdown_alt(self.snap)):
-                    lat, lon, alt = link.read_home()
+                # After a training reset the previous home is cleared and DDS is
+                # ignored until this read: a queued landing-site fix must not
+                # place the next pattern a glide-slope east of the pad.
+                force_home = self._require_mavlink_home
+                if not force_home:
+                    deadline = time.monotonic() + 1.0
+                    while math.isnan(self.sm.touchdown_alt(self.snap)) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                if force_home or math.isnan(self.sm.touchdown_alt(self.snap)):
+                    lat, lon, alt = link.read_home(timeout_s=20.0 if force_home else 1.5)
                     self.snap.home_valid = True
                     self.snap.home_lat_deg, self.snap.home_lon_deg = lat, lon
                     self.snap.home_alt_amsl_m = alt
+                    self._require_mavlink_home = False
                 td_alt = self.sm.touchdown_alt(self.snap)
                 if math.isnan(td_alt):
                     raise MavlinkError("home altitude unknown, cannot build landing pattern")
                 lt = self.cfg.landing_target
-                if self.cfg.px4_land.enabled:
-                    pl = self.cfg.px4_land
+                if self.cfg.profile == "short":
+                    items = build_short_mission(
+                        self.cfg.short,
+                        lt.glide_slope_deg,
+                        self.snap.home_lat_deg,
+                        self.snap.home_lon_deg,
+                        td_alt,
+                    )
+                elif self.cfg.profile == "demo":
+                    demo = self.cfg.demo
                     items = build_px4_land_mission(
-                        lt, td_alt, pl.wp1_alt_agl_m, pl.wp1_distance_m, pl.wp2_alt_agl_m, pl.wp2_distance_m
+                        lt, td_alt, demo.wp1_alt_agl_m, demo.wp1_distance_m, demo.wp2_alt_agl_m, demo.wp2_distance_m
                     )
                 else:
                     items = build_landing_pattern(lt, td_alt)
@@ -328,8 +714,12 @@ class MissionNode(Node):  # type: ignore[misc]
             link.close()
             report["ok"] = ok
             self._write_artifact("ground_setup.json", report)
-        self.snap.ground_setup_detail = detail
-        self.snap.ground_setup_ok = ok
+        with self.lock:
+            if generation != self.sm.vehicle_generation or self.sm._reset_latched:
+                event(log, "ground_setup_discarded", generation=generation, current=self.sm.vehicle_generation)
+                return
+            self.snap.ground_setup_detail = detail
+            self.snap.ground_setup_ok = ok
 
     def _write_artifact(self, name: str, data: dict[str, Any]) -> None:
         try:
@@ -340,7 +730,17 @@ class MissionNode(Node):  # type: ignore[misc]
 
     # ------------------------------------------------------- publications
     def _publish_observation(self) -> None:
-        if not self.snap.link_ok:
+        now = self._now()
+        wall = time.monotonic()
+        period = 1.0 / self.cfg.rl_interface.observation_rate_hz
+        replayed = math.isfinite(self._prev_obs_sim) and replayed_sim_tick(
+            self._prev_obs_sim, now, self._prev_obs_wall, wall, period
+        )
+        self._prev_obs_sim = now
+        self._prev_obs_wall = wall
+        # A replayed period is already behind the clock the grader has.
+        # Publishing it is the 1.8 s observation delay, not a new sample.
+        if replayed or now <= 0.0 or not self.snap.link_ok:
             return
         self.obs_seq += 1
         o = build_observation(
@@ -394,21 +794,25 @@ class MissionNode(Node):  # type: ignore[misc]
 
     def _maybe_publish_target(self) -> None:
         alt = self.sm.touchdown_alt(self.snap)
-        if math.isnan(alt) or alt == self.target_published_alt:
+        if math.isnan(alt):
+            return
+        lat, lon = touchdown_latlon(self.cfg, self.snap.home_lat_deg, self.snap.home_lon_deg)
+        key = (round(lat, 6), round(lon, 6), round(float(alt), 2))
+        if key == self.target_published:
             return
         lt = self.cfg.landing_target
         m = LandingTarget()
         m.header.stamp = self.get_clock().now().to_msg()
         m.header.frame_id = "wgs84"
-        m.lat_deg, m.lon_deg, m.alt_amsl_m = lt.lat_deg, lt.lon_deg, float(alt)
+        m.lat_deg, m.lon_deg, m.alt_amsl_m = lat, lon, float(alt)
         m.runway_heading_rad = lt.runway_heading_rad
         m.runway_length_m, m.runway_width_m = lt.runway_length_m, lt.runway_width_m
         m.glide_slope_deg = lt.glide_slope_deg
         m.approach_gate_distance_m, m.approach_gate_height_m = lt.approach_gate_distance_m, lt.gate_height_m
         m.final_mode = lt.final_mode
         self.pub_target.publish(m)
-        self.target_published_alt = alt
-        event(log, "landing_target_published", alt_amsl_m=alt)
+        self.target_published = key
+        event(log, "landing_target_published", alt_amsl_m=alt, lat_deg=lat, lon_deg=lon, profile=self.cfg.profile)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -424,8 +828,10 @@ def main(argv: list[str] | None = None) -> int:
     event(log, "config_loaded", path=cfg_path, log_file=str(log_file))
     rclpy.init(args=argv)
     node = MissionNode(cfg, run_id)
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
         pass  # docker stop (SIGTERM) or Ctrl-C
     finally:

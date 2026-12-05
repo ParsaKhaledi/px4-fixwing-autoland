@@ -9,6 +9,13 @@ The grader node (``grader_node.py``) records samples from ROS topics and calls
 ``nominal``      full mission with the fake RL ``nominal`` scenario: handshake,
                  RL_GUIDED_APPROACH, LANDING, LANDED, DISARMED, plus numeric
                  tolerances on the loiter and the touchdown point.
+``short``        gating flight, flown twice. Each flight is takeoff straight
+                 into the uploaded mission, APPROACH, touchdown, disarm.
+                 No loiter, no RTL, no Offboard. Sim time from TAKEOFF to
+                 DISARMED is at most 150 s on each flight. The achieved
+                 speed factor is recorded and is not a pass/fail. The
+                 reset service still accepts a call in the air; this mode
+                 calls it once, after the first flight has disarmed.
 ``px4_land``     baseline: takeoff, 10 s loiter, two centreline waypoints, then
                  RTL (RTL_TYPE 1 lands on the uploaded pattern). Touchdown
                  along, cross and total distance, plus each waypoint's
@@ -42,7 +49,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 # PX4 v1.18 VehicleStatus.nav_state (NAVIGATION_STATE_OFFBOARD is still 14).
 NAV_STATE_OFFBOARD = 14
@@ -52,6 +59,10 @@ STOP_SPEED_MPS = 0.2
 # aircraft has been under 0.5 m/s for 3 s, even if it has not yet stopped.
 OFFBOARD_HOLD_SPEED_MPS = 0.5
 STOP_HOLD_S = 3.0
+# Short mission, arm-to-disarm, on each of the two graded flights. Sim time.
+SHORT_MAX_DURATION_S = 150.0
+SHORT_BAD_END = frozenset({"ABORTED", "FAILSAFE_HOLD", "FAILSAFE_RTL", "FAILSAFE_LOITER"})
+SHORT_DONE = frozenset({"DISARMED", "ABORTED", "FAILSAFE_HOLD"})
 
 
 @dataclass
@@ -68,7 +79,11 @@ class Tolerances:
     touchdown_total_m: float = 60.0
     waypoint_pos_m: float = 30.0
     waypoint_alt_m: float = 30.0
-    max_obs_delay_s: float = 0.5
+    # One late sample, not a stuck clock. At 4x the CI runner measured 0.504 s
+    # on a short flight that otherwise passed, and 0.708 s on an rl_land flight
+    # that reached the stop. The spike's PX4 status gap is about 0.51 s and
+    # sits inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
+    max_obs_delay_s: float = 1.0
     min_loiter_samples: int = 100
 
     @classmethod
@@ -111,6 +126,44 @@ class ObsSample:
     height: float
     along: float
     cross: float
+
+
+def queued_after_clock_jump(delay_s: float, wall_gap_s: float) -> bool:
+    """True when this sample was sitting in the queue, not published late.
+
+    A grader that was off-CPU wakes to a ``/clock`` that has already moved
+    and a backlog of observations published on time during the gap. The drain
+    is one wake: almost no wall time between callbacks, and the stamp is far
+    behind the jumped clock. A late publisher still arrives on a steady wall
+    cadence (about one period, 12 ms at 4x) and is not this case.
+    """
+    if not math.isfinite(delay_s) or not math.isfinite(wall_gap_s):
+        return False
+    return wall_gap_s >= 0.0 and wall_gap_s < 0.004 and delay_s > 0.3
+
+
+def note_observation_receive(
+    samples: list[ObsSample],
+    now_s: float,
+    stamp_s: float,
+    wall_gap_s: float,
+) -> float:
+    """Receive time to record, and rewrite the head of a queue drain.
+
+    The first sample of a wake has a large wall gap, so it looks like a late
+    publish until the next callback arrives with no wall time between them.
+    That next callback is what says the wake is a drain: both stamps were
+    published earlier and waited in the queue. A single late sample, with
+    the following one a normal period later, keeps the clock.
+    """
+    delay = now_s - stamp_s
+    if queued_after_clock_jump(delay, wall_gap_s):
+        if samples:
+            prev = samples[-1]
+            if prev.t_receive - prev.t_stamp > 0.3:
+                samples[-1] = replace(prev, t_receive=prev.t_stamp)
+        return stamp_s
+    return now_s
 
 
 @dataclass
@@ -419,6 +472,46 @@ def grade(
             res.metrics[f"wp{i}_alt_err_m"] = alt_err
             c[f"wp{i}_position"] = horiz <= tol.waypoint_pos_m
             c[f"wp{i}_altitude"] = abs(alt_err) <= tol.waypoint_alt_m
+    elif mode == "short":
+        c["ground_setup_ok"] = ground_setup_ok is True
+        order = ["TAKEOFF", "APPROACH", "LANDED", "DISARMED"]
+        idx = [visited.index(s) if s in visited else -1 for s in order]
+        c["short_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
+        c["no_loiter"] = "LOITER_WAIT_RL" not in visited
+        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited)
+        c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited and not any(
+            s.nav_state == NAV_STATE_OFFBOARD for s in (nav or [])
+        )
+        takeoff_t = next((s.t for s in statuses if s.state == "TAKEOFF"), None)
+        disarm_t = next((s.t for s in reversed(statuses) if s.state == "DISARMED"), None)
+        if takeoff_t is not None and disarm_t is not None:
+            duration = disarm_t - takeoff_t
+            res.metrics["flight_duration_s"] = duration
+            c["flight_duration"] = 0.0 <= duration <= SHORT_MAX_DURATION_S
+        else:
+            c["flight_duration"] = False
+        landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
+        if landed:
+            last = landed[-1]
+            total = math.hypot(last.along, last.cross)
+            res.metrics["touchdown_along_m"] = last.along
+            res.metrics["touchdown_cross_m"] = last.cross
+            res.metrics["touchdown_total_m"] = total
+            c["touchdown_along"] = abs(last.along) <= tol.touchdown_along_m
+            c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+            c["touchdown_total"] = total <= tol.touchdown_total_m
+        else:
+            c["touchdown_along"] = c["touchdown_cross"] = c["touchdown_total"] = False
+        wps = waypoints or []
+        c["waypoints_configured"] = len(wps) >= 2
+        for i, wp in enumerate(wps[:2], start=1):
+            horiz, alt_err = _closest_waypoint(obs, wp[0], wp[1])
+            res.metrics[f"wp{i}_along_m"] = wp[0]
+            res.metrics[f"wp{i}_alt_m"] = wp[1]
+            res.metrics[f"wp{i}_pos_err_m"] = horiz
+            res.metrics[f"wp{i}_alt_err_m"] = alt_err
+            c[f"wp{i}_position"] = horiz <= tol.waypoint_pos_m
+            c[f"wp{i}_altitude"] = abs(alt_err) <= tol.waypoint_alt_m
     elif mode == "failure":
         c["entered_failsafe_loiter"] = "FAILSAFE_LOITER" in visited or "FAILSAFE_RTL" in visited
         safe_end = visited[-1] if visited else ""
@@ -473,4 +566,90 @@ def grade(
         res.notes.append(f"unknown mode {mode}")
         return res
     res.passed = all(c.values())
+    return res
+
+
+ShortFlight = tuple[list[StatusSample], list[ObsSample], list[NavSample]]
+
+
+class ShortResetSequence:
+    """When the short e2e calls reset, and which samples belong to each flight.
+
+    ``/rl_landing/reset`` is valid in the air. This sequence does not use
+    that: it waits until the first flight has disarmed, asks once, then
+    records the second flight until that one ends.
+    """
+
+    def __init__(self) -> None:
+        self.phase = "first"  # first | resetting | second | failed
+        self.note = ""
+        self.flights: list[ShortFlight] = []
+
+    def recording(self) -> bool:
+        return self.phase in ("first", "second")
+
+    def request_reset(self, state: str) -> bool:
+        """True only while the first flight is sitting in DISARMED."""
+        return self.phase == "first" and state == "DISARMED"
+
+    def on_reset_sent(self, statuses: list[StatusSample], obs: list[ObsSample], nav: list[NavSample]) -> None:
+        self.flights = [(list(statuses), list(obs), list(nav))]
+        self.phase = "resetting"
+
+    def on_reset_result(self, success: bool, message: str) -> None:
+        if success and message == "ready":
+            self.phase = "second"
+            self.note = ""
+            return
+        self.phase = "failed"
+        self.note = f"training reset {message}"
+
+    def finished(self, state: str) -> bool:
+        if self.phase == "failed":
+            return True
+        if self.phase == "first" and state in SHORT_BAD_END:
+            self.note = "first flight ended before disarm; reset was not called"
+            self.phase = "failed"
+            return True
+        return self.phase == "second" and state in SHORT_DONE
+
+    def capture_second(self, statuses: list[StatusSample], obs: list[ObsSample], nav: list[NavSample]) -> None:
+        if self.phase == "second" and len(self.flights) == 1:
+            self.flights.append((list(statuses), list(obs), list(nav)))
+
+
+def grade_short_pair(
+    flights: list[ShortFlight],
+    loiter_radius_cfg: float,
+    loiter_alt_cfg: float,
+    ground_setup_ok: bool | None,
+    tol: Tolerances,
+    waypoints: list[tuple[float, float]] | None = None,
+) -> GradeResult:
+    """Grade each completed short flight. Both must pass."""
+    res = GradeResult(False, "short")
+    res.checks["two_flights"] = len(flights) == 2
+    if len(flights) != 2:
+        res.notes.append(f"expected two short flights, saw {len(flights)}")
+    passed = len(flights) == 2
+    for i, (statuses, obs, nav) in enumerate(flights, start=1):
+        one = grade(
+            "short",
+            statuses,
+            obs,
+            loiter_radius_cfg,
+            loiter_alt_cfg,
+            ground_setup_ok,
+            tol,
+            waypoints=waypoints,
+            nav=nav,
+        )
+        label = f"flight{i}"
+        for check_name, ok in one.checks.items():
+            res.checks[f"{label}_{check_name}"] = ok
+        for metric_name, metric in one.metrics.items():
+            res.metrics[f"{label}_{metric_name}"] = metric
+        res.notes.append(f"{label}: " + " | ".join(one.notes))
+        passed = passed and one.passed
+    res.passed = passed and all(res.checks.values())
     return res

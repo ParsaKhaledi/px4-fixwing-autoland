@@ -6,11 +6,11 @@
 | Vendored RL | (none) | pytest, numpy 1.26, gymnasium | `scripts/ci_rl_unit.sh` | always (`rl-unit`) |
 | Contract | `contract` | same | `pytest -m contract` | always |
 | SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | `workflow_dispatch` (`e2e_mode=integration`), or locally |
-| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh px4_land` (main), `nominal`, `failure dropout` | `px4_land` on every push and pull request; other modes by `workflow_dispatch` |
+| SITL e2e | `e2e` | same | `scripts/ci_e2e.sh` (short), `px4_land`, `nominal`, `failure dropout` | `short` on every push and pull request; other modes by `workflow_dispatch` |
 
 All SITL tests use the **headless cpu profile** plus the `test` profile. No test needs the GUI.
 
-GitHub Actions runs `px4_land` after the image build. The other SITL modes stay
+GitHub Actions runs `short` after the image build. The other SITL modes stay
 local commands, or a `workflow_dispatch` of `.github/workflows/ci.yml`. The
 old `RUN_SITL_E2E` variable is not read. See [ci.md](ci.md).
 
@@ -34,7 +34,8 @@ pre-commit install          # same checks on every commit
 
 ```bash
 scripts/ci_build.sh                         # images for cpu + test
-scripts/ci_e2e.sh px4_land                  # main demo: no RL, two waypoints, PX4 landing
+scripts/ci_e2e.sh                           # gating short mission, twice, reset between them
+scripts/ci_e2e.sh px4_land                  # demo: loiter, two waypoints, RTL landing
 scripts/ci_e2e.sh integration               # takeoff -> loiter capture
 scripts/ci_e2e.sh nominal                   # RL-guided landing, numeric tolerances
 scripts/ci_e2e.sh failure dropout           # RL drops out -> loiter -> RTL landing
@@ -49,7 +50,8 @@ For each attempt, `scripts/e2e_runner.py`:
    A failed grade is final.
 
 The grader (`fake_rl/grading.py`) checks:
-- **px4_land** (the main demo): 10 s loiter, two centreline waypoints, then
+- **short** (gating): one full flight to `DISARMED`, then `/rl_landing/reset`, then a second full flight. Each flight is `TAKEOFF → APPROACH → LANDED → DISARMED`. No loiter, no failsafe, no Offboard. Waypoints and touchdown use the e2e gates. Sim duration from takeoff to disarm is at most 150 s on each flight. Speed factor is recorded only. The reset service still accepts a call in the air; this job calls it between the two flights. `ready` is wall time, capped at 60 s, and is not part of either flight's sim-time cap. Shutdown itself is under a second.
+- **px4_land** (the demo, dispatch only): 10 s loiter, two centreline waypoints, then
   RTL. `ready_for_rl` stays false, `fake_rl` is not started, and any RL
   command on the leg is logged and not flown. Touchdown along-track,
   cross-track and straight-line distance, each within 30 m. Each waypoint's

@@ -120,6 +120,24 @@ def ned_to_runway(north_m: float, east_m: float, down_m: float, runway_heading_r
     return RunwayCoordinates(along_m=-forward, cross_m=right, height_m=-down_m)
 
 
+def home_jump_m(home_lat_deg: float, home_lon_deg: float, lat_deg: float, lon_deg: float) -> float:
+    """Horizontal distance from a stored home to a newly published fix."""
+    north, east = global_to_local_ned(lat_deg, lon_deg, home_lat_deg, home_lon_deg)
+    return math.hypot(north, east)
+
+
+def within_horizontal_m(lat_deg: float, lon_deg: float, ref_lat_deg: float, ref_lon_deg: float, limit_m: float) -> bool:
+    """True when ``(lat, lon)`` is within ``limit_m`` of the reference, horizontally.
+
+    Non-finite inputs are outside. Used to require the aircraft and the MAVLink
+    home to sit on ``PX4_HOME_*``, not merely near whatever home the new EKF set.
+    """
+    values = (lat_deg, lon_deg, ref_lat_deg, ref_lon_deg, limit_m)
+    if not all(math.isfinite(v) for v in values):
+        return False
+    return home_jump_m(ref_lat_deg, ref_lon_deg, lat_deg, lon_deg) <= limit_m
+
+
 def runway_point_to_ned(along_m: float, cross_m: float, runway_heading_rad: float) -> tuple[float, float]:
     """Inverse of :func:`ned_to_runway` for the horizontal part."""
     c, s = math.cos(runway_heading_rad), math.sin(runway_heading_rad)

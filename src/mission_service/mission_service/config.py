@@ -19,7 +19,12 @@ import yaml
 
 # Prefix for env overrides: MISSION_CFG__<SECTION>__<KEY>[__<SUBKEY>]
 ENV_PREFIX = "MISSION_CFG__"
+# Deprecated. Selects profile ``demo`` only when MISSION_CFG__PROFILE is unset.
+# If both are set and they disagree, startup exits 2.
+PX4_LAND_ENABLED_ALIAS = "MISSION_CFG__PX4_LAND__ENABLED"
+PROFILE_ENV = "MISSION_CFG__PROFILE"
 SUPPORTED_SCHEMA = 1
+PROFILES = ("short", "demo", "rl")
 FINAL_MODES = ("px4_mission_landing", "rl_full", "rl_land")
 FINAL_ACTIONS = ("rtl", "hold")
 
@@ -69,15 +74,28 @@ class LandingTargetCfg:
 
 
 @dataclass(frozen=True)
-class Px4LandCfg:
-    """Baseline: loiter, two centreline waypoints, then RTL.
+class ShortCfg:
+    """Default mission: WP1 east of home, a level 1 km leg, then a 5° final.
 
-    Distances are metres before the touchdown, on the runway centreline.
-    ``wp2_reach_m`` is how close we have to be before sending RTL. Passing the
-    point also sends RTL. See mission.yaml.
+    Offsets are metres east of the home used at upload. The touchdown is
+    ``alt_agl_m / tan(glide)`` beyond WP2. It does not use ``landing_target``
+    lat/lon, so the demo point can move without moving this flight.
     """
 
-    enabled: bool
+    wp1_east_m: float
+    wp_separation_m: float
+    alt_agl_m: float
+
+
+@dataclass(frozen=True)
+class DemoCfg:
+    """Today's flown mission: loiter, two centreline waypoints, then RTL.
+
+    Distances are metres before the demo touchdown, on the runway centreline.
+    ``wp2_reach_m`` is how close we have to be before sending RTL. Passing the
+    point also sends RTL. See mission.yaml. Only read when ``profile`` is ``demo``.
+    """
+
     loiter_hold_s: float
     wp1_alt_agl_m: float
     wp1_distance_m: float
@@ -170,18 +188,34 @@ class RetriesCfg:
 
 @dataclass(frozen=True)
 class MissionConfig:
-    """Complete, validated mission configuration."""
+    """Complete, validated mission configuration.
 
+    ``profile`` is the only selector: ``short`` (default), ``demo`` (the flown
+    loiter-and-RTL mission), or ``rl`` (handshake, Offboard, ``final_mode``).
+    """
+
+    profile: str
     takeoff: TakeoffCfg
     loiter: LoiterCfg
     landing_target: LandingTargetCfg
-    px4_land: Px4LandCfg
+    short: ShortCfg
+    demo: DemoCfg
     handover_gate: HandoverGateCfg
     rl_interface: RlInterfaceCfg
     failsafe: FailsafeCfg
     timeouts: TimeoutsCfg
     preflight: PreflightCfg
     retries: RetriesCfg
+
+    def command_takeoff_alt_agl_m(self) -> float:
+        """Altitude the takeoff command climbs to.
+
+        The short profile uses one number for takeoff, WP1 and WP2. Demo and
+        RL keep ``takeoff.alt_agl_m`` (the loiter altitude).
+        """
+        if self.profile == "short":
+            return self.short.alt_agl_m
+        return self.takeoff.alt_agl_m
 
 
 def _coerce(raw: str, current: Any) -> Any:
@@ -271,9 +305,13 @@ def _num(v: Any) -> bool:
 def validate(cfg: MissionConfig) -> list[str]:
     """Return a list of semantic problems (empty when the config is usable)."""
     e: list[str] = []
-    # Every numeric field must be a finite number.
+    # Every numeric field must be a finite number. ``profile`` is a string.
+    if cfg.profile not in PROFILES:
+        e.append(f"profile must be one of {PROFILES}, got {cfg.profile!r}")
     for section_name in cfg.__dataclass_fields__:
         section = getattr(cfg, section_name)
+        if not dataclasses.is_dataclass(section):
+            continue
         for fname in section.__dataclass_fields__:
             v = getattr(section, fname)
             ftype = section.__dataclass_fields__[fname].type
@@ -317,19 +355,25 @@ def validate(cfg: MissionConfig) -> list[str]:
         e,
     )
     _check(lt.final_mode in FINAL_MODES, f"landing_target.final_mode must be one of {FINAL_MODES}", e)
-    pl = cfg.px4_land
-    _check(pl.loiter_hold_s >= 5.0, "px4_land.loiter_hold_s must be >= 5 s", e)
+    sh = cfg.short
+    _check(100.0 <= sh.wp1_east_m <= 2000.0, "short.wp1_east_m must be in [100, 2000]", e)
+    _check(100.0 <= sh.wp_separation_m <= 5000.0, "short.wp_separation_m must be in [100, 5000]", e)
+    _check(10.0 <= sh.alt_agl_m <= 300.0, "short.alt_agl_m must be in [10, 300]", e)
+    # The demo block is the flown loiter-and-RTL mission. Checked even when
+    # another profile is selected, so a shared file cannot drift.
+    pl = cfg.demo
+    _check(pl.loiter_hold_s >= 5.0, "demo.loiter_hold_s must be >= 5 s", e)
     _check(
         pl.wp1_alt_agl_m > pl.wp2_alt_agl_m >= 10.0,
-        "px4_land waypoint altitudes must be wp1 > wp2 >= 10 m",
+        "demo waypoint altitudes must be wp1 > wp2 >= 10 m",
         e,
     )
-    _check(pl.wp1_alt_agl_m < lo.alt_agl_m, "px4_land.wp1_alt_agl_m must be below the loiter altitude", e)
-    _check(pl.wp2_distance_m >= 100.0, "px4_land.wp2_distance_m must be >= 100 m", e)
-    _check(5.0 <= pl.wp2_reach_m <= 40.0, "px4_land.wp2_reach_m must be 5 to 40 m", e)
+    _check(pl.wp1_alt_agl_m < lo.alt_agl_m, "demo.wp1_alt_agl_m must be below the loiter altitude", e)
+    _check(pl.wp2_distance_m >= 100.0, "demo.wp2_distance_m must be >= 100 m", e)
+    _check(5.0 <= pl.wp2_reach_m <= 40.0, "demo.wp2_reach_m must be 5 to 40 m", e)
     _check(
         pl.wp1_distance_m >= pl.wp2_distance_m + 150.0,
-        "px4_land.wp1_distance_m must be at least 150 m further out than wp2",
+        "demo.wp1_distance_m must be at least 150 m further out than wp2",
         e,
     )
     _check(lt.runway_length_m > 0 and lt.runway_width_m > 0, "runway length/width must be > 0", e)
@@ -409,6 +453,10 @@ def config_from_dict(data: Mapping[str, Any]) -> MissionConfig:
     errors: list[str] = []
     if data.get("schema_version") != SUPPORTED_SCHEMA:
         errors.append(f"schema_version must be {SUPPORTED_SCHEMA}, got {data.get('schema_version')!r}")
+    profile_raw = data.get("profile")
+    profile = profile_raw.strip().lower() if isinstance(profile_raw, str) else ""
+    if profile not in PROFILES:
+        errors.append(f"profile must be one of {PROFILES}, got {profile_raw!r}")
     rl_raw = _section(data, "rl_interface", errors)
     limits = _build(RlLimitsCfg, _section(rl_raw, "limits", errors) if rl_raw else {}, "rl_interface.limits", errors)
     rl_values = {k: v for k, v in rl_raw.items() if k != "limits"}
@@ -416,7 +464,8 @@ def config_from_dict(data: Mapping[str, Any]) -> MissionConfig:
         "takeoff": _build(TakeoffCfg, _section(data, "takeoff", errors), "takeoff", errors),
         "loiter": _build(LoiterCfg, _section(data, "loiter", errors), "loiter", errors),
         "landing_target": _build(LandingTargetCfg, _section(data, "landing_target", errors), "landing_target", errors),
-        "px4_land": _build(Px4LandCfg, _section(data, "px4_land", errors), "px4_land", errors),
+        "short": _build(ShortCfg, _section(data, "short", errors), "short", errors),
+        "demo": _build(DemoCfg, _section(data, "demo", errors), "demo", errors),
         "handover_gate": _build(HandoverGateCfg, _section(data, "handover_gate", errors), "handover_gate", errors),
         "rl_interface": _build(RlInterfaceCfg, rl_values, "rl_interface", errors, limits=limits)
         if limits is not None
@@ -426,15 +475,51 @@ def config_from_dict(data: Mapping[str, Any]) -> MissionConfig:
         "preflight": _build(PreflightCfg, _section(data, "preflight", errors), "preflight", errors),
         "retries": _build(RetriesCfg, _section(data, "retries", errors), "retries", errors),
     }
-    unknown_top = set(data) - set(sections) - {"schema_version"}
+    unknown_top = set(data) - set(sections) - {"schema_version", "profile"}
     errors.extend(f"unknown top-level section '{k}'" for k in sorted(unknown_top))
-    if errors or any(v is None for v in sections.values()):
+    if errors or any(v is None for v in sections.values()) or profile not in PROFILES:
         raise ConfigError("invalid mission config:\n  - " + "\n  - ".join(errors or ["incomplete"]))
-    cfg = MissionConfig(**sections)
+    cfg = MissionConfig(profile=profile, **sections)
     problems = validate(cfg)
     if problems:
         raise ConfigError("invalid mission config:\n  - " + "\n  - ".join(problems))
     return cfg
+
+
+def _env_lookup(env: Mapping[str, str], name: str) -> str | None:
+    """Return the value of ``name``, matching the key case-insensitively."""
+    target = name.upper()
+    for key, value in env.items():
+        if key.upper() == target:
+            return value
+    return None
+
+
+def _apply_profile_alias(data: dict[str, Any], env: Mapping[str, str]) -> dict[str, str]:
+    """Honour the deprecated ENABLED alias and drop it from the override env.
+
+    ``true`` selects ``demo`` only when ``MISSION_CFG__PROFILE`` was not set.
+    Both set and disagreeing is a :class:`ConfigError`. ``false`` with an
+    explicit ``demo`` profile is the same disagreement.
+    """
+    alias_raw = _env_lookup(env, PX4_LAND_ENABLED_ALIAS)
+    profile_raw = _env_lookup(env, PROFILE_ENV)
+    filtered = {k: v for k, v in env.items() if k.upper() != PX4_LAND_ENABLED_ALIAS}
+    if alias_raw is None or alias_raw.strip() == "":
+        return filtered
+    wants_demo = _coerce(alias_raw, True)
+    if not isinstance(wants_demo, bool):
+        raise ConfigError(f"{PX4_LAND_ENABLED_ALIAS} must be true or false")
+    profile_set = profile_raw is not None and profile_raw.strip() != ""
+    if profile_set:
+        chosen = profile_raw.strip().lower() if profile_raw is not None else ""
+        if wants_demo and chosen != "demo":
+            raise ConfigError(f"{PX4_LAND_ENABLED_ALIAS}=true disagrees with {PROFILE_ENV}={chosen}")
+        if not wants_demo and chosen == "demo":
+            raise ConfigError(f"{PX4_LAND_ENABLED_ALIAS}=false disagrees with {PROFILE_ENV}=demo")
+    elif wants_demo:
+        data["profile"] = "demo"
+    return filtered
 
 
 def load_config(path: str | os.PathLike[str], env: Mapping[str, str] | None = None) -> MissionConfig:
@@ -448,5 +533,6 @@ def load_config(path: str | os.PathLike[str], env: Mapping[str, str] | None = No
         raise ConfigError(f"mission config is not valid YAML: {exc}") from exc
     if not isinstance(data, dict):
         raise ConfigError("mission config must be a YAML mapping")
-    apply_env_overrides(data, os.environ if env is None else env)
+    source: Mapping[str, str] = os.environ if env is None else env
+    apply_env_overrides(data, _apply_profile_alias(data, source))
     return config_from_dict(data)

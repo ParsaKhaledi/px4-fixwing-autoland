@@ -3,6 +3,19 @@
 This applies in a local clone as well as in CI. Install the graph tool once
 with `pip install graphifyy`. The human-facing notes are `docs/graphify.md`.
 
+## Mandatory: RL docs + Graphify
+
+Before mission, RL, PX4-sim, reset, or e2e work, follow
+`.cursor/rules/rl-docs-and-graphify.mdc` (`alwaysApply: true`):
+
+1. Read in order: `docs/rl_mission_and_training_guide.md`,
+   `docs/rl_interface.md`, `docs/rl_simulation_connection.md`,
+   `docs/architecture.md` (then e2e/testing/ci as needed), then
+   `.cursor/rules/graphify.mdc` and `graphify-out/GRAPH_REPORT.md`.
+2. Use Graphify before grepping or opening source (see below).
+3. Do not invent an online trained-policy loop: no weights in-tree; train
+   offline, then fly via `/rl_landing/*` and `/rl_landing/reset`.
+
 Read `graphify-out/GRAPH_REPORT.md` before exploring this repository. Then
 query `graphify-out/graph.json` before grepping:
 
@@ -20,11 +33,16 @@ After code changes, regenerate from the repository root with `graphify update .`
 The graph is code only. Docs are not nodes. If `graphify` is not installed,
 read `GRAPH_REPORT.md` anyway, then open the files it names.
 
-- MVP flow: `src/mission_service/mission_service/state_machine.py`. Take off,
-  loiter 10 s, waypoint 1 (~700 m, 40 m), waypoint 2 (~320 m, 30 m), log RL
-  commands on that leg without flying them, then RTL and the PX4 landing.
-  The accepted flight (`20261121T185816Z`) used an 80 m trigger. The source
-  `wp2_reach_m` of 15 m was not re-flown.
+- Shipped mission: `src/mission_service/mission_service/state_machine.py`.
+  Profile `short` (the default) takes off east, flies waypoint 1 at 400 m
+  and 30 m, waypoint 2 at 1400 m and 30 m, then the 5° final. No loiter, no
+  RTL, no Offboard. `demo` is the old loiter-then-RTL path (the accepted
+  flight `20261121T185816Z` used an 80 m waypoint-2 trigger; source
+  `wp2_reach_m` is 15 m and was not re-flown). `rl` is the Offboard landing.
+  `/rl_landing/reset` is valid in the air: POSIX shutdown, delete the
+  cessna, spawn again. Gazebo stays up and `/clock` is not rewound. The
+  gating e2e flies `short` twice with one reset between the disarms.
+  `ready` is wall time, cap 60 s.
 - Landing items: `landing_pattern.py` and `src/mission_service/config/mission.yaml`.
 - ROS node and the RL listener: `src/mission_service/mission_service/node.py`.
 - RL I/O contract: `docs/rl_interface.md`. Messages:

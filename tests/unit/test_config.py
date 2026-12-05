@@ -16,9 +16,33 @@ def raw(root):
 
 
 def test_shipped_config_is_valid(cfg):
+    assert cfg.profile == "short"
     assert cfg.loiter.radius_m == 120.0
     assert cfg.landing_target.final_mode == "px4_mission_landing"
     assert cfg.landing_target.gate_height_m == pytest.approx(400 * 0.08748866, rel=1e-4)
+
+
+def test_demo_and_rl_profiles_parse(raw):
+    raw["profile"] = "demo"
+    assert config_from_dict(raw).profile == "demo"
+    raw["profile"] = "rl"
+    assert config_from_dict(raw).profile == "rl"
+
+
+def test_enabled_alias_selects_demo_when_profile_unset(root):
+    cfg = load_config(
+        root / "src/mission_service/config/mission.yaml",
+        env={"MISSION_CFG__PX4_LAND__ENABLED": "true"},
+    )
+    assert cfg.profile == "demo"
+
+
+def test_profile_and_alias_must_agree(root):
+    path = root / "src/mission_service/config/mission.yaml"
+    with pytest.raises(ConfigError, match="disagrees"):
+        load_config(path, env={"MISSION_CFG__PROFILE": "short", "MISSION_CFG__PX4_LAND__ENABLED": "true"})
+    with pytest.raises(ConfigError, match="disagrees"):
+        load_config(path, env={"MISSION_CFG__PROFILE": "demo", "MISSION_CFG__PX4_LAND__ENABLED": "false"})
 
 
 def test_env_override_types(root):

@@ -25,21 +25,28 @@ the simulation, with the commands for the baseline, a custom policy and the
 `rl_land` e2e, is in
 [docs/rl_simulation_connection.md](docs/rl_simulation_connection.md).
 
-## MVP mission
+## Default mission
 
-`px4_land` is the baseline. It does not enter Offboard and it does not hand
-the aircraft to the RL.
+The shipped profile is `short`. It does not loiter, does not enter Offboard,
+and does not hand the aircraft to the RL. The spawn heading is east. The five
+mission items are takeoff, waypoint 1 at 400 m east and 30 m, waypoint 2 at
+1400 m east and 30 m, a 5° final, and a land about 1743 m east of spawn. The
+world is `pad`.
 
-1. Take off to the loiter (120 m radius, 80 m).
-2. Hold the captured loiter for 10 s.
-3. Fly waypoint 1, about 700 m before the landing point, at 40 m.
-4. Fly waypoint 2, about 320 m before it, at 30 m. On the leg from waypoint 1
-   to waypoint 2, log state and any RL command. Do not fly those commands.
-5. Send RTL. `RTL_TYPE` 1 lands through the uploaded mission pattern. PX4
-   flies the landing and disarms.
+`demo` is the earlier loiter-then-RTL flight: 10 s in the 120 m loiter,
+waypoint 1 about 700 m before the landing point at 40 m, waypoint 2 about
+320 m before it at 30 m, then RTL. `rl` is the Offboard landing. Select a
+profile with `MISSION_CFG__PROFILE`.
 
-The shipped `mission.yaml` leaves `px4_land.enabled` false. The e2e runner
-turns it on for this scenario and does not start `fake_rl`.
+`/rl_landing/reset` is valid in the air. It shuts PX4 down, deletes the
+cessna, and spawns it again at the pad. Gazebo stays up and `/clock` is not
+rewound. The gating e2e flies `short` twice, with one reset between the two
+disarms. `ready` waits on the wall clock (cap 60 s) for the new autopilot's
+preflight. Shutdown and the model delete themselves are under a second.
+
+The accepted `px4_land` flight below is the demo profile, not the shipped
+default. The e2e runner can still grade it and does not start `fake_rl` for
+that mode.
 
 The accepted flight, `20261121T185816Z`, returned on an 80 m threshold, about
 79 m short of waypoint 2. The source now returns at 15 m, or once the
@@ -98,7 +105,7 @@ PX4_HOME_LAT=47.397742
 PX4_HOME_LON=8.545594
 PX4_HOME_ALT=0                # keep 0, see the note in .env.example
 MISSION_FINAL_MODE=px4_mission_landing
-MISSION_CFG__PX4_LAND__ENABLED=false   # baseline MVP; the e2e sets true
+MISSION_CFG__PROFILE=short             # short, demo, or rl
 LOG_LEVEL=INFO
 DISPLAY=:0                    # gui profile only
 ```
@@ -132,8 +139,9 @@ are private. Log in with a PAT that has `read:packages`, set
 `docker compose --profile cpu pull` and
 `docker compose --profile cpu up --no-build`. See [docs/ci.md](docs/ci.md).
 
-`PX4_GZ_WORLD=baylands` uses terrain baked into `px4_sitl` (no Gazebo Fuel
-at runtime). cpu and CI stay on `default`. See [docs/docker.md](docs/docker.md).
+`PX4_GZ_WORLD=pad` is the short-mission field (cpu and GUI). `demo` is the
+two-runway world. `baylands` uses terrain baked into `px4_sitl` (no Gazebo
+Fuel at runtime). See [docs/docker.md](docs/docker.md).
 
 ### 3. Run with Docker Compose
 

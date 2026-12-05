@@ -21,6 +21,8 @@ import json
 import math
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +31,7 @@ from rclpy.executors import ExternalShutdownException  # type: ignore[import-not
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
-from mission_service.sim_time import sim_time_overrides
+from mission_service.sim_time import replayed_sim_tick, sim_time_overrides
 from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus  # type: ignore[import-not-found]
 
 from .client import RlClient, StatusView
@@ -67,7 +69,10 @@ class RlServiceNode(Node):  # type: ignore[misc]
         self.pub_cmd = self.create_publisher(RlCommand, "/rl_landing/command", QOS)
         self.pub_req = self.create_publisher(RlRequest, "/rl_landing/request", QOS)
         rate = float(os.environ.get("RL_RATE_HZ", "20"))
-        self.create_timer(1.0 / rate, self._tick)
+        self._period_s = 1.0 / rate
+        self._prev_sim = math.nan
+        self._prev_wall = math.nan
+        self.create_timer(self._period_s, self._tick)
         self._last_report_s = -math.inf
         self._last_phase = ""
         self._report_path = (
@@ -102,8 +107,17 @@ class RlServiceNode(Node):  # type: ignore[misc]
 
     def _tick(self) -> None:
         now = self._now()
-        if now <= 0.0:
-            return  # /clock not here yet: stamps would be 0 and rejected
+        wall = time.monotonic()
+        replayed = math.isfinite(self._prev_sim) and replayed_sim_tick(
+            self._prev_sim, now, self._prev_wall, wall, self._period_s
+        )
+        self._prev_sim = now
+        self._prev_wall = wall
+        if now <= 0.0 or replayed:
+            # /clock not here yet, or this fire is a missed period whose
+            # stamp is already behind the mission. The tick that jumps to
+            # the live clock is the one that publishes.
+            return
         req, cmd = self.client.tick(now)
         if req is not None:
             r = RlRequest()
@@ -151,11 +165,19 @@ class RlServiceNode(Node):  # type: ignore[misc]
             "phases": [{"t_s": round(t, 2), "phase": p} for t, p in self.client.phase_log],
             "t_s": round(now, 2),
         }
-        try:
-            self._report_path.parent.mkdir(parents=True, exist_ok=True)
-            self._report_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        except OSError as exc:
-            _log("report_write_failed", error=str(exc))
+        # The timer thread is the command publisher. A slow artifact write
+        # (the ff52f19 e2e-rl gap opened on this report) must not hold it.
+        path = self._report_path
+        text = json.dumps(data, indent=2)
+
+        def _write() -> None:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            except OSError as exc:
+                _log("report_write_failed", error=str(exc))
+
+        threading.Thread(target=_write, name="rl_service_report", daemon=True).start()
 
 
 def main(argv: list[str] | None = None) -> int:

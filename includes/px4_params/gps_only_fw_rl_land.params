@@ -9,7 +9,7 @@
 #   airframe's `param set-default` can replace a value that still equals the
 #   firmware default. docker/px4_sitl/4003_gz_rc_cessna.post sets them again.
 # How they are verified: the mission service reads every value back over MAVLink at
-#   startup (PARAM_REQUEST_READ) and refuses to take off if any value differs.
+#   startup (one PARAM_REQUEST_LIST) and refuses to take off if any value differs.
 #   The result is written to $ARTIFACTS_DIR/$RUN_ID/param_readback.json.
 
 # ---------------------------------------------------------------- GPS-only EKF2

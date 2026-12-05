@@ -15,7 +15,13 @@ from dataclasses import dataclass, field
 
 from mission_service import geo
 from mission_service.config import MissionConfig
-from mission_service.landing_pattern import build_landing_pattern
+from mission_service.landing_pattern import (
+    MAV_CMD_NAV_LAND,
+    MAV_CMD_NAV_WAYPOINT,
+    build_landing_pattern,
+    build_px4_land_mission,
+    build_short_mission,
+)
 from mission_service.model import (
     CMD_COMPONENT_ARM_DISARM,
     CMD_DO_LAND_START,
@@ -63,6 +69,9 @@ class MockPx4:
     log: list[str] = field(default_factory=list)
     trail: list[tuple[float, float, float, float, int]] = field(default_factory=list)
     _land_line: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+    # (north, east, height above home, is_touchdown). Demo stops at WP2; short lands.
+    _mission: list[tuple[float, float, float, bool]] = field(default_factory=list)
+    _mi: int = 0
 
     # ---------------------------------------------------------- interface
     def snapshot(self) -> VehicleSnapshot:
@@ -126,6 +135,11 @@ class MockPx4:
         elif c.command == CMD_DO_SET_MODE and p[1] == 6:
             if self.t - self.last_stream_t < 1.0:
                 self.nav_state = NAV_STATE_OFFBOARD
+        elif c.command == CMD_DO_SET_MODE and p[1] == 4 and int(p[2]) == 4 and self.armed:
+            self.nav_state = NAV_STATE_AUTO_MISSION
+            self._mission = self._mission_points()
+            self._mi = 0
+            self._land_line = None
         elif c.command in (CMD_DO_LAND_START, CMD_NAV_RETURN_TO_LAUNCH) and self.armed and not self.landed:
             self.nav_state = NAV_STATE_AUTO_MISSION if c.command == CMD_DO_LAND_START else NAV_STATE_AUTO_RTL
             lt = self.cfg.landing_target
@@ -134,6 +148,55 @@ class MockPx4:
             td = geo.global_to_local_ned(items[2].lat_deg, items[2].lon_deg, HOME[0], HOME[1])
             self._land_line = ((gate[0], gate[1], items[1].alt_amsl_m - HOME[2]), (td[0], td[1], 0.0))
             self._land_phase = 0 if c.command == CMD_NAV_RETURN_TO_LAUNCH else 1
+
+    def _mission_points(self) -> list[tuple[float, float, float, bool]]:
+        """Waypoints the mock flies after AUTO.MISSION. Last flag is the touchdown."""
+        cfg = self.cfg
+        points: list[tuple[float, float, float, bool]] = []
+        if cfg.profile == "short":
+            items = build_short_mission(cfg.short, cfg.landing_target.glide_slope_deg, HOME[0], HOME[1], HOME[2])
+        elif cfg.profile == "demo":
+            demo = cfg.demo
+            items = build_px4_land_mission(
+                cfg.landing_target,
+                HOME[2],
+                demo.wp1_alt_agl_m,
+                demo.wp1_distance_m,
+                demo.wp2_alt_agl_m,
+                demo.wp2_distance_m,
+            )[:2]
+        else:
+            return points
+        for item in items:
+            if item.command not in (MAV_CMD_NAV_WAYPOINT, MAV_CMD_NAV_LAND):
+                continue
+            n, e = geo.global_to_local_ned(item.lat_deg, item.lon_deg, HOME[0], HOME[1])
+            land = item.command == MAV_CMD_NAV_LAND
+            points.append((n, e, 0.0 if land else item.alt_amsl_m - HOME[2], land))
+        return points
+
+    def _fly_mission(self, dt: float) -> None:
+        if not self._mission:
+            return
+        if self._mi >= len(self._mission):
+            n, e, h, _land = self._mission[-1]
+            self._turn_towards(math.atan2(e - self.e, n - self.n), dt)
+            self._climb_towards(h, dt)
+            self._speed_towards(15.0, dt)
+            return
+        n, e, h, land = self._mission[self._mi]
+        dist = math.hypot(n - self.n, e - self.e)
+        if dist > 5.0:
+            self._turn_towards(math.atan2(e - self.e, n - self.n), dt)
+        self._climb_towards(h, dt, sink=2.0 if land else 3.5)
+        self._speed_towards(13.0 if land else 15.0, dt)
+        if land and self.h <= 0.4 and dist < 80.0:
+            self.h, self.landed = 0.0, True
+            self.landed_since = self.t
+            self._mi = len(self._mission)
+            return
+        if not land and dist < 12.0 and abs(self.h - h) < 5.0:
+            self._mi += 1
 
     # ---------------------------------------------------------- dynamics
     def _turn_towards(self, course_sp: float, dt: float, bank_deg: float = 30.0) -> None:
@@ -184,6 +247,8 @@ class MockPx4:
                 self.nav_state = NAV_STATE_AUTO_LOITER
         elif ns == NAV_STATE_AUTO_LOITER:
             self._loiter(dt)
+        elif ns == NAV_STATE_AUTO_MISSION and self._mission:
+            self._fly_mission(dt)
         elif ns == NAV_STATE_OFFBOARD:
             sp = self.sp
             course = sp.course_rad if math.isfinite(sp.course_rad) else sp.airspeed_direction_rad

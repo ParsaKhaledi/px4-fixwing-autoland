@@ -1,8 +1,10 @@
 # mission_service (ROS 2 package)
 
-Takes off the fixed-wing, loiters, waits for the external RL to take over,
-forwards the RL's guidance to PX4, and hands the final approach and flare to PX4's
-mission landing at the handover gate. Failsafes cover every RL or PX4 problem.
+The shipped profile `short` takes off and flies the uploaded east-west mission
+to a PX4 landing. No loiter and no Offboard. Profile `rl` loiters, waits for
+the external RL to take over, forwards the RL's guidance to PX4, and hands the
+final approach and flare to PX4's mission landing at the handover gate.
+Failsafes cover every RL or PX4 problem. `/rl_landing/reset` is valid in the air.
 
 Run (inside `fwrl/ros_apps`): `ros2 run mission_service mission_node`
 

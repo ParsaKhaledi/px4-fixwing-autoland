@@ -102,9 +102,9 @@ services:
       XRCE_AGENT_HOST: micro_xrce_agent
       PX4_SYS_AUTOSTART: "4003"
       PX4_SIM_MODEL: gz_rc_cessna
-      # cpu/CI: stock grey plane (`default`). gui_up.sh sets `baylands`.
+      # cpu and GUI default to the short-mission pad. Baylands stays explicit.
       # Baylands meshes are in the image (/opt/gz_models); no Fuel fetch.
-      PX4_GZ_WORLD: ${PX4_GZ_WORLD:-default}
+      PX4_GZ_WORLD: ${PX4_GZ_WORLD:-pad}
       PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
       PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
       # 0 m, not 488 m: see .env.example. Kept as the safe default (v1.17 TECS did not absorb the step).
@@ -130,7 +130,8 @@ services:
       all_proxy: ""
     volumes:
       - ../includes/px4_params:/px4_params:ro
-      - ../includes/gz/runway.sdf:/px4/Tools/simulation/gz/worlds/runway.sdf:ro
+      - ../includes/gz/pad.sdf:/px4/Tools/simulation/gz/worlds/pad.sdf:ro
+      - ../includes/gz/demo.sdf:/px4/Tools/simulation/gz/worlds/demo.sdf:ro
       - ../includes/gz/baylands.sdf:/px4/Tools/simulation/gz/worlds/baylands.sdf:ro
       - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
     networks: [simnet]
@@ -191,12 +192,18 @@ services:
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
       PX4_MAVLINK_URL: udpout:px4_sitl:14580
+      # Ready after a reset requires the aircraft and the MAVLink home within
+      # a few metres of this pad, not of whatever home the new EKF latched.
+      PX4_HOME_LAT: ${PX4_HOME_LAT:-47.397742}
+      PX4_HOME_LON: ${PX4_HOME_LON:-8.545594}
+      PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEALTH_FILE: /tmp/fwrl_health.json
       LOG_LEVEL_STATE_MACHINE: ${LOG_LEVEL_STATE_MACHINE:-}
       LOG_LEVEL_RL_GATE: ${LOG_LEVEL_RL_GATE:-}
       MISSION_CFG__LANDING_TARGET__FINAL_MODE: ${MISSION_FINAL_MODE:-px4_mission_landing}
-      # The px4_land e2e sets this. The yaml default stays false.
-      MISSION_CFG__PX4_LAND__ENABLED: ${MISSION_CFG__PX4_LAND__ENABLED:-false}
+      # Profile comes from mission.yaml (short) unless the runner sets this.
+      # Do not also set MISSION_CFG__PX4_LAND__ENABLED: a disagreeing alias exits 2.
+      MISSION_CFG__PROFILE: ${MISSION_CFG__PROFILE:-short}
     healthcheck:
       test: ["CMD", "python3", "/usr/local/bin/ros_healthcheck.py"]
       interval: 5s

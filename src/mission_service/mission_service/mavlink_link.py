@@ -73,28 +73,34 @@ class MavlinkLink:
                 return
         raise MavlinkError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
 
-    def read_params(self, names: Iterable[str], attempts: int = 3, timeout_s: float = 2.0) -> dict[str, float | None]:
-        """Read each parameter by name; missing ones map to None."""
+    def read_params(self, names: Iterable[str], attempts: int = 2, timeout_s: float = 3.0) -> dict[str, float | None]:
+        """Read parameters by name; missing ones map to None.
+
+        One ``PARAM_REQUEST_LIST`` per attempt, not a round trip per name.
+        The call returns as soon as every requested name has arrived.
+        """
         assert self.conn is not None, "connect() first"
-        out: dict[str, float | None] = {}
-        for name in names:
-            value: float | None = None
-            for _ in range(attempts):
-                self.conn.mav.param_request_read_send(
-                    self.target_system, self.target_component, name.encode("ascii"), -1
-                )
-                deadline = time.monotonic() + timeout_s
-                while time.monotonic() < deadline:
-                    msg = self.conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
-                    if msg is None:
-                        continue
-                    pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
-                    if pid.rstrip("\x00") == name:
-                        value = decode_param_value(msg.param_value, msg.param_type)
-                        break
-                if value is not None:
-                    break
-            out[name] = value
+        wanted = list(names)
+        out: dict[str, float | None] = dict.fromkeys(wanted)
+        need = set(wanted)
+        for _ in range(attempts):
+            if not need:
+                break
+            self.conn.mav.param_request_list_send(self.target_system, self.target_component)
+            seen: set[str] = set()
+            deadline = time.monotonic() + timeout_s
+            while time.monotonic() < deadline and need - seen:
+                msg = self.conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
+                if msg is None:
+                    continue
+                pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
+                pid = pid.rstrip("\x00")
+                if pid not in need or pid in seen:
+                    continue
+                out[pid] = decode_param_value(msg.param_value, msg.param_type)
+                seen.add(pid)
+            need -= seen
+        for name, value in out.items():
             event(log, "param_readback", name=name, value=value)
         return out
 
@@ -117,7 +123,14 @@ class MavlinkLink:
         raise MavlinkError(f"no HOME_POSITION on {self.url} within {timeout_s:.0f} s")
 
     def upload_mission(self, items: list[MissionItem], timeout_s: float = 10.0) -> None:
-        """Upload ``items`` with the MAVLink mission protocol; raise unless ACCEPTED."""
+        """Upload ``items`` and leave PX4's current item at seq 0.
+
+        v1.18 stores ``current_seq = -1`` when every item is uploaded with
+        current=0, and the navigator then keeps the previous index. A
+        restarted SITL still has the finished landing item in dataman, so
+        the next flight starts on ``NAV_LAND``. Command 224 is unsupported
+        here; ``MISSION_SET_CURRENT`` is the rewind.
+        """
         assert self.conn is not None, "connect() first"
         mav = self.conn.mav
         mav.mission_count_send(self.target_system, self.target_component, len(items), 0)
@@ -132,6 +145,7 @@ class MavlinkLink:
                 if msg.type != 0:  # MAV_MISSION_ACCEPTED
                     raise MavlinkError(f"mission upload rejected, MAV_MISSION_RESULT={msg.type}")
                 event(log, "mission_uploaded", items=len(items))
+                self._rewind_to_item_0(timeout_s)
                 return
             it = items[msg.seq]
             mav.mission_item_int_send(
@@ -140,7 +154,7 @@ class MavlinkLink:
                 it.seq,
                 it.frame,
                 it.command,
-                0,
+                1 if it.seq == 0 else 0,
                 1,
                 it.param1,
                 it.param2,
@@ -152,6 +166,22 @@ class MavlinkLink:
                 0,
             )
         raise MavlinkError("mission upload timed out")
+
+    def _rewind_to_item_0(self, timeout_s: float) -> None:
+        """Set the current mission item to 0 and wait until PX4 says so.
+
+        A matching mission CRC skips the upload's index update, so the
+        current flag on item 0 is not enough by itself.
+        """
+        assert self.conn is not None, "connect() first"
+        self.conn.mav.mission_set_current_send(self.target_system, self.target_component, 0)
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            msg = self.conn.recv_match(type="MISSION_CURRENT", blocking=True, timeout=0.5)
+            if msg is not None and int(msg.seq) == 0:
+                event(log, "mission_current", seq=0)
+                return
+        raise MavlinkError("PX4 did not set the current mission item to 0")
 
     def close(self) -> None:
         if self.conn is not None:

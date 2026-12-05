@@ -11,7 +11,8 @@ State diagram (see docs/architecture.md for the rendered version)::
     LOITER_WAIT_RL --(handshake + warm-up + offboard)--> RL_GUIDED_APPROACH
     RL_GUIDED_APPROACH --(inside approach gate)--> LANDING --> LANDED --> DISARMED
     rl_land: RL_GUIDED_APPROACH --(PX4 landed)--> RL_ROLLOUT --(stopped, disarmed)--> LANDED --> DISARMED
-    px4_land (no RL): LOITER_WAIT_RL --(10 s)--> APPROACH --(waypoint 2)--> FAILSAFE_RTL
+    short (default): TAKEOFF --(altitude)--> APPROACH --(PX4 lands the mission)--> LANDED
+    demo (no RL): LOITER_WAIT_RL --(10 s)--> APPROACH --(waypoint 2)--> FAILSAFE_RTL
     RL_GUIDED_APPROACH --(RL silent/stale/invalid/abort, geofence)--> FAILSAFE_LOITER
     FAILSAFE_LOITER --(RL re-handshake, attempts left)--> RL_GUIDED_APPROACH
     FAILSAFE_LOITER / LOITER_WAIT_RL --(timeout)--> FAILSAFE_RTL | FAILSAFE_HOLD
@@ -30,6 +31,7 @@ from dataclasses import dataclass
 
 from . import geo
 from .config import MissionConfig
+from .landing_pattern import touchdown_latlon
 from .logging_setup import event, get_logger
 from .model import (
     AIRBORNE_STATES,
@@ -81,6 +83,40 @@ RL_GROUND_HEIGHT_M = 5.0
 rl_log = get_logger("rl_gate")
 
 
+def forgive_unscheduled_silence(last_valid_s: float, sim_gap_s: float, tick_s: float) -> float:
+    """Move a silence deadline across sim time this process did not run.
+
+    The 20 Hz tick is what notices a quiet RL. After a deschedule, the next
+    callback sees ``now`` jump by several ticks while commands are still in
+    the socket. That jump is not 0.5 s of listening. Leave one tick of the
+    gap so a real silence still ages once the node is running again.
+    """
+    if tick_s <= 0 or not math.isfinite(last_valid_s) or not math.isfinite(sim_gap_s):
+        return last_valid_s
+    if sim_gap_s <= 3.0 * tick_s:
+        return last_valid_s
+    return last_valid_s + (sim_gap_s - tick_s)
+
+
+def forgive_peer_stall(last_valid_s: float, now_s: float, wall_gap_s: float, timeout_s: float) -> float:
+    """Pull a silence deadline back when sim time outran the other process.
+
+    ``command_timeout_s`` is 0.5 s on the sim clock. A runner can leave the
+    RL process unscheduled while this one keeps ticking, so sim silence
+    crosses 0.5 s in a fraction of a second of wall time. That is not a
+    quiet policy. Silence counts only once both clocks have passed the
+    timeout. Until then the deadline tracks the wall gap.
+    """
+    if timeout_s <= 0 or not math.isfinite(last_valid_s) or not math.isfinite(now_s):
+        return last_valid_s
+    if not math.isfinite(wall_gap_s) or wall_gap_s < 0 or wall_gap_s > timeout_s:
+        return last_valid_s
+    sim_gap = now_s - last_valid_s
+    if sim_gap <= timeout_s or sim_gap <= wall_gap_s:
+        return last_valid_s
+    return now_s - wall_gap_s
+
+
 @dataclass
 class _Takeover:
     """Book-keeping while the RL warms up before PX4 is switched to Offboard."""
@@ -130,6 +166,18 @@ class MissionStateMachine:
         self._touchdown_alt = NAN
         # rl_land: when groundspeed first went under RL_STOP_SPEED_MPS (None = moving).
         self._slow_since: float | None = None
+        # Training reset. Set from any state, including airborne and DISARMED.
+        # Cleared on the link restore that returns the machine to IDLE.
+        # Does not consume px4_restarts.
+        self._reset_latched = False
+        self.vehicle_generation = 0
+        # While set, preflight may reach detail "ok" and must not arm. The
+        # reset service's poll is 50 ms and the ARM state can be one tick, so
+        # leaving preflight in the same step is shorter than the waiter. The
+        # node clears this once it has sampled the pad; the next step still
+        # waits one tick so the service reply is out before takeoff.
+        self.defer_arm = False
+        self._arm_release_ticks = 0
 
     # ------------------------------------------------------------------ helpers
     def _go(self, new: MissionState, now: float, reason: str) -> None:
@@ -178,9 +226,32 @@ class MissionStateMachine:
             return lo.center_lat_deg, lo.center_lon_deg
         return geo.local_ned_to_global(lo.center_north_m, lo.center_east_m, snap.home_lat_deg, snap.home_lon_deg)
 
+    def _is_short(self) -> bool:
+        return self.cfg.profile == "short"
+
+    def _is_demo(self) -> bool:
+        return self.cfg.profile == "demo"
+
+    def _is_rl(self) -> bool:
+        return self.cfg.profile == "rl"
+
+    def request_reset(self) -> str:
+        """Latch a training reset. Returns ``accepted`` or ``BUSY``, never a refusal.
+
+        Valid in every state, including TAKEOFF, APPROACH, the RL airborne
+        states and DISARMED. A second call while the latch is held is BUSY.
+        """
+        if self._reset_latched:
+            return "BUSY"
+        self._reset_latched = True
+        self.ready_for_rl = False
+        self.rl_in_control = False
+        return "accepted"
+
     def runway_coords(self, snap: VehicleSnapshot) -> geo.RunwayCoordinates:
         lt = self.cfg.landing_target
-        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, lt.lat_deg, lt.lon_deg)
+        td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, td_lat, td_lon)
         d = -(snap.alt_amsl_m - self.touchdown_alt(snap))
         return geo.ned_to_runway(n, e, d, lt.runway_heading_rad)
 
@@ -272,8 +343,8 @@ class MissionStateMachine:
     def _handle_requests(
         self, reqs: Sequence[RlRequestIn], snap: VehicleSnapshot, now: float, out: list[Action]
     ) -> None:
-        # Baseline profile: log the request and do nothing with it.
-        if self.cfg.px4_land.enabled:
+        # short and demo log the request and do nothing with it. Only rl flies it.
+        if not self._is_rl():
             for req in reqs:
                 event(
                     rl_log,
@@ -321,9 +392,9 @@ class MissionStateMachine:
     def _handle_commands(
         self, cmds: Sequence[RlCommandIn], snap: VehicleSnapshot, now: float, out: list[Action]
     ) -> None:
-        # Baseline profile never forwards a setpoint and never enters offboard.
-        # Commands that arrive on the waypoint leg are counted for the summary.
-        if self.cfg.px4_land.enabled:
+        # short and demo never forward a setpoint and never enter offboard.
+        # Commands that arrive on the demo waypoint leg are counted for the summary.
+        if not self._is_rl():
             for cmd in cmds:
                 event(
                     rl_log,
@@ -391,6 +462,32 @@ class MissionStateMachine:
         out: list[Action] = []
         if self.state in AIRBORNE_STATES:
             self._was_airborne = True
+
+        # Training reset wins over the crash-restart path, including from
+        # DISARMED and from the air. No flight commands while the latch is held.
+        # The link gap does not increment command retries or px4_restarts.
+        if self._reset_latched:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self.ready_for_rl = False
+            if not snap.link_ok:
+                if self.link_lost_since is None:
+                    self.link_lost_since = now
+                    event(log, "px4_link_lost", state=self.state.name, reason="training_reset", level_hint="warning")
+                return out
+            if self.link_lost_since is not None:
+                self.link_lost_since = None
+                self._was_airborne = False
+                self._ground_setup_requested = False
+                self._reset_latched = False
+                self.vehicle_generation += 1
+                self._slow_since = None
+                self.takeover = _Takeover()
+                event(log, "px4_link_restored", state=self.state.name, reason="training_reset")
+                if self.state != S.IDLE:
+                    self._go(S.IDLE, now, "TRAINING_RESET")
+                return out
+            return out
 
         # --- PX4 link supervision (crash detection) -------------------------
         if not snap.link_ok:
@@ -464,6 +561,16 @@ class MissionStateMachine:
         self.detail = "waiting:" + ",".join(failed) if failed else "ok"
         if not failed:
             self._loiter_lat, self._loiter_lon = self.loiter_center(snap)
+            if self.defer_arm:
+                # Stay here until the reset waiter has seen the pad. Each
+                # held step reloads the release delay so the first step after
+                # the waiter clears the flag cannot arm in the same turn as
+                # the service reply.
+                self._arm_release_ticks = 1
+                return
+            if self._arm_release_ticks > 0:
+                self._arm_release_ticks -= 1
+                return
             self._go(S.ARM, now, "PREFLIGHT_OK")
             return
         if self._elapsed(now) > cfg.timeouts.preflight_s:
@@ -474,14 +581,16 @@ class MissionStateMachine:
             self._go(S.TAKEOFF, now, "ARMED_IN_TAKEOFF")
             return
         if self._retry_due(now):
-            alt = snap.home_alt_amsl_m + self.cfg.takeoff.alt_agl_m
-            # Takeoff mode first (FW runway takeoff), then arm. The FW takeoff flies
-            # towards (lat, lon) and establishes a loiter there (PX4 navigator).
-            out.append(
-                Px4Command(
-                    CMD_NAV_TAKEOFF, (NAN, NAN, NAN, NAN, self._loiter_lat, self._loiter_lon, alt), "takeoff_mode"
-                )
-            )
+            if self._is_short():
+                # Aim at WP1. A north loiter target would spend the two-minute
+                # budget on the first turn. RWTO_TKOFF flies toward this point.
+                lat, lon = geo.local_ned_to_global(0.0, self.cfg.short.wp1_east_m, snap.home_lat_deg, snap.home_lon_deg)
+                alt = snap.home_alt_amsl_m + self.cfg.short.alt_agl_m
+            else:
+                lat, lon = self._loiter_lat, self._loiter_lon
+                alt = snap.home_alt_amsl_m + self.cfg.takeoff.alt_agl_m
+            # Takeoff mode first (FW runway takeoff), then arm.
+            out.append(Px4Command(CMD_NAV_TAKEOFF, (NAN, NAN, NAN, NAN, lat, lon, alt), "takeoff_mode"))
             out.append(Px4Command(CMD_COMPONENT_ARM_DISARM, (1.0, 0, 0, 0, 0, 0, 0), "arm"))
         elif self._retries_exhausted(now) or self._elapsed(now) > self.cfg.timeouts.arm_s:
             if snap.armed:
@@ -490,8 +599,14 @@ class MissionStateMachine:
 
     def _state_takeoff(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
         height = snap.alt_amsl_m - snap.home_alt_amsl_m
-        if not snap.landed and height >= self.cfg.takeoff.alt_agl_m - self.cfg.takeoff.alt_tolerance_m:
-            if not self.cfg.px4_land.enabled:
+        alt = self.cfg.command_takeoff_alt_agl_m()
+        if not snap.landed and height >= alt - self.cfg.takeoff.alt_tolerance_m:
+            if self._is_short():
+                # Straight into the uploaded mission. No loiter and no RTL.
+                self._start_px4_mission(out)
+                self._go(S.APPROACH, now, "TAKEOFF_ALT_REACHED")
+                return
+            if self._is_rl():
                 self._new_session()
             self._send_loiter(snap, out)
             self._go(S.LOITER_WAIT_RL, now, "TAKEOFF_ALT_REACHED")
@@ -620,12 +735,12 @@ class MissionStateMachine:
             self.detail = "LOITER_CAPTURED"
             self.state_entered_s = now
             event(log, "loiter_captured", session_id="")
-        if self._elapsed(now) >= self.cfg.px4_land.loiter_hold_s:
+        if self._elapsed(now) >= self.cfg.demo.loiter_hold_s:
             self._start_px4_mission(out)
             self._go(S.APPROACH, now, "LOITER_HOLD_DONE")
 
     def _state_loiter_wait_rl(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
-        if self.cfg.px4_land.enabled:
+        if self._is_demo():
             self._loiter_then_px4_mission(snap, now, out)
             return
         captured = self._loiter_captured(snap)
@@ -758,9 +873,9 @@ class MissionStateMachine:
         if snap.landed:
             self._go(S.LANDED, now, "RTL_TOUCHDOWN")
             return
-        # px4_land leaves AUTO.MISSION to enter RTL. Mission mode is not "RTL
-        # has started" in that profile, so keep sending until nav is AUTO_RTL.
-        if self.cfg.px4_land.enabled:
+        # demo and short leave AUTO.MISSION to enter RTL. Mission mode is not
+        # "RTL has started" there, so keep sending until nav is AUTO_RTL.
+        if self.cfg.profile in ("demo", "short"):
             engaged = snap.nav_state == NAV_STATE_AUTO_RTL
         else:
             engaged = snap.nav_state in (NAV_STATE_AUTO_RTL, NAV_STATE_AUTO_MISSION)
@@ -773,13 +888,22 @@ class MissionStateMachine:
         self.detail = "HOLDING_OPERATOR_ACTION_REQUIRED"
 
     def _state_approach(self, snap: VehicleSnapshot, now: float, out: list[Action]) -> None:
-        """Fly waypoint 1, then waypoint 2, then RTL. Do not enter offboard."""
+        """Fly the uploaded mission. Short stays here until touchdown.
+
+        Demo sends RTL at waypoint 2 (``wp2_reach_m``, passed along-track, or
+        ``mission_seq > 1``). Short ignores that trigger: PX4 flies WP1, WP2
+        and NAV_LAND itself. Neither profile enters Offboard.
+        """
         if snap.landed:
             self._go(S.LANDED, now, "PX4_TOUCHDOWN")
             return
         if snap.nav_state != NAV_STATE_AUTO_MISSION and self._retry_due(now):
             self._start_px4_mission(out)
-        pl = self.cfg.px4_land
+        if self._is_short():
+            if self._elapsed(now) > self.cfg.timeouts.landing_s:
+                self._final_action(snap, now, "APPROACH_TIMEOUT", out)
+            return
+        pl = self.cfg.demo
         rc = self.runway_coords(snap)
         near1 = math.hypot(rc.along_m - pl.wp1_distance_m, rc.cross_m) < 150.0
         dist2 = math.hypot(rc.along_m - pl.wp2_distance_m, rc.cross_m)

@@ -25,6 +25,8 @@ a log that already exists.
 | `ci_rl_land_spike.sh` | cpu-profile spike on a dispatch workflow. Tries `PX4_SIM_SPEED_FACTOR` 4, then 2, then 1 |
 | `cleanup/` | prune old artifact directories and unused Docker data |
 
-`e2e_runner.py --mode px4_land` sets `MISSION_CFG__PX4_LAND__ENABLED=true`
-and scales `fake_rl` to 0. Other modes are `nominal`, `integration`, and the
-failure scenarios `silent`, `dropout`, `stale`, and `garbage`.
+`e2e_runner.py` defaults to `--mode short` (`profile=short`, world `pad`)
+and scales `fake_rl` to 0. `--mode px4_land` sets `profile=demo` and world
+`demo`. RL modes set `profile=rl` and world `demo`. Other modes are
+`nominal`, `integration`, and the failure scenarios `silent`, `dropout`,
+`stale`, and `garbage`.

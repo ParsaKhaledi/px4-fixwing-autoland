@@ -145,7 +145,7 @@ Remove the hard-coded 12° pitch limit. That is the spike's
 `PITCH_LIMIT_RAD` and the touchdown action map's +12° ceiling. Airspeed
 limits of 12 m/s and the loiter radius are unrelated and stay.
 
-The mission still RTL-lands. The gate is ready for the later direct-pitch
+When this note was written the mission RTL-landed. On this branch the shipped profile is `short` (PX4 flies that mission to disarm) and `rl_land` holds Offboard to the stop. The gate is ready for the later direct-pitch
 commands. The spike uses the same clamp when it commands pitch, so the
 rerun is not another 28° step.
 

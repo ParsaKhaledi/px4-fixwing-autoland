@@ -8,9 +8,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # .qground is QGC's runtime home (gui profile). It is not a project folder.
+# .agents is a copied third-party skill tree (mattpocock/skills), not project docs.
 SKIP = {
     ".git",
     ".qground",
+    ".agents",
     "artifacts",
     "__pycache__",
     ".pytest_cache",

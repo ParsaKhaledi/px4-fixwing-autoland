@@ -66,7 +66,7 @@ report records the integration loiter grade and the failure fallbacks. The
 
 ## 2a. Baseline `px4_land`
 
-An MVP. `px4_land.enabled` (set by the e2e, off in the shipped yaml) does this
+An MVP, now the explicit `demo` profile. The gating e2e flies `short` instead. `px4_land.enabled` (off in the shipped yaml; `MISSION_CFG__PX4_LAND__ENABLED=true` selects `demo` when the profile is unset) does this
 and nothing else:
 
 1. Take off and loiter. After 10 s of captured loiter, leave the hold.

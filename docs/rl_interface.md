@@ -1,13 +1,16 @@
 # RL service interface (inputs and outputs)
 
-The RL service is **not part of this repository**. This page is the full contract
-it has to satisfy. The `fake_rl` package (test profile) implements it, including
-the deliberate failure cases, and it is the reference client.
+This page is the contract an RL client has to satisfy. `src/rl_service` is the
+in-tree client (compose profile `rl`, baseline policy, the `rl_land` e2e).
+The `fake_rl` package (test profile) implements the same topics, including
+the deliberate failure cases, and it is the scripted reference. The RL never
+talks to PX4 directly.
 
 - Transport: ROS 2 (Jazzy) DDS on the same `ROS_DOMAIN_ID` as the stack (default 0).
 - Message package: `rl_landing_interfaces` (`src/rl_landing_interfaces/msg`).
-- The RL never talks to PX4 directly. Every command goes through the mission
-  service, which validates it, clamps it and forwards it to PX4.
+- Every command goes through the mission service, which validates it, clamps
+  it and forwards it to PX4. The shipped mission profile is `short` and does
+  not fly these commands. `profile: rl` does.
 
 ## Topics
 
@@ -105,6 +108,8 @@ counted in `RlStatus.rejected_cmds` and `last_reject_reason`.
 
 Clamped commands are accepted with reason `OK_CLAMPED` and the clamped field names are logged.
 
+A sim-time timer that is catching up after missing `/clock` fires once per overdue period and would stamp those fires in the past (`STALE`, and the same gap on an observation is the grader's delay). The RL client and the observation publisher drop those fires. The fire that jumps to the live clock is the one that is published. `max_command_age_s` stays 0.3 s.
+
 ## Handshake
 
 ![RL handshake](assets/rl_sequence.png)
@@ -138,13 +143,53 @@ which then loiters (each counts as one attempt).
 | No TAKEOVER within `takeover_timeout_s` (120 s) of loiter capture | keep loitering until then, then the final action (default **RTL**) |
 | TAKEOVER, but no valid commands within 0.5 s | takeover cancelled; still waiting in loiter |
 | Offboard switch refused (retries exhausted) | takeover cancelled, hold here |
-| No valid command for `command_timeout_s` (0.5 s) while in control | `FAILSAFE_LOITER` (`RL_LOST:<last reason>`): PX4 loiters at the current point |
+| No valid command for `command_timeout_s` (0.5 s) on both the sim clock and the wall clock while in control | `FAILSAFE_LOITER` (`RL_LOST:<last reason>`): PX4 loiters at the current point. Sim time alone crossing 0.5 s while the wall clock has not is the RL process not being scheduled, not a quiet policy |
 | `ABORT` / `RELEASE` | `FAILSAFE_LOITER` |
 | PX4 leaves Offboard by itself (its own failsafe, e.g. `COM_OF_LOSS_T`) | the mission does not fight it: `FAILSAFE_LOITER` |
 | More than `geofence_radius_m` (2 km) from touchdown | `FAILSAFE_LOITER` (`GEOFENCE`) |
 | In `FAILSAFE_LOITER` | a new `session_id` is published with `ready_for_rl=true`; the RL may hand-shake again (up to `max_rl_attempts` = 2 in total) |
 | Not recovered within `rl_lost_loiter_s` (30 s), or attempts used up | final action: `FAILSAFE_RTL` (RTL_TYPE 1 → the same mission landing pattern) or `FAILSAFE_HOLD` |
 | Mission service dies while in Offboard | PX4 loses the offboard stream: after `COM_OF_LOSS_T` (1 s) it applies `COM_OBL_RC_ACT` = 5 (Hold) |
+
+## Training reset (`LandingBackend.reset`)
+
+`/rl_landing/reset` (`std_srvs/Trigger`) puts the aircraft back on the ground
+at the spawn pose so a client can fly again without restarting Gazebo. Call
+this service and do not open a PX4 or Gazebo client.
+
+It is accepted in every mission state, including the air. A second call while
+one is in progress returns `success=false` and `message=BUSY`. On success
+`message` is `ready`: the new PX4 is on the ground within 5 m of
+`PX4_HOME_LAT/LON` (the pad), and so is the MAVLink home. Being within 5 m
+of whatever home the new EKF latched is not enough. The link is fresh,
+ground setup has passed, and the mission is still in preflight
+(`detail=ok`). It does not arm until that reply has gone out: the ARM
+state can be a single tick, shorter than the waiter's poll, and a takeoff
+started inside the call is not a second flight. `TIMEOUT` means that did
+not happen within 60 s of wall
+time. Shutdown and the model delete are under a second. The rest of
+`ready` is the new autopilot: `px4-rc.gzsim` sleeps 1 s after the spawn,
+then preflight waits for a global position. The first measured boot-to-arm
+on this branch was about 21 s of wall time, and a hot respawn can spend
+longer on the GPS drift check. `FAILED` means the simulator side could not
+shut PX4 down or delete the model. A delete that leaves `rc_cessna_0` in
+`gz model --list` is `FAILED`, and the entrypoint hold stays so PX4 does
+not attach to the aircraft that just landed.
+
+The service shuts PX4 down with the POSIX `shutdown` command, deletes the
+cessna from the running Gazebo world, and lets the entrypoint spawn a new
+one (`PX4_GZ_MODEL_NAME` unset, `PX4_GZ_MODEL_POSE=0,0,0,0,0,0`). The new
+model is the next name (`rc_cessna_1`, then `rc_cessna_2`), not
+`rc_cessna_0` again. gz-sim 8.16 keeps the deleted model's navsat,
+magnetometer, and barometer publishers, so a second create of the same name
+puts the touchdown GPS and the pad GPS on one topic. `px4_instance` stays
+0, so MAVLink and uXRCE do not move. Gazebo stays up. `/clock` is not
+rewound. There is no force-disarm and no pose jump of the flying model. A
+second `set_spherical_coordinates` and a second `set_physics` are still
+skipped. The new PX4 loads the previous mission from the SITL dataman,
+including the index it finished on (the landing). The upload marks item 0
+current and sends `MISSION_SET_CURRENT` 0. PX4 v1.18 does not implement
+command 224, so that command cannot rewind the index.
 
 ## Minimal client (Python, rclpy)
 

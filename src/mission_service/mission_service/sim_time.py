@@ -23,6 +23,7 @@ without ROS.
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from typing import Any
@@ -54,3 +55,39 @@ def sim_time_overrides(env: Mapping[str, str] | None = None) -> list[Any]:
     from rclpy.parameter import Parameter  # type: ignore[import-not-found]
 
     return [Parameter("use_sim_time", Parameter.Type.BOOL, True)]
+
+
+def replayed_sim_tick(
+    prev_sim_s: float,
+    now_s: float,
+    prev_wall_s: float,
+    wall_s: float,
+    period_s: float,
+) -> bool:
+    """True when this timer fire is a missed period, not the live sim clock.
+
+    After a process misses ``/clock``, a sim-time timer fires once per overdue
+    period before it sees the time the other nodes already have. Those
+    callbacks stamp commands and observations in the past: on the ``13b3df0``
+    e2e-rl run the stamps stepped by 50 ms, ages reached 1.808 s, and the
+    whole burst shared one wall-clock instant. The callback that jumps more
+    than one period is the live clock. Publish that one.
+
+    A steady 20 Hz tick is not a replay. At 1x the wall gap is about one
+    period; at 4x it is about a quarter of that. A replay is either the first
+    overdue fire (a long wall gap, one period of sim time) or the rest of the
+    drain (almost no wall time between fires).
+    """
+    if period_s <= 0:
+        return False
+    if not all(math.isfinite(v) for v in (prev_sim_s, now_s, prev_wall_s, wall_s)):
+        return False
+    d_sim = now_s - prev_sim_s
+    d_wall = wall_s - prev_wall_s
+    if d_sim <= 0 or d_wall < 0:
+        return False
+    if d_sim > period_s * 1.5:
+        return False
+    if d_wall < 0.004:
+        return True
+    return d_wall > 0.10

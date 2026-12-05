@@ -143,13 +143,15 @@ COPY --from=build /px4/Tools/simulation/gz /px4/Tools/simulation/gz
 COPY docker/px4_sitl/server.config /px4/src/modules/simulation/gz_bridge/server.config
 COPY docker/px4_sitl/entrypoint.sh /usr/local/bin/px4_entrypoint.sh
 COPY docker/px4_sitl/healthcheck.sh /usr/local/bin/px4_healthcheck.sh
+COPY docker/px4_sitl/sim_reset.py /usr/local/bin/sim_reset.py
 COPY docker/px4_sitl/gz_gui.sh /usr/local/bin/gz_gui.sh
 # Re-apply PX4_PARAM_* after the airframe's param set-default. See the file.
 COPY docker/px4_sitl/4003_gz_rc_cessna.post \
      /px4/build/px4_sitl_default/etc/init.d-posix/airframes/4003_gz_rc_cessna.post
 # Custom worlds (also bind-mounted from includes/gz for live edits).
 # baylands.sdf replaces the stock file, which includes Fuel https:// URIs.
-COPY includes/gz/runway.sdf /px4/Tools/simulation/gz/worlds/runway.sdf
+COPY includes/gz/pad.sdf /px4/Tools/simulation/gz/worlds/pad.sdf
+COPY includes/gz/demo.sdf /px4/Tools/simulation/gz/worlds/demo.sdf
 COPY includes/gz/baylands.sdf /px4/Tools/simulation/gz/worlds/baylands.sdf
 
 # Non-root user (uid/gid 1000 by default, overridable at build time).
@@ -172,7 +174,8 @@ RUN phys="$(echo /usr/lib/*/gz-physics-7/engine-plugins)" \
     && if grep -qE 'https?://fuel' \
         /px4/Tools/simulation/gz/worlds/baylands.sdf \
         /px4/Tools/simulation/gz/worlds/default.sdf \
-        /px4/Tools/simulation/gz/worlds/runway.sdf; then \
+        /px4/Tools/simulation/gz/worlds/pad.sdf \
+        /px4/Tools/simulation/gz/worlds/demo.sdf; then \
          echo "a shipped world still names a Fuel URL" >&2; exit 1; \
        fi
 USER ${APP_UID}:${APP_GID}
@@ -182,7 +185,7 @@ WORKDIR /px4
 # those). GZ_FUEL_CACHE_PATH is a canary: no Fuel URI remains, so it stays empty.
 ENV PX4_SYS_AUTOSTART=4003 \
     PX4_SIM_MODEL=gz_rc_cessna \
-    PX4_GZ_WORLD=default \
+    PX4_GZ_WORLD=pad \
     HEADLESS=1 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GZ_SIM_RESOURCE_PATH=/opt/gz_models \

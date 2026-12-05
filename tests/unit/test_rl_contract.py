@@ -16,6 +16,12 @@ pytestmark = pytest.mark.contract
 S = MissionState
 
 
+@pytest.fixture
+def cfg(cfg):
+    """The shipped profile is short and does not handshake. These tests fly RL."""
+    return replace(cfg, profile="rl")
+
+
 def path(result):
     return [t[2] for t in result.transitions]
 

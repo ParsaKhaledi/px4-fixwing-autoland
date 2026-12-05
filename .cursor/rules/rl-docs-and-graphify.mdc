@@ -1,0 +1,50 @@
+---
+description: Read RL/docs in order and use Graphify before mission/RL/sim work
+alwaysApply: true
+---
+
+# RL docs + Graphify (mandatory)
+
+Any coding agent on this repository must orient from the docs and the
+knowledge graph before navigating or changing the stack. Do not start with
+blind search, grep, or inventing mission/RL/sim behavior from memory.
+
+## Before mission / RL / PX4-sim / reset / e2e work
+
+Read these in order (stop early only if the task is clearly unrelated):
+
+1. `docs/rl_mission_and_training_guide.md`
+2. `docs/rl_interface.md`
+3. `docs/rl_simulation_connection.md`
+4. `docs/architecture.md` (then `docs/e2e.md`, `docs/testing.md`, `docs/ci.md` as needed)
+5. `.cursor/rules/graphify.mdc` and `graphify-out/GRAPH_REPORT.md`
+
+## Graphify first
+
+Follow `.cursor/rules/graphify.mdc` for every code exploration:
+
+1. Read `graphify-out/GRAPH_REPORT.md`.
+2. Query the graph (`graphify query` / `path` / `explain`) before grepping or
+   opening source files.
+3. Open source only for lines the graph (or an earlier read) already located.
+4. After structural code or doc changes that affect the map, refresh with
+   `graphify update .` from the repository root (or the full extract /
+   cluster / export path in `graphify.mdc`) and commit outputs the same way
+   prior commits did.
+
+Put the same docs + Graphify step in every subagent prompt that explores or
+edits this stack.
+
+## Do not contradict the docs
+
+- There is **no trained policy** in-tree (no weights, no `APPROVED.json` for a
+  learned model). Do not invent an online training loop inside the mission or
+  sim containers.
+- Training is offline in `rl_agent` (or equivalent), then fly episodes through
+  `/rl_landing/*` and call `/rl_landing/reset` between episodes. Gazebo stays
+  up; the reset respawns the aircraft.
+- The RL never talks to PX4 directly. Commands go through the mission service
+  topics only. Shipped default profile is `short`; Offboard RL landing is
+  `profile: rl`.
+- Prefer the docs and the graph over assumptions about handshake, rates,
+  pitch boxes, Offboard hold, or reset semantics.
