@@ -72,6 +72,7 @@ with `PX4_PARAMS_NAME=baked/s5.params` (non-gating until green). Default gate
 remains `e2e` at `S=1`.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
-`clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 logs
-`Ready for takeoff` (uXRCE-disconnected healthcheck must not block MAVLink
-Autotune).
+`clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
+Ready with UDP `:14580` listening (uXRCE-disconnected healthcheck must not
+block MAVLink Autotune). `fw_autotune` uses `network_mode: service:px4_sitl`
+and `udpout:127.0.0.1:14580` so heartbeats work without cross-bridge UDP.

@@ -31,9 +31,9 @@
     "semantic_hash": "2983fd5fb20bf26c42f275b68bf7176d"
   },
   "docker/compose.yaml": {
-    "mtime": 1796557552.0882015,
-    "seen": 1796557581.7289383,
-    "ast_hash": "dce31f3d8d3f2d25ccc5d61b7ea52f6d",
+    "mtime": 1796560491.9512908,
+    "seen": 1796560515.5371304,
+    "ast_hash": "d372034355e8efa34434c2925dda520b",
     "semantic_hash": ""
   },
   "docker/px4_sitl/entrypoint.sh": {
@@ -1954,9 +1954,9 @@
     "semantic_hash": ""
   },
   "scripts/model_scale/autotune_runner.py": {
-    "mtime": 1796557099.4090748,
-    "seen": 1796557113.2980797,
-    "ast_hash": "d609814d00588fa5c9cc29a03efc92f9",
+    "mtime": 1796560495.9472911,
+    "seen": 1796560515.5371737,
+    "ast_hash": "e0853c7144f9daa7a6d8a0c8d08fa901",
     "semantic_hash": ""
   },
   "scripts/model_scale/bake.py": {
@@ -2074,21 +2074,21 @@
     "semantic_hash": ""
   },
   "docs/model_scale.md": {
-    "mtime": 1796560159.255263,
-    "seen": 1796560176.4131634,
-    "ast_hash": "f1ad0856b4c87b059fd858a1ef25d81d",
+    "mtime": 1796560493.4352908,
+    "seen": 1796560515.5373967,
+    "ast_hash": "f29d80573431bf82e666c7e0d4cceb56",
     "semantic_hash": ""
   },
   "scripts/model_scale/service.py": {
-    "mtime": 1796557578.2201571,
-    "seen": 1796557581.7290008,
-    "ast_hash": "e3d81c87b342f4e63930a4b42ed0ca78",
+    "mtime": 1796560495.851291,
+    "seen": 1796560515.5371814,
+    "ast_hash": "33a1a72ad1714400de883ad2f0c0c97b",
     "semantic_hash": ""
   },
   "scripts/run_autotune.sh": {
-    "mtime": 1796560306.7992768,
-    "seen": 1796560315.8342607,
-    "ast_hash": "8da7bb09ad382ebfd9da16e0713e2dff",
+    "mtime": 1796560492.279291,
+    "seen": 1796560515.5371864,
+    "ast_hash": "e3d152abd6fa16613c5ca68cfeafeb5d",
     "semantic_hash": ""
   },
   "tests/unit/test_model_scale_autotune_service.py": {
@@ -2104,8 +2104,8 @@
     "semantic_hash": ""
   },
   "includes/gz/models/rc_cessna_scaled/s3/README.md": {
-    "mtime": 1796560309.595277,
-    "seen": 1796560315.8347018,
+    "mtime": 1796560508.4872918,
+    "seen": 1796560515.5374255,
     "ast_hash": "2ebfe0a8fe70d706e8f24f5c3da109af",
     "semantic_hash": ""
   },

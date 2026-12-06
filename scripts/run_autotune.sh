@@ -104,7 +104,7 @@ EOF
   out_container="/artifacts/scale-bake/$(basename "${out_host}")"
   compose -f compose.yaml -f "${OVERRIDE}" run --rm --no-deps \
     -e "MODEL_SCALE=${SCALE}" \
-    -e "AUTOTUNE_MAVLINK_URL=${AUTOTUNE_MAVLINK_URL:-udpout:px4_sitl:14580}" \
+    -e "AUTOTUNE_MAVLINK_URL=${AUTOTUNE_MAVLINK_URL:-udpout:127.0.0.1:14580}" \
     -e "AUTOTUNE_ALT_M=${AUTOTUNE_ALT_M:-30}" \
     -e "AUTOTUNE_TIMEOUT_S=${AUTOTUNE_TIMEOUT_S:-420}" \
     -e "AUTOTUNE_OUT=${out_container}" \

@@ -274,12 +274,16 @@ services:
   # ------------------------------------------------------------------ autotune profile
   # Headless FW Autotune (pymavlink). No mission_service. Same entrypoint as
   # scripts/run_autotune.sh / CI scale-bake. One episode per `compose run`.
+  # Shares px4_sitl's netns so MAVLink is localhost — cross-container
+  # udpout:px4_sitl:14580 gets no heartbeat reply on some bridges.
   fw_autotune:
-    <<: *ros-app
+    image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     profiles: [autotune]
+    network_mode: "service:px4_sitl"
     depends_on:
       px4_sitl:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - ../scripts:/work/scripts:ro
       - ../includes/px4_params:/px4_params
@@ -290,7 +294,7 @@ services:
       HOME: /tmp
       PYTHONPATH: /work
       MODEL_SCALE: ${MODEL_SCALE:-1.0}
-      AUTOTUNE_MAVLINK_URL: ${AUTOTUNE_MAVLINK_URL:-udpout:px4_sitl:14580}
+      AUTOTUNE_MAVLINK_URL: ${AUTOTUNE_MAVLINK_URL:-udpout:127.0.0.1:14580}
       AUTOTUNE_ALT_M: ${AUTOTUNE_ALT_M:-30}
       AUTOTUNE_TIMEOUT_S: ${AUTOTUNE_TIMEOUT_S:-300}
       AUTOTUNE_OUT: ${AUTOTUNE_OUT:-/artifacts/scale-bake/gains.json}

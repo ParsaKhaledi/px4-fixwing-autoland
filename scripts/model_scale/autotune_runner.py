@@ -233,7 +233,7 @@ class PymavlinkAutotuneLink:
 
     def __init__(
         self,
-        url: str = "udpout:px4_sitl:14580",
+        url: str = "udpout:127.0.0.1:14580",
         *,
         source_system: int = 245,
         source_component: int = 190,
@@ -345,7 +345,7 @@ class PymavlinkAutotuneLink:
 
 def run_live_autotune(
     *,
-    url: str = "udpout:px4_sitl:14580",
+    url: str = "udpout:127.0.0.1:14580",
     climb_alt_m: float = 30.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,

@@ -19,7 +19,7 @@ from scripts.model_scale.contract import validate_scale
 from scripts.model_scale.param_bake import merge_autotune_gains
 
 # Default inside the compose network; local host override via env/CLI.
-DEFAULT_MAVLINK_URL = "udpout:px4_sitl:14580"
+DEFAULT_MAVLINK_URL = "udpout:127.0.0.1:14580"
 
 
 @dataclass(frozen=True)
