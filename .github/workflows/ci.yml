@@ -105,7 +105,7 @@ jobs:
         run: scripts/ci_unit.sh
       - name: Scale bake dry-dual (no SITL)
         # Pure SDF/param bake plus fake 1×/4× Autotune merge into artifacts/.
-        run: scripts/ci_scale_bake.sh 2.0 --dry-dual
+        run: scripts/ci_scale_bake.sh 5.0 --dry-dual
       - name: Upload unit results
         if: always()
         # A storage-quota failure must not fail the tests that already passed.
@@ -576,7 +576,7 @@ jobs:
       actions: write
     env:
       IMAGE_TAG: ${{ github.sha }}
-      MODEL_SCALE: "1.0"
+      MODEL_SCALE: "5.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -713,7 +713,7 @@ jobs:
       E2E_TIMEOUT_S: "900"
       E2E_MAX_RETRIES: "1"
       E2E_MODE: short
-      MODEL_SCALE: "2.0"
+      MODEL_SCALE: "5.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

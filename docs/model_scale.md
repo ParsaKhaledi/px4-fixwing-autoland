@@ -34,10 +34,10 @@ Images must exist (`docker compose build` or pull). Then:
 
 ```bash
 # optional: bake SDF + pre-tune params first (run_autotune.sh also bakes)
-python3 -m scripts.model_scale.bake --scale 2.0
+python3 -m scripts.model_scale.bake --scale 3.0
 
-MODEL_SCALE=2.0 scripts/run_autotune.sh
-# writes includes/px4_params/baked/s2.params + artifacts/scale-bake/
+MODEL_SCALE=3.0 scripts/run_autotune.sh
+# writes includes/px4_params/baked/s3.params + artifacts/scale-bake/
 ```
 
 ### Local: single episode against a running stack
@@ -62,7 +62,8 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 
 ## CI
 
-Unit runs `ci_scale_bake.sh --dry-dual`. Job `scale-bake` calls
+Unit runs `ci_scale_bake.sh 5.0 --dry-dual`. Jobs `scale-bake` and `e2e-scaled`
+use **`MODEL_SCALE=5`** (`S_max`, span 5 m). `scale-bake` calls
 `ci_scale_bake_live.sh` → `run_autotune.sh` (same as local). `e2e-scaled` flies
-`short` on a scaled image (non-gating until green). Default gate remains `e2e`
-at `S=1`.
+`short` on that scaled image (non-gating until green). Default gate remains
+`e2e` at `S=1`.
