@@ -90,6 +90,8 @@ services:
         APP_GID: ${HOST_GID:-1000}
         # 0 skips the Fuel download. Baylands then has no meshes.
         GZ_BAYLANDS: ${GZ_BAYLANDS:-1}
+        # 1 = stock rc_cessna. Non-1 overlays includes/gz/models/rc_cessna_scaled/s<S>.
+        MODEL_SCALE: ${MODEL_SCALE:-1.0}
     # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
     # Remapping the process would make SITL unable to write its rootfs.
     # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.

@@ -5,6 +5,7 @@
 | `gps_only_fw.params` | **default**: GNSS is the only position/velocity aiding and the height reference; stock baro, mag and airspeed kept for robustness and the wind estimate |
 | `gps_only_fw_strict.params` | experimental: also disables baro, mag and airspeed fusion (GNSS + IMU only) |
 | `gps_only_fw_rl_land.params` | `rl_land` e2e (`e2e-rl` job): same as the default except `COM_DISARM_LAND -1`, so PX4 does not auto-disarm on touchdown while the RL holds Offboard to the stop. A unit test keeps it in sync with the default |
+| `baked/s<S>.params` | Pre-tune bake for `MODEL_SCALE=<S>` (√S airspeeds/TECS, ×S placements). Produced by `scripts.model_scale.bake` |
 
 - Format: `NAME VALUE` per line. `#` starts a comment. `NAME ?` = read back only.
 - Select a file with `PX4_PARAMS_NAME`.

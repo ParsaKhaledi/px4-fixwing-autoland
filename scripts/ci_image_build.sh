@@ -26,12 +26,14 @@ case "${image}" in
     # GZ_BAYLANDS=1 runs the gz_assets stage. The build job and the
     # pull-request flight rebuild both read this list, so the cache
     # and the loaded image include the same Baylands models.
+    # MODEL_SCALE defaults to 1 (stock). Non-1 builds COPY baked SDF/params from includes/.
     build_args="$(printf '%s\n' \
       'UBUNTU_TAG=24.04' \
       'PX4_TAG=v1.18.0' \
       'APP_UID=1000' \
       'APP_GID=1000' \
-      'GZ_BAYLANDS=1')"
+      'GZ_BAYLANDS=1' \
+      "MODEL_SCALE=${MODEL_SCALE:-1.0}")"
     ;;
   micro_xrce_agent)
     dockerfile="docker/micro_xrce_agent/Dockerfile"

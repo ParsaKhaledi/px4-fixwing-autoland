@@ -11,7 +11,8 @@ images, flies those exact tags, then keeps only that build in GHCR.
 | Job | Needs | What |
 |---|---|---|
 | `lint` | — | `scripts/ci_lint.sh` (ruff, format, mypy, shellcheck, hadolint, yamllint, README-per-folder, coverage table) |
-| `unit` | — | `scripts/ci_unit.sh` (unit + contract). JUnit and coverage uploaded as `unit-results` (3 days). The upload is `continue-on-error` |
+| `unit` | — | `scripts/ci_unit.sh` (unit + contract). JUnit and coverage uploaded as `unit-results` (3 days). The upload is `continue-on-error`. Includes model-scale unit tests (`scripts/model_scale/`) |
+| _(local / follow-up)_ | — | `scripts/ci_scale_bake.sh` bakes SDF+pre-tune params into `includes/` and `artifacts/scale-bake/`. Live Autotune (1× vs 4×) is not yet a CI job; `MODEL_SCALE` is a `px4_sitl` build-arg via `ci_image_build.sh` |
 | `rl-unit` | — | `scripts/ci_rl_unit.sh` (the extracted `src/rl_agent` tests). No artifact upload |
 | `build` | lint, unit, and rl-unit | Buildx builds `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc` for `linux/amd64`, with the Actions layer cache (`mode=max`, one scope per image). Dockerfiles and build-args come from `scripts/ci_image_build.sh`. On `main`, push `ghcr.io/parsakhaledi/<image>:<sha>`. Image tars are not uploaded. `DOCKER_BUILD_RECORD_UPLOAD=false` |
 | `e2e` | build | Headless `cpu` + `test` flight via `scripts/ci_e2e.sh`. Default mode is `short` (two flights, reset between the disarms). `workflow_dispatch` can pass `px4_land`, `integration`, `nominal`, or `failure`. On `main` the job pulls the sha tags the build job pushed. On every other ref it rebuilds the three flight images with `load: true` and `cache-from` only (no `cache-to`), using the same script. Exports `HOST_UID`/`HOST_GID` from the runner (`id -u` / `id -g`; hosted runners are uid 1001, images are uid 1000) so the ROS services can write `./artifacts` |
