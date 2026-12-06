@@ -46,7 +46,10 @@ def test_compose_profiles_and_health(compose):
     assert svcs["fake_rl"]["profiles"] == ["test"] and svcs["e2e_grader"]["profiles"] == ["test"]
     assert svcs["fw_autotune"]["profiles"] == ["autotune"]
     assert "mission_service" not in svcs["fw_autotune"].get("depends_on", {})
-    assert svcs["fw_autotune"]["depends_on"]["px4_sitl"]["condition"] == "service_healthy"
+    # service_started (not healthy): local uXRCE may never clear docker health;
+    # run_autotune waits for Ready+:14580 itself. Shared netns for localhost MAVLink.
+    assert svcs["fw_autotune"]["depends_on"]["px4_sitl"]["condition"] == "service_started"
+    assert svcs["fw_autotune"]["network_mode"] == "service:px4_sitl"
     assert "scripts.model_scale.service" in " ".join(svcs["fw_autotune"]["command"])
     assert svcs["gz_gui"]["profiles"] == ["gui"] and set(svcs["qgc"]["profiles"]) == {"gui", "gpu"}
     for name, svc in svcs.items():

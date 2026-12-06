@@ -43,9 +43,7 @@ def test_explicit_touchdown_env_is_not_overwritten():
     apply_model_scale_flight_env(
         env,
         mode="short",
-        touchdown_from_caller=frozenset(
-            {"E2E_TOUCHDOWN_ALONG_M", "E2E_TOUCHDOWN_TOTAL_M"}
-        ),
+        touchdown_from_caller=frozenset({"E2E_TOUCHDOWN_ALONG_M", "E2E_TOUCHDOWN_TOTAL_M"}),
     )
     assert env["E2E_TOUCHDOWN_ALONG_M"] == "200"
     assert env["PX4_PARAMS_NAME"] == "baked/s4.params"

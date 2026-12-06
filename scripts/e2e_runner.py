@@ -78,6 +78,8 @@ def apply_model_scale_flight_env(
         env["E2E_TOUCHDOWN_TOTAL_M"] = f"{60.0 * speed:.6g}"
     if "E2E_TOUCHDOWN_CROSS_M" not in locked:
         env["E2E_TOUCHDOWN_CROSS_M"] = "30"
+
+
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
 DEFAULT_SCENARIO = {
     "short": "short",
