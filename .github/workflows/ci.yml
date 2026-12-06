@@ -699,8 +699,10 @@ jobs:
 
   e2e-scaled:
     # Short mission on a MODEL_SCALE≠1 image; pad/mission stay standard-runway sized.
+    # Consumes Autotune-merged baked params from scale-bake when present.
     # Non-gating until the scaled image flight is reliably green.
-    needs: build
+    needs: [build, scale-bake]
+    if: ${{ always() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     continue-on-error: true
@@ -717,6 +719,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download scale-bake Autotune artifacts
+        continue-on-error: true
+        # actions/download-artifact v7.0.0 (matches upload-artifact v7 family)
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: scale-bake-${{ github.sha }}
+          path: artifacts/scale-bake
+      - name: Merge Autotune gains into includes bake tree
+        run: |
+          set -euo pipefail
+          tag="s$(python3 -c "print(f'{float(\"${MODEL_SCALE}\"):g}')")"
+          src="artifacts/scale-bake/${tag}.params"
+          dst="includes/px4_params/baked/${tag}.params"
+          if [[ -f "${src}" ]]; then
+            cp -f "${src}" "${dst}"
+            echo "applied Autotune-merged ${src} -> ${dst}"
+          else
+            echo "no scale-bake ${tag}.params; keeping committed bake"
+          fi
+          # e2e_runner selects baked/s5.params via MODEL_SCALE; assert it exists.
+          test -f "${dst}"
       - name: Free disk for a cold image rebuild
         run: |
           set -euo pipefail
@@ -796,6 +819,8 @@ jobs:
           for name in px4_sitl micro_xrce_agent ros_apps; do
             docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
           done
+          # MODEL_SCALE makes e2e_runner set PX4_PARAMS_NAME=baked/s5.params
+          # (bind mount) and 60·√S along/total tolerances.
           scripts/ci_e2e.sh short
       - name: Upload scaled flight logs
         if: always()

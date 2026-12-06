@@ -28,6 +28,9 @@ STOCK = {
     "FW_T_CLMB_MAX": 5.0,
     "FW_T_SINK_MAX": 3.5,
     "FW_T_SINK_MIN": 3.0,
+    "EKF2_ARSP_THR": 8.0,
+    "FW_LND_FLALT": 0.5,
+    "FW_LND_FL_TIME": 1.0,
     "CA_ROTOR0_PX": 0.3,
 }
 
@@ -42,6 +45,9 @@ def test_bake_at_two_writes_sqrt_s_airspeed_and_tecs():
     assert vals["FW_T_CLMB_MAX"] == pytest.approx(5.0 * root)
     assert vals["FW_T_SINK_MAX"] == pytest.approx(3.5 * root)
     assert vals["FW_T_SINK_MIN"] == pytest.approx(3.0 * root)
+    assert vals["EKF2_ARSP_THR"] == pytest.approx(8.0 * root)
+    assert vals["FW_LND_FLALT"] == pytest.approx(1.0)
+    assert vals["FW_LND_FL_TIME"] == pytest.approx(1.0 * root)
     assert vals["CA_ROTOR0_PX"] == pytest.approx(0.6)
 
 

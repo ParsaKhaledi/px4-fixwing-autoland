@@ -29,7 +29,7 @@ EKF2_DRAG_CTRL 0
 EKF2_MAG_TYPE 0
 # Stock fixed-wing defaults kept: airspeed + synthetic sideslip fusion feed the wind
 # estimate only (no position aiding). See docs/design_decisions.md (strict variant).
-EKF2_ARSP_THR 8
+EKF2_ARSP_THR 17.88854382
 EKF2_FUSE_BETA 1
 # Deny arming without a GPS fix: this vehicle cannot navigate without it.
 COM_ARM_WO_GPS 0
@@ -74,3 +74,16 @@ FW_T_CLMB_MAX 11.1803398875
 FW_T_SINK_MAX 7.82623792125
 FW_T_SINK_MIN 6.7082039325
 CA_ROTOR0_PX 1.5
+FW_LND_FLALT 2.5
+FW_LND_FL_TIME 2.2360679775
+FW_PR_FF 0.20000000298
+FW_PR_I 0.5
+FW_PR_P 0.899999976158
+FW_P_TC 0.40000000596
+FW_RR_FF 0.5
+FW_RR_I 0.699999988079
+FW_RR_P 0.40000000596
+FW_R_TC 0.40000000596
+FW_YR_FF 0.300000011921
+FW_YR_I 0.699999988079
+FW_YR_P 1.29999995232

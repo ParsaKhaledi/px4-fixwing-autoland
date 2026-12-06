@@ -9,8 +9,9 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Cap | span ≤ 5 m ⇒ `S_max = 5` |
 | Geometry | length×S, area×S², mass×S³, inertia×S⁵, prop×S |
 | Thrust | `motorConstant` for thrust×S³ (T/W const) |
-| Pre-tune | `FW_AIRSPD_*` / `FW_T_CLMB|SINK_*` ×√S; `CA_ROTOR0_PX` ×S |
+| Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
 | Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
+| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 60·√S |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
 and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
@@ -64,6 +65,13 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual`. Jobs `scale-bake` and `e2e-scaled`
 use **`MODEL_SCALE=5`** (`S_max`, span 5 m). `scale-bake` calls
-`ci_scale_bake_live.sh` → `run_autotune.sh` (same as local). `e2e-scaled` flies
-`short` on that scaled image (non-gating until green). Default gate remains
-`e2e` at `S=1`.
+`ci_scale_bake_live.sh` → `run_autotune.sh` (same as local) and uploads merged
+`s5.params`. `e2e-scaled` **needs** `scale-bake`, copies that artifact into
+`includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies `short`
+with `PX4_PARAMS_NAME=baked/s5.params` (non-gating until green). Default gate
+remains `e2e` at `S=1`.
+
+`run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
+`clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 logs
+`Ready for takeoff` (uXRCE-disconnected healthcheck must not block MAVLink
+Autotune).

@@ -68,7 +68,10 @@ services:
   rl_service:
     profiles: ["disabled-for-autotune"]
 EOF
-  compose -f compose.yaml -f "${OVERRIDE}" up -d micro_xrce_agent px4_sitl clock_bridge
+  # Autotune talks MAVLink only — skip clock_bridge (needs healthy sitl + ROS
+  # /clock). Starting it with depends_on:service_healthy fails when uXRCE stays
+  # "disconnected" even though PX4 is Ready for takeoff.
+  compose -f compose.yaml -f "${OVERRIDE}" up -d micro_xrce_agent px4_sitl
 
   local i=0
   local cid=""
@@ -80,10 +83,17 @@ EOF
       if [[ "${health}" == "healthy" ]]; then
         break
       fi
+      # Cheap local unblock: PX4 Ready + MAVLink UDP 14580 (skip uXRCE-connected
+      # docker health). Starting too early loses the pymavlink heartbeat.
+      if docker logs "${cid}" 2>&1 | grep -q "Ready for takeoff" \
+        && docker exec "${cid}" bash -c "ss -lun 2>/dev/null | grep -q ':14580 '" 2>/dev/null; then
+        echo "px4_sitl Ready for takeoff + :14580 (docker health=${health}); continuing without uXRCE healthy"
+        break
+      fi
     fi
     i=$((i + 1))
     if [[ "${i}" -gt 120 ]]; then
-      echo "px4_sitl not healthy" >&2
+      echo "px4_sitl not ready (health loop exhausted)" >&2
       compose -f compose.yaml -f "${OVERRIDE}" logs --tail 100 px4_sitl || true
       return 1
     fi

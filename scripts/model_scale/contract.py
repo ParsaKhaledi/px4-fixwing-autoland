@@ -51,3 +51,13 @@ def factors_for(scale: float) -> ScaleFactors:
         thrust=s**3,
         span_m=STOCK_WINGSPAN_M * s,
     )
+
+
+def scale_tag(scale: float) -> str:
+    """Return the bake directory / params stem for S (``s1``, ``s2.5``, …)."""
+    return f"s{validate_scale(scale):g}"
+
+
+def baked_params_relpath(scale: float) -> str:
+    """Params path under ``includes/px4_params/`` for a scaled bake."""
+    return f"baked/{scale_tag(scale)}.params"

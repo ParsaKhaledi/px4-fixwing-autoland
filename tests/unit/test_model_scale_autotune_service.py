@@ -16,7 +16,10 @@ from scripts.model_scale.service import (
 pytestmark = pytest.mark.unit
 
 
-def test_parse_defaults_use_compose_mavlink_url_and_scale_one():
+def test_parse_defaults_use_compose_mavlink_url_and_scale_one(monkeypatch):
+    monkeypatch.delenv("MODEL_SCALE", raising=False)
+    monkeypatch.delenv("AUTOTUNE_MAVLINK_URL", raising=False)
+    monkeypatch.delenv("AUTOTUNE_ALT_M", raising=False)
     cfg = parse_service_argv([])
     assert isinstance(cfg, ServiceConfig)
     assert cfg.scale == 1.0

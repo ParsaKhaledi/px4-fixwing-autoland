@@ -11,7 +11,9 @@ from scripts.model_scale.contract import (
     STOCK_WINGSPAN_M,
     ScaleError,
     ScaleFactors,
+    baked_params_relpath,
     factors_for,
+    scale_tag,
     validate_scale,
 )
 
@@ -50,3 +52,9 @@ def test_factors_at_s_equals_two_are_known_literals():
     assert f.velocity == pytest.approx(math.sqrt(2.0))
     assert f.thrust == 8.0
     assert f.span_m == 2.0
+
+
+def test_scale_tag_and_baked_params_relpath():
+    assert scale_tag(5.0) == "s5"
+    assert scale_tag(2.5) == "s2.5"
+    assert baked_params_relpath(5) == "baked/s5.params"

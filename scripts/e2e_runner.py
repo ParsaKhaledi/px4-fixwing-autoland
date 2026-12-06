@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import subprocess
@@ -35,6 +36,48 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Imported lazily in main when MODEL_SCALE≠1 so unit tests that stub the
+# runner without the package path still work; keep the helper pure below.
+
+
+def _model_scale_from_env(env: dict[str, str]) -> float:
+    raw = (env.get("MODEL_SCALE") or "1.0").strip() or "1.0"
+    try:
+        return float(raw)
+    except ValueError:
+        return 1.0
+
+
+def apply_model_scale_flight_env(
+    env: dict[str, str],
+    *,
+    mode: str,
+    touchdown_from_caller: frozenset[str] | None = None,
+) -> None:
+    """Point PX4 at baked params and widen along-track grade when S≠1.
+
+    Compose bind-mounts ``includes/px4_params`` over ``/px4_params``, so the
+    image's ``/px4_params_default`` bake is never read unless
+    ``PX4_PARAMS_NAME`` selects ``baked/s<S>.params``. Along/total tolerances
+    grow with √S (approach speed) unless the process already exported them;
+    cross-track stays at the stock 30 m (runway centerline).
+    """
+    scale = _model_scale_from_env(env)
+    if abs(scale - 1.0) <= 1e-12:
+        return
+    # rl_land keeps its own COM_DISARM_LAND=-1 params file.
+    if mode != "rl_land":
+        from scripts.model_scale.contract import baked_params_relpath
+
+        env["PX4_PARAMS_NAME"] = baked_params_relpath(scale)
+    locked = touchdown_from_caller or frozenset()
+    speed = math.sqrt(scale)
+    if "E2E_TOUCHDOWN_ALONG_M" not in locked:
+        env["E2E_TOUCHDOWN_ALONG_M"] = f"{60.0 * speed:.6g}"
+    if "E2E_TOUCHDOWN_TOTAL_M" not in locked:
+        env["E2E_TOUCHDOWN_TOTAL_M"] = f"{60.0 * speed:.6g}"
+    if "E2E_TOUCHDOWN_CROSS_M" not in locked:
+        env["E2E_TOUCHDOWN_CROSS_M"] = "30"
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
 DEFAULT_SCENARIO = {
     "short": "short",
@@ -223,10 +266,22 @@ def main(argv: list[str] | None = None) -> int:
     base_env.setdefault("HOST_UID", uid)
     base_env.setdefault("HOST_GID", gid)
     ensure_env(ROOT, base_env["HOST_UID"], base_env["HOST_GID"])
+    # Keys the process already exported (CI / caller). apply_model_scale_flight_env
+    # must not clobber those after the S=1 temporary defaults below.
+    touchdown_from_caller = frozenset(
+        key
+        for key in (
+            "E2E_TOUCHDOWN_ALONG_M",
+            "E2E_TOUCHDOWN_CROSS_M",
+            "E2E_TOUCHDOWN_TOTAL_M",
+        )
+        if key in os.environ
+    )
     # Temporary (22 Nov 2026). The landing stops short, so along-track and
     # straight-line are 60 m until it is fixed, then both go back to 30 m.
     # Cross-track stays 30 m. Exported so an older grader image uses these
-    # values even when its baked-in default is still 30 m.
+    # values even when its baked-in default is still 30 m. MODEL_SCALE≠1
+    # replaces along/total with 60·√S via apply_model_scale_flight_env.
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
     base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
@@ -247,6 +302,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         base_env["MISSION_CFG__PROFILE"] = "rl"
         base_env["PX4_GZ_WORLD"] = "demo"
+    apply_model_scale_flight_env(
+        base_env,
+        mode=args.mode,
+        touchdown_from_caller=touchdown_from_caller,
+    )
     # .env ships delay 0. Nominal needs one full orbit before the circle fit.
     # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
     # longer than that or the sample window is the entry arc again.
