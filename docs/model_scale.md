@@ -10,12 +10,59 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Geometry | length×S, area×S², mass×S³, inertia×S⁵, prop×S |
 | Thrust | `motorConstant` for thrust×S³ (T/W const) |
 | Pre-tune | `FW_AIRSPD_*` / `FW_T_CLMB|SINK_*` ×√S; `CA_ROTOR0_PX` ×S |
-| Autotune | separate pymavlink job; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
+| Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
 and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
 `MODEL_SCALE≠1` — no Autotune inside the image build.
 
-CI: unit runs `--dry-dual`; `scale-bake` flies live Autotune; `e2e-scaled` flies
-`short` on a scaled image (both non-gating until green). Default gate remains
-`e2e` at `S=1`.
+## Headless Autotune service (local + CI)
+
+Autotune is **not** CI-only. The same entrypoint runs as compose service
+`fw_autotune` (profile `autotune`) and from the host:
+
+| Piece | Role |
+|---|---|
+| `scripts/model_scale/service.py` | One episode: takeoff → Hold → Autotune → dump JSON |
+| `fw_autotune` in `docker/compose.yaml` | Compose one-shot against healthy `px4_sitl` (no `mission_service`) |
+| `scripts/run_autotune.sh` | Dual-speed orchestrator (1× then 4×, merge preferred gains) |
+| `scripts/ci_scale_bake_live.sh` | Thin CI wrapper that calls `run_autotune.sh` |
+
+### Local: full dual-speed bake
+
+Images must exist (`docker compose build` or pull). Then:
+
+```bash
+# optional: bake SDF + pre-tune params first (run_autotune.sh also bakes)
+python3 -m scripts.model_scale.bake --scale 2.0
+
+MODEL_SCALE=2.0 scripts/run_autotune.sh
+# writes includes/px4_params/baked/s2.params + artifacts/scale-bake/
+```
+
+### Local: single episode against a running stack
+
+```bash
+# start sim without mission fighting the tune
+docker compose --profile cpu up -d micro_xrce_agent px4_sitl clock_bridge
+
+MODEL_SCALE=1.0 AUTOTUNE_OUT=/artifacts/scale-bake/gains.json \
+  docker compose --profile autotune run --rm fw_autotune
+```
+
+Or on the host (PX4 MAVLink reachable):
+
+```bash
+PYTHONPATH=. python3 -m scripts.model_scale.service \
+  --scale 1.0 --url udpout:127.0.0.1:14580 --out artifacts/scale-bake/gains.json
+```
+
+Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
+`AUTOTUNE_ALT_M`, `AUTOTUNE_TIMEOUT_S`, `AUTOTUNE_OUT`, `AUTOTUNE_MERGE_INTO`.
+
+## CI
+
+Unit runs `ci_scale_bake.sh --dry-dual`. Job `scale-bake` calls
+`ci_scale_bake_live.sh` → `run_autotune.sh` (same as local). `e2e-scaled` flies
+`short` on a scaled image (non-gating until green). Default gate remains `e2e`
+at `S=1`.

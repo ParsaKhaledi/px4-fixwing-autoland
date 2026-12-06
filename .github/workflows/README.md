@@ -12,7 +12,7 @@ images, flies those exact tags, then keeps only that build in GHCR.
 |---|---|---|
 | `lint` | — | `scripts/ci_lint.sh` (ruff, format, mypy, shellcheck, hadolint, yamllint, README-per-folder, coverage table) |
 | `unit` | — | `scripts/ci_unit.sh` (unit + contract) plus `ci_scale_bake.sh --dry-dual`. JUnit and coverage uploaded as `unit-results` (3 days). The upload is `continue-on-error` |
-| `scale-bake` | build | Live pymavlink Autotune at 1× and 4× (`ci_scale_bake_live.sh`), no `mission_service`. `continue-on-error` until reliably green. Artifacts: `scale-bake-<sha>` |
+| `scale-bake` | build | Live Autotune via `ci_scale_bake_live.sh` → `run_autotune.sh` / compose `fw_autotune` (same as local). `continue-on-error` until reliably green. Artifacts: `scale-bake-<sha>` |
 | `e2e-scaled` | build | `MODEL_SCALE=2` `px4_sitl` rebuild + `short` on the standard runway. `continue-on-error` until reliably green |
 | `rl-unit` | — | `scripts/ci_rl_unit.sh` (the extracted `src/rl_agent` tests). No artifact upload |
 | `build` | lint, unit, and rl-unit | Buildx builds `px4_sitl`, `micro_xrce_agent`, `ros_apps`, and `qgc` for `linux/amd64`, with the Actions layer cache (`mode=max`, one scope per image). Dockerfiles and build-args come from `scripts/ci_image_build.sh`. On `main`, push `ghcr.io/parsakhaledi/<image>:<sha>`. Image tars are not uploaded. `DOCKER_BUILD_RECORD_UPLOAD=false` |

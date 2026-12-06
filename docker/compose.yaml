@@ -271,6 +271,33 @@ services:
       E2E_MAX_OBS_DELAY_S: ${E2E_MAX_OBS_DELAY_S:-}
     restart: "no"
 
+  # ------------------------------------------------------------------ autotune profile
+  # Headless FW Autotune (pymavlink). No mission_service. Same entrypoint as
+  # scripts/run_autotune.sh / CI scale-bake. One episode per `compose run`.
+  fw_autotune:
+    <<: *ros-app
+    profiles: [autotune]
+    depends_on:
+      px4_sitl:
+        condition: service_healthy
+    volumes:
+      - ../scripts:/work/scripts:ro
+      - ../includes/px4_params:/px4_params
+      - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
+    working_dir: /work
+    environment:
+      <<: *common-env
+      HOME: /tmp
+      PYTHONPATH: /work
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
+      AUTOTUNE_MAVLINK_URL: ${AUTOTUNE_MAVLINK_URL:-udpout:px4_sitl:14580}
+      AUTOTUNE_ALT_M: ${AUTOTUNE_ALT_M:-30}
+      AUTOTUNE_TIMEOUT_S: ${AUTOTUNE_TIMEOUT_S:-300}
+      AUTOTUNE_OUT: ${AUTOTUNE_OUT:-/artifacts/scale-bake/gains.json}
+      AUTOTUNE_MERGE_INTO: ${AUTOTUNE_MERGE_INTO:-}
+    command: ["python3", "-m", "scripts.model_scale.service"]
+    restart: "no"
+
   # ------------------------------------------------------------------ gui profile (local only)
   gz_gui:
     profiles: [gui]
