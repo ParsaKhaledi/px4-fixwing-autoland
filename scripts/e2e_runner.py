@@ -36,8 +36,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Imported lazily in main when MODEL_SCALE≠1 so unit tests that stub the
-# runner without the package path still work; keep the helper pure below.
+# Invoked as ``python3 scripts/e2e_runner.py`` (sys.path[0] is scripts/), so
+# put the repo root first for ``import scripts.model_scale…``.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 # Stock mission.yaml rl_interface.limits — scale with √S so consistency_problems

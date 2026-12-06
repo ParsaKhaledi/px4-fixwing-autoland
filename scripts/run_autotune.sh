@@ -28,7 +28,7 @@ fi
 
 python3 -m scripts.model_scale.bake --scale "${SCALE}"
 
-tag="$(python3 -c "from scripts.model_scale.contract import scale_tag; print(scale_tag(float('${SCALE}')))")"
+tag="$(PYTHONPATH=. python3 -c "from scripts.model_scale.contract import scale_tag; print(scale_tag(float('${SCALE}')))")"
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-autotune}"
 export RUN_ID
 mkdir -p "artifacts/${RUN_ID}" "artifacts/scale-bake"

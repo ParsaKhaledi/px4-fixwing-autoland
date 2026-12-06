@@ -729,7 +729,7 @@ jobs:
       - name: Merge Autotune gains into includes bake tree
         run: |
           set -euo pipefail
-          tag="$(python3 -c "from scripts.model_scale.contract import scale_tag; print(scale_tag(float('${MODEL_SCALE}')))")"
+          tag="$(PYTHONPATH=. python3 -c "from scripts.model_scale.contract import scale_tag; print(scale_tag(float('${MODEL_SCALE}')))")"
           src="artifacts/scale-bake/${tag}.params"
           dst="includes/px4_params/baked/${tag}.params"
           if [[ -f "${src}" ]]; then
