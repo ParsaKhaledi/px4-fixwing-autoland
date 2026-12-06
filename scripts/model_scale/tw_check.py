@@ -49,10 +49,10 @@ def check_tw_preserved(
     m1 = _first_text(scaled_root, "mass")
     k0 = _first_text(stock_root, "motorConstant")
     k1 = _first_text(scaled_root, "motorConstant")
-    if None in (m0, m1, k0, k1) or m0 == 0.0 or k0 == 0.0:
+    if m0 is None or m1 is None or k0 is None or k1 is None or m0 == 0.0 or k0 == 0.0:
         raise TwCheckError("SDF missing mass or motorConstant for T/W check")
-    mass_ratio = float(m1) / float(m0)
-    motor_ratio = float(k1) / float(k0)
+    mass_ratio = m1 / m0
+    motor_ratio = k1 / k0
     tw_ratio = motor_ratio / mass_ratio
     expect = factors.thrust  # S³ for both; ratio → 1
     mass_ok = math.isclose(mass_ratio, expect, rel_tol=rel_tol, abs_tol=0.0)
