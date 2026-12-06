@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import struct
 
 import pytest
 
@@ -28,19 +29,25 @@ def test_scaled_short_uses_baked_params_and_sqrt_s_along_tol():
     assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
     assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
     assert env["E2E_TOUCHDOWN_CROSS_M"] == "30"
-    # Stock eas_min 12 ×√5 ≈ 26.83 ≥ FW_AIRSPD_MIN (10×√5 ≈ 22.36).
-    assert env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS"] == f"{12.0 * math.sqrt(5.0):.6g}"
-    assert env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS"] == f"{20.0 * math.sqrt(5.0):.6g}"
+    # Stock eas_min 12 ×√5 ≥ FW_AIRSPD_MIN (10×√5); eas_max ≤ float32 FW_MAX.
+    eas_min = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS"])
+    eas_max = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS"])
+    assert eas_min >= 10.0 * math.sqrt(5.0)
+    assert eas_max <= struct.unpack("f", struct.pack("f", 20.0 * math.sqrt(5.0)))[0]
 
 
-def test_scaled_eas_min_meets_fw_airspd_min_envelope():
-    """Mission eas_min must stay ≥ stock FW_AIRSPD_MIN ×√S (consistency_problems)."""
+def test_scaled_eas_limits_fit_fw_airspd_float32_envelope():
+    """Mission EAS box must satisfy consistency_problems vs float32 FW_AIRSPD_*."""
     for scale in (2.0, 3.0, 5.0):
         env = {"MODEL_SCALE": str(scale)}
         apply_model_scale_flight_env(env, mode="short")
+        speed = math.sqrt(scale)
+        fw_min = struct.unpack("f", struct.pack("f", 10.0 * speed))[0]
+        fw_max = struct.unpack("f", struct.pack("f", 20.0 * speed))[0]
         eas_min = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS"])
-        fw_min = 10.0 * math.sqrt(scale)
+        eas_max = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS"])
         assert eas_min >= fw_min
+        assert eas_max <= fw_max
 
 
 def test_invalid_model_scale_raises():

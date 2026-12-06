@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -43,9 +44,39 @@ if str(ROOT) not in sys.path:
 
 
 # Stock mission.yaml rl_interface.limits — scale with √S so consistency_problems
-# still passes against FW_AIRSPD_* ×√S (eas_min must be ≥ FW_AIRSPD_MIN).
+# still passes against FW_AIRSPD_* ×√S (eas_min ≥ FW_MIN, eas_max ≤ FW_MAX).
 _STOCK_EAS_MIN_MPS = 12.0
 _STOCK_EAS_MAX_MPS = 20.0
+# Stock FW_AIRSPD_* in gps_only_fw.params / param_bake defaults.
+_STOCK_FW_AIRSPD_MIN_MPS = 10.0
+_STOCK_FW_AIRSPD_MAX_MPS = 20.0
+
+
+def _as_f32(value: float) -> float:
+    """Match PX4 float32 param storage (MAVLink read-back)."""
+    return float(struct.unpack("f", struct.pack("f", float(value)))[0])
+
+
+def _env_float_leq(value: float) -> str:
+    """Format ``value`` so ``float(result) ≤ value`` (eas_max vs FW_MAX)."""
+    x = float(value)
+    for _ in range(24):
+        text = f"{x:.17g}"
+        if float(text) <= value:
+            return text
+        x = math.nextafter(x, 0.0)
+    return f"{value:.17g}"
+
+
+def _env_float_geq(value: float) -> str:
+    """Format ``value`` so ``float(result) ≥ value`` (eas_min vs FW_MIN)."""
+    x = float(value)
+    for _ in range(24):
+        text = f"{x:.17g}"
+        if float(text) >= value:
+            return text
+        x = math.nextafter(x, math.inf)
+    return f"{value:.17g}"
 
 
 def _model_scale_from_env(env: dict[str, str]) -> float:
@@ -88,14 +119,15 @@ def apply_model_scale_flight_env(
     if "E2E_TOUCHDOWN_CROSS_M" not in locked:
         env["E2E_TOUCHDOWN_CROSS_M"] = "30"
     # Pad/mission geometry stay unscaled; only the EAS box tracks √S envelope.
-    env.setdefault(
-        "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS",
-        f"{_STOCK_EAS_MIN_MPS * speed:.6g}",
-    )
-    env.setdefault(
-        "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS",
-        f"{_STOCK_EAS_MAX_MPS * speed:.6g}",
-    )
+    # Quantize through float32 so eas_max is not above FW_AIRSPD_MAX after
+    # MAVLink read-back (stock eas_max equals the envelope; .6g of 20·√5 was
+    # 44.7214 > f32 max 44.72135925…).
+    fw_min = _as_f32(_STOCK_FW_AIRSPD_MIN_MPS * speed)
+    fw_max = _as_f32(_STOCK_FW_AIRSPD_MAX_MPS * speed)
+    eas_min = max(_as_f32(_STOCK_EAS_MIN_MPS * speed), fw_min)
+    eas_max = min(_as_f32(_STOCK_EAS_MAX_MPS * speed), fw_max)
+    env.setdefault("MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS", _env_float_geq(eas_min))
+    env.setdefault("MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS", _env_float_leq(eas_max))
 
 
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
