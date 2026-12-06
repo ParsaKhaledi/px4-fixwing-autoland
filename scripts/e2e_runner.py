@@ -26,8 +26,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -35,6 +37,99 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Invoked as ``python3 scripts/e2e_runner.py`` (sys.path[0] is scripts/), so
+# put the repo root first for ``import scripts.model_scale…``.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+# Stock mission.yaml rl_interface.limits — scale with √S so consistency_problems
+# still passes against FW_AIRSPD_* ×√S (eas_min ≥ FW_MIN, eas_max ≤ FW_MAX).
+_STOCK_EAS_MIN_MPS = 12.0
+_STOCK_EAS_MAX_MPS = 20.0
+# Stock FW_AIRSPD_* in gps_only_fw.params / param_bake defaults.
+_STOCK_FW_AIRSPD_MIN_MPS = 10.0
+_STOCK_FW_AIRSPD_MAX_MPS = 20.0
+
+
+def _as_f32(value: float) -> float:
+    """Match PX4 float32 param storage (MAVLink read-back)."""
+    return float(struct.unpack("f", struct.pack("f", float(value)))[0])
+
+
+def _env_float_leq(value: float) -> str:
+    """Format ``value`` so ``float(result) ≤ value`` (eas_max vs FW_MAX)."""
+    x = float(value)
+    for _ in range(24):
+        text = f"{x:.17g}"
+        if float(text) <= value:
+            return text
+        x = math.nextafter(x, 0.0)
+    return f"{value:.17g}"
+
+
+def _env_float_geq(value: float) -> str:
+    """Format ``value`` so ``float(result) ≥ value`` (eas_min vs FW_MIN)."""
+    x = float(value)
+    for _ in range(24):
+        text = f"{x:.17g}"
+        if float(text) >= value:
+            return text
+        x = math.nextafter(x, math.inf)
+    return f"{value:.17g}"
+
+
+def _model_scale_from_env(env: dict[str, str]) -> float:
+    """Return validated MODEL_SCALE (raises ValueError / ScaleError on bad input)."""
+    from scripts.model_scale.contract import validate_scale
+
+    raw = (env.get("MODEL_SCALE") or "1.0").strip() or "1.0"
+    return validate_scale(float(raw))
+
+
+def apply_model_scale_flight_env(
+    env: dict[str, str],
+    *,
+    mode: str,
+    touchdown_from_caller: frozenset[str] | None = None,
+) -> None:
+    """Point PX4 at baked params and widen along-track grade when S≠1.
+
+    Compose bind-mounts ``includes/px4_params`` over ``/px4_params``, so the
+    image's ``/px4_params_default`` bake is never read unless
+    ``PX4_PARAMS_NAME`` selects ``baked/s<S>.params``. Along/total tolerances
+    grow with √S (approach speed) unless the process already exported them;
+    cross-track stays at the stock 30 m (runway centerline). Mission EAS limits
+    also scale ×√S so param read-back consistency still passes.
+    """
+    scale = _model_scale_from_env(env)
+    if abs(scale - 1.0) <= 1e-12:
+        return
+    # rl_land keeps its own COM_DISARM_LAND=-1 params file.
+    if mode != "rl_land":
+        from scripts.model_scale.contract import baked_params_relpath
+
+        env["PX4_PARAMS_NAME"] = baked_params_relpath(scale)
+    locked = touchdown_from_caller or frozenset()
+    speed = math.sqrt(scale)
+    if "E2E_TOUCHDOWN_ALONG_M" not in locked:
+        env["E2E_TOUCHDOWN_ALONG_M"] = f"{60.0 * speed:.6g}"
+    if "E2E_TOUCHDOWN_TOTAL_M" not in locked:
+        env["E2E_TOUCHDOWN_TOTAL_M"] = f"{60.0 * speed:.6g}"
+    if "E2E_TOUCHDOWN_CROSS_M" not in locked:
+        env["E2E_TOUCHDOWN_CROSS_M"] = "30"
+    # Pad/mission geometry stay unscaled; only the EAS box tracks √S envelope.
+    # Quantize through float32 so eas_max is not above FW_AIRSPD_MAX after
+    # MAVLink read-back (stock eas_max equals the envelope; .6g of 20·√5 was
+    # 44.7214 > f32 max 44.72135925…).
+    fw_min = _as_f32(_STOCK_FW_AIRSPD_MIN_MPS * speed)
+    fw_max = _as_f32(_STOCK_FW_AIRSPD_MAX_MPS * speed)
+    eas_min = max(_as_f32(_STOCK_EAS_MIN_MPS * speed), fw_min)
+    eas_max = min(_as_f32(_STOCK_EAS_MAX_MPS * speed), fw_max)
+    env.setdefault("MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS", _env_float_geq(eas_min))
+    env.setdefault("MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS", _env_float_leq(eas_max))
+
+
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
 DEFAULT_SCENARIO = {
     "short": "short",
@@ -223,10 +318,22 @@ def main(argv: list[str] | None = None) -> int:
     base_env.setdefault("HOST_UID", uid)
     base_env.setdefault("HOST_GID", gid)
     ensure_env(ROOT, base_env["HOST_UID"], base_env["HOST_GID"])
+    # Keys the process already exported (CI / caller). apply_model_scale_flight_env
+    # must not clobber those after the S=1 temporary defaults below.
+    touchdown_from_caller = frozenset(
+        key
+        for key in (
+            "E2E_TOUCHDOWN_ALONG_M",
+            "E2E_TOUCHDOWN_CROSS_M",
+            "E2E_TOUCHDOWN_TOTAL_M",
+        )
+        if key in os.environ
+    )
     # Temporary (22 Nov 2026). The landing stops short, so along-track and
     # straight-line are 60 m until it is fixed, then both go back to 30 m.
     # Cross-track stays 30 m. Exported so an older grader image uses these
-    # values even when its baked-in default is still 30 m.
+    # values even when its baked-in default is still 30 m. MODEL_SCALE≠1
+    # replaces along/total with 60·√S via apply_model_scale_flight_env.
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
     base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
@@ -247,6 +354,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         base_env["MISSION_CFG__PROFILE"] = "rl"
         base_env["PX4_GZ_WORLD"] = "demo"
+    try:
+        apply_model_scale_flight_env(
+            base_env,
+            mode=args.mode,
+            touchdown_from_caller=touchdown_from_caller,
+        )
+    except (ValueError, TypeError) as exc:
+        log("invalid_model_scale", error=str(exc), model_scale=base_env.get("MODEL_SCALE"))
+        return 2
     # .env ships delay 0. Nominal needs one full orbit before the circle fit.
     # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
     # longer than that or the sample window is the entry arc again.

@@ -1,0 +1,84 @@
+# Variable MODEL_SCALE (Shape B)
+
+Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
+`NAV_LOITER_RAD` stay at standard runway size.
+
+| Rule | Value |
+|---|---|
+| Stock span | 1.0 m |
+| Cap | span ≤ 5 m ⇒ `S_max = 5` |
+| Geometry | length×S, area×S², mass×S³, inertia×S⁵, prop×S |
+| Thrust | `motorConstant` for thrust×S³ (T/W const); bake runs a static T/W check |
+| Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
+| Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
+| Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
+| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 60·√S |
+
+Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
+and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
+`MODEL_SCALE≠1` — no Autotune inside the image build.
+
+## Headless Autotune service (local + CI)
+
+Autotune is **not** CI-only. The same entrypoint runs as compose service
+`fw_autotune` (profile `autotune`) and from the host:
+
+| Piece | Role |
+|---|---|
+| `scripts/model_scale/service.py` | One episode: takeoff → Hold → Autotune → dump JSON |
+| `fw_autotune` in `docker/compose.yaml` | Compose one-shot against healthy `px4_sitl` (no `mission_service`) |
+| `scripts/run_autotune.sh` | Dual-speed orchestrator (1× then 4×, merge preferred gains) |
+| `scripts/ci_scale_bake_live.sh` | Thin CI wrapper that calls `run_autotune.sh` |
+
+### Local: full dual-speed bake
+
+Images must exist (`docker compose build` or pull). Then:
+
+```bash
+# optional: bake SDF + pre-tune params first (run_autotune.sh also bakes)
+python3 -m scripts.model_scale.bake --scale 3.0
+
+MODEL_SCALE=3.0 scripts/run_autotune.sh
+# writes includes/px4_params/baked/s3.params + artifacts/scale-bake/
+```
+
+### Local: single episode against a running stack
+
+```bash
+# start sim without mission fighting the tune
+docker compose --profile cpu up -d micro_xrce_agent px4_sitl clock_bridge
+
+MODEL_SCALE=1.0 AUTOTUNE_OUT=/artifacts/scale-bake/gains.json \
+  docker compose --profile autotune run --rm fw_autotune
+```
+
+Or on the host (PX4 MAVLink reachable):
+
+```bash
+PYTHONPATH=. python3 -m scripts.model_scale.service \
+  --scale 1.0 --url udpout:127.0.0.1:14580 --out artifacts/scale-bake/gains.json
+```
+
+Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
+`AUTOTUNE_ALT_M`, `AUTOTUNE_TIMEOUT_S`, `AUTOTUNE_OUT`, `AUTOTUNE_MERGE_INTO`.
+
+## CI
+
+Unit runs `ci_scale_bake.sh 5.0 --dry-dual`. Jobs `scale-bake` and `e2e-scaled`
+use **`MODEL_SCALE=5`** (`S_max`, span 5 m). `scale-bake` calls
+`ci_scale_bake_live.sh` → `run_autotune.sh` (same as local) and uploads merged
+`s5.params`. `e2e-scaled` **needs** `scale-bake`, copies that artifact into
+`includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies `short`
+with `PX4_PARAMS_NAME=baked/s5.params` (non-gating until green). Default gate
+remains `e2e` at `S=1`.
+
+Committed `includes/px4_params/baked/s5.params` rate gains are **interim**
+(copied from the proven S=3 dual-speed merge under the 1×/4×-match rule).
+Provenance: `s5.gains.provenance.json`. Live CI Autotune at S=5 overwrites
+them when `scale-bake` succeeds.
+
+`run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
+`clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
+Ready with UDP `:14580` listening (uXRCE-disconnected healthcheck must not
+block MAVLink Autotune). `fw_autotune` uses `network_mode: service:px4_sitl`
+and `udpout:127.0.0.1:14580` so heartbeats work without cross-bridge UDP.

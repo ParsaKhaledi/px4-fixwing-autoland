@@ -1,0 +1,18 @@
+{
+  "scale": 5.0,
+  "params_file": "s5.params",
+  "rate_gains_status": "interim",
+  "source": {
+    "kind": "dual_speed_match_copy",
+    "from_scale": 3.0,
+    "from_params": "s3.params",
+    "from_commit": "9798376",
+    "rationale": "Research: Autotune at 1× and 4×; when gains match within tol, bake the preferred set for larger S. Local S=3 dual-speed merge (9798376) produced these FW_*R_* / FW_*_TC values; committed here until CI scale-bake at S=5 overwrites s5.params with a live dual-speed report."
+  },
+  "live_s5_autotune": {
+    "required": true,
+    "job": "scale-bake",
+    "artifact": "artifacts/scale-bake/s5.params",
+    "note": "e2e-scaled prefers the scale-bake artifact over this committed interim file when present."
+  }
+}

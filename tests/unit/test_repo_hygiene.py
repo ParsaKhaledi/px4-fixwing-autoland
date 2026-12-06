@@ -44,6 +44,13 @@ def test_compose_profiles_and_health(compose):
     assert svcs["px4_sitl"]["depends_on"]["micro_xrce_agent"]["condition"] == "service_healthy"
     assert svcs["mission_service"]["depends_on"]["px4_sitl"]["condition"] == "service_healthy"
     assert svcs["fake_rl"]["profiles"] == ["test"] and svcs["e2e_grader"]["profiles"] == ["test"]
+    assert svcs["fw_autotune"]["profiles"] == ["autotune"]
+    assert "mission_service" not in svcs["fw_autotune"].get("depends_on", {})
+    # service_started (not healthy): local uXRCE may never clear docker health;
+    # run_autotune waits for Ready+:14580 itself. Shared netns for localhost MAVLink.
+    assert svcs["fw_autotune"]["depends_on"]["px4_sitl"]["condition"] == "service_started"
+    assert svcs["fw_autotune"]["network_mode"] == "service:px4_sitl"
+    assert "scripts.model_scale.service" in " ".join(svcs["fw_autotune"]["command"])
     assert svcs["gz_gui"]["profiles"] == ["gui"] and set(svcs["qgc"]["profiles"]) == {"gui", "gpu"}
     for name, svc in svcs.items():
         assert svc.get("network_mode", "") != "host", name
@@ -112,7 +119,7 @@ def test_ci_publishes_commit_images_from_main(root):
 
 def test_ros_apps_run_as_the_host_user(compose):
     expected = "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    for name in ("mission_service", "fake_rl", "e2e_grader"):
+    for name in ("mission_service", "fake_rl", "e2e_grader", "fw_autotune"):
         assert compose["services"][name]["user"] == expected
         # A numeric uid has no passwd entry. rclpy needs a writable HOME.
         assert compose["services"][name]["environment"]["HOME"] == "/tmp"

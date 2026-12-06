@@ -1,0 +1,107 @@
+"""Autotune runner sequence against a fake MAVLink link (no SITL)."""
+
+from __future__ import annotations
+
+import pytest
+
+from scripts.model_scale.autotune_runner import (
+    AUTOTUNE_GAIN_NAMES,
+    MAV_CMD_DO_AUTOTUNE_ENABLE,
+    AutotuneError,
+    AutotuneProgress,
+    FakeAutotuneLink,
+    interpret_command_ack,
+    run_autotune_episode,
+    run_dual_speed_bake,
+)
+from scripts.model_scale.param_bake import merge_autotune_gains
+
+pytestmark = pytest.mark.unit
+
+
+def test_interpret_ack_maps_progress_and_terminal_results():
+    assert interpret_command_ack(result=5, progress=40) == AutotuneProgress(done=False, failed=False, percent=40)
+    assert interpret_command_ack(result=0, progress=100) == AutotuneProgress(done=True, failed=False, percent=100)
+    assert interpret_command_ack(result=4, progress=0) == AutotuneProgress(done=True, failed=True, percent=0)
+
+
+def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
+    link = FakeAutotuneLink(
+        progress_sequence=[
+            AutotuneProgress(done=False, failed=False, percent=20),
+            AutotuneProgress(done=False, failed=False, percent=60),
+            AutotuneProgress(done=True, failed=False, percent=100),
+        ],
+        gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
+    )
+    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0)
+    assert link.actions == [
+        "wait_heartbeat",
+        "arm",
+        "takeoff:30.0",
+        "set_hold",
+        "enable_autotune",
+        "poll",
+        "poll",
+        "poll",
+        "dump_gains",
+        "disarm",
+    ]
+    assert gains["FW_RR_P"] == 1.0
+    assert set(gains) == set(AUTOTUNE_GAIN_NAMES)
+
+
+def test_run_autotune_episode_raises_on_fail_ack():
+    link = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=True, percent=0)],
+        gains={},
+    )
+    with pytest.raises(AutotuneError, match="failed"):
+        run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0)
+
+
+def test_merge_autotune_gains_appends_or_replaces():
+    base = "NAV_LOITER_RAD 120\nFW_RR_P 0.1\n"
+    out = merge_autotune_gains(base, {"FW_RR_P": 0.25, "FW_PR_P": 0.4})
+    vals = {
+        line.split()[0]: float(line.split()[1])
+        for line in out.splitlines()
+        if line.strip() and not line.startswith("#") and len(line.split()) == 2
+    }
+    assert vals["NAV_LOITER_RAD"] == 120.0
+    assert vals["FW_RR_P"] == 0.25
+    assert vals["FW_PR_P"] == 0.4
+
+
+def test_dual_speed_bake_prefers_four_x_when_close():
+    one = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        gains={"FW_RR_P": 0.20, "FW_PR_P": 0.30},
+    )
+    four = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        gains={"FW_RR_P": 0.21, "FW_PR_P": 0.305},
+    )
+    report = run_dual_speed_bake(one_x=one, four_x=four, relative_tol=0.05)
+    assert report.prefer_four_x is True
+    assert report.chosen_gains["FW_RR_P"] == 0.21
+    assert report.diverged == ()
+
+
+def test_dual_speed_bake_keeps_one_x_on_divergence():
+    one = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        gains={"FW_RR_P": 0.20},
+    )
+    four = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        gains={"FW_RR_P": 0.50},
+    )
+    report = run_dual_speed_bake(one_x=one, four_x=four, relative_tol=0.05)
+    assert report.prefer_four_x is False
+    assert report.chosen_gains["FW_RR_P"] == 0.20
+    assert "FW_RR_P" in report.diverged
+
+
+def test_autotune_command_constant_unchanged():
+    assert MAV_CMD_DO_AUTOTUNE_ENABLE == 212

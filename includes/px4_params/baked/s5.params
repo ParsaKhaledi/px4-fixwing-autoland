@@ -1,0 +1,94 @@
+# Pre-tune bake for MODEL_SCALE=5
+# length×S area×S² mass×S³ velocity×√S thrust×S³; span=5 m
+#
+# FW_*R_* / FW_*_TC below are INTERIM: copied from the S=3 dual-speed Autotune
+# merge (commit 9798376) under the "1×/4× match → bake larger S" rule. See
+# s5.gains.provenance.json. CI scale-bake at S=5 must replace them with a live
+# dual-speed report; e2e-scaled prefers that artifact when present.
+
+# PX4 v1.18 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
+#
+# Format: NAME VALUE   (one per line, '#' starts a comment)
+#   * VALUE "?" means "read back and log only" (no override, used for consistency checks).
+# How they are applied: docker/px4_sitl/entrypoint.sh exports each line as
+#   PX4_PARAM_<NAME>=<VALUE>. PX4 rcS applies those with `param set`, then the
+#   airframe's `param set-default` can replace a value that still equals the
+#   firmware default. docker/px4_sitl/4003_gz_rc_cessna.post sets them again.
+# How they are verified: the mission service reads every value back over MAVLink at
+#   startup (one PARAM_REQUEST_LIST) and refuses to take off if any value differs.
+#   The result is written to $ARTIFACTS_DIR/$RUN_ID/param_readback.json.
+# ---------------------------------------------------------------- GPS-only EKF2
+# GNSS aiding: bit0 lat/lon, bit1 altitude, bit2 3D velocity (7). No dual-antenna yaw.
+EKF2_GPS_CTRL 7
+# Height reference = GPS. The stock barometer is still fused but aligned to GPS.
+EKF2_HGT_REF 1
+EKF2_BARO_CTRL 1
+# No external pose, optical flow, range finder, aux global position (EKF2_AGP0_CTRL;
+# renamed from EKF2_AGP_CTRL in v1.18) or drag fusion.
+EKF2_EV_CTRL 0
+EKF2_OF_CTRL 0
+EKF2_RNG_CTRL 0
+EKF2_AGP0_CTRL 0
+EKF2_DRAG_CTRL 0
+# Stock magnetometer on the vehicle stays enabled (automatic heading/3D fusion).
+EKF2_MAG_TYPE 0
+# Stock fixed-wing defaults kept: airspeed + synthetic sideslip fusion feed the wind
+# estimate only (no position aiding). See docs/design_decisions.md (strict variant).
+EKF2_ARSP_THR 17.88854382
+EKF2_FUSE_BETA 1
+# Deny arming without a GPS fix: this vehicle cannot navigate without it.
+COM_ARM_WO_GPS 0
+# ------------------------------------------------------------- mission / modes
+# Loiter radius used by Hold/DO_REPOSITION; must equal mission.yaml loiter.radius_m.
+NAV_LOITER_RAD 120
+# Return = fly to the mission landing pattern (DO_LAND_START) and land on the runway.
+RTL_TYPE 1
+# A landing pattern must be present in the mission (we upload one at startup).
+MIS_TKO_LAND_REQ 2
+# Landing approach angle used by the mission landing (matches glide_slope_deg).
+FW_LND_ANG 5
+# No rangefinder (EKF2_RNG_CTRL is 0). Firmware defaults FW_LND_USETER=1 and
+# FW_LND_ABORT=3 abort the mission landing when dist_bottom never goes valid
+# ("Holding at N m above landing waypoint") and the aircraft loiters indefinitely.
+# This world is flat: glide to the waypoint altitude, and do not abort on terrain.
+FW_LND_USETER 0
+FW_LND_ABORT 0
+# Offboard: stream must be < 1 s old; on loss PX4 holds (5 = Hold mode).
+COM_OF_LOSS_T 1.0
+# uXRCE-DDS timestamp sync off. PX4 v1.18 ROS 2 guide: with ROS nodes on
+# Gazebo's /clock (USE_SIM_TIME), PX4 must not shift timestamps toward the
+# host clock, which runs at a different rate when PX4_SIM_SPEED_FACTOR != 1.
+# Offboard setpoints are stamped 0, so PX4 stamps them on receipt either way.
+UXRCE_DDS_SYNCT 0
+# v1.18: stick-speed override (replaces COM_RC_OVERRIDE / COM_RC_STICK_OV).
+# Negative disables it, including in offboard. No RC in this sim.
+MAN_OVERRIDE_SPD -1
+COM_OBL_RC_ACT 5
+# No RC in simulation: disable manual control input so RC loss never triggers.
+COM_RC_IN_MODE 4
+# No GCS heartbeat in CI: do not trigger data-link-loss failsafe (airframe sets 2=RTL).
+NAV_DLL_ACT 0
+# Auto-disarm 2 s after landing is detected.
+COM_DISARM_LAND 2.0
+# ------------------------------------------------------- read-back-only values
+# Used to check mission.yaml airspeed limits against the vehicle's envelope.
+FW_AIRSPD_MIN 22.360679775
+FW_AIRSPD_TRIM 33.5410196625
+FW_AIRSPD_MAX 44.72135955
+FW_T_CLMB_MAX 11.1803398875
+FW_T_SINK_MAX 7.82623792125
+FW_T_SINK_MIN 6.7082039325
+CA_ROTOR0_PX 1.5
+FW_LND_FLALT 2.5
+FW_LND_FL_TIME 2.2360679775
+FW_PR_FF 0.20000000298
+FW_PR_I 0.5
+FW_PR_P 0.899999976158
+FW_P_TC 0.40000000596
+FW_RR_FF 0.5
+FW_RR_I 0.699999988079
+FW_RR_P 0.40000000596
+FW_R_TC 0.40000000596
+FW_YR_FF 0.300000011921
+FW_YR_I 0.699999988079
+FW_YR_P 1.29999995232

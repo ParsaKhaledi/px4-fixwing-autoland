@@ -90,6 +90,8 @@ services:
         APP_GID: ${HOST_GID:-1000}
         # 0 skips the Fuel download. Baylands then has no meshes.
         GZ_BAYLANDS: ${GZ_BAYLANDS:-1}
+        # 1 = stock rc_cessna. Non-1 overlays includes/gz/models/rc_cessna_scaled/s<S>.
+        MODEL_SCALE: ${MODEL_SCALE:-1.0}
     # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
     # Remapping the process would make SITL unable to write its rootfs.
     # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.
@@ -204,6 +206,10 @@ services:
       # Profile comes from mission.yaml (short) unless the runner sets this.
       # Do not also set MISSION_CFG__PX4_LAND__ENABLED: a disagreeing alias exits 2.
       MISSION_CFG__PROFILE: ${MISSION_CFG__PROFILE:-short}
+      # Stock mission.yaml limits; e2e_runner scales ×√S when MODEL_SCALE≠1 so
+      # consistency_problems still passes against FW_AIRSPD_* ×√S.
+      MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS: ${MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS:-12}
+      MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS: ${MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS:-20}
     healthcheck:
       test: ["CMD", "python3", "/usr/local/bin/ros_healthcheck.py"]
       interval: 5s
@@ -267,6 +273,37 @@ services:
       E2E_TOUCHDOWN_ALONG_M: ${E2E_TOUCHDOWN_ALONG_M:-}
       E2E_TOUCHDOWN_CROSS_M: ${E2E_TOUCHDOWN_CROSS_M:-}
       E2E_MAX_OBS_DELAY_S: ${E2E_MAX_OBS_DELAY_S:-}
+    restart: "no"
+
+  # ------------------------------------------------------------------ autotune profile
+  # Headless FW Autotune (pymavlink). No mission_service. Same entrypoint as
+  # scripts/run_autotune.sh / CI scale-bake. One episode per `compose run`.
+  # Shares px4_sitl's netns so MAVLink is localhost — cross-container
+  # udpout:px4_sitl:14580 gets no heartbeat reply on some bridges.
+  fw_autotune:
+    image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    profiles: [autotune]
+    network_mode: "service:px4_sitl"
+    depends_on:
+      px4_sitl:
+        condition: service_started
+    volumes:
+      - ../scripts:/work/scripts:ro
+      - ../includes/px4_params:/px4_params
+      - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
+    working_dir: /work
+    environment:
+      <<: *common-env
+      HOME: /tmp
+      PYTHONPATH: /work
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
+      AUTOTUNE_MAVLINK_URL: ${AUTOTUNE_MAVLINK_URL:-udpout:127.0.0.1:14580}
+      AUTOTUNE_ALT_M: ${AUTOTUNE_ALT_M:-30}
+      AUTOTUNE_TIMEOUT_S: ${AUTOTUNE_TIMEOUT_S:-300}
+      AUTOTUNE_OUT: ${AUTOTUNE_OUT:-/artifacts/scale-bake/gains.json}
+      AUTOTUNE_MERGE_INTO: ${AUTOTUNE_MERGE_INTO:-}
+    command: ["python3", "-m", "scripts.model_scale.service"]
     restart: "no"
 
   # ------------------------------------------------------------------ gui profile (local only)

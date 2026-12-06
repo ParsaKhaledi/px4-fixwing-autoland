@@ -153,6 +153,12 @@ COPY docker/px4_sitl/4003_gz_rc_cessna.post \
 COPY includes/gz/pad.sdf /px4/Tools/simulation/gz/worlds/pad.sdf
 COPY includes/gz/demo.sdf /px4/Tools/simulation/gz/worlds/demo.sdf
 COPY includes/gz/baylands.sdf /px4/Tools/simulation/gz/worlds/baylands.sdf
+# Pre-baked scaled Cessna SDF + params (from scripts.model_scale.bake). When
+# MODEL_SCALE is not 1, the RUN below overlays model.sdf onto the stock
+# rc_cessna path (meshes stay) and installs baked params under /px4_params_default.
+ARG MODEL_SCALE=1.0
+COPY includes/gz/models/rc_cessna_scaled/ /opt/rc_cessna_scaled/
+COPY includes/px4_params/baked/ /opt/px4_params_baked/
 
 # Non-root user (uid/gid 1000 by default, overridable at build time).
 ARG APP_UID=1000
@@ -178,6 +184,25 @@ RUN phys="$(echo /usr/lib/*/gz-physics-7/engine-plugins)" \
         /px4/Tools/simulation/gz/worlds/demo.sdf; then \
          echo "a shipped world still names a Fuel URL" >&2; exit 1; \
        fi
+
+# Overlay scaled model + baked params when MODEL_SCALE != 1 (Shape B: no Autotune here).
+ENV MODEL_SCALE=${MODEL_SCALE}
+RUN set -euo pipefail; \
+    mkdir -p /px4_params_default; \
+    tag="s$(python3 -c "print(f'{float(\"${MODEL_SCALE}\"):g}')")"; \
+    if python3 -c "import sys; sys.exit(0 if abs(float('${MODEL_SCALE}')-1.0)>1e-12 else 1)"; then \
+      src="/opt/rc_cessna_scaled/${tag}/model.sdf"; \
+      test -f "$src" || { echo "missing baked model $src for MODEL_SCALE=${MODEL_SCALE}" >&2; exit 1; }; \
+      cp "$src" /px4/Tools/simulation/gz/models/rc_cessna/model.sdf; \
+      params="/opt/px4_params_baked/${tag}.params"; \
+      test -f "$params" || { echo "missing baked params $params" >&2; exit 1; }; \
+      cp "$params" /px4_params_default/gps_only_fw.params; \
+      echo "applied MODEL_SCALE=${MODEL_SCALE} (${tag})"; \
+    else \
+      echo "MODEL_SCALE=1: stock rc_cessna"; \
+    fi; \
+    chown -R "${APP_UID}:${APP_GID}" /px4_params_default /opt/rc_cessna_scaled /opt/px4_params_baked
+
 USER ${APP_UID}:${APP_GID}
 WORKDIR /px4
 
