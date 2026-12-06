@@ -90,7 +90,8 @@ EOF
     sleep 2
   done
 
-  local out_container="/artifacts/scale-bake/$(basename "${out_host}")"
+  local out_container
+  out_container="/artifacts/scale-bake/$(basename "${out_host}")"
   compose -f compose.yaml -f "${OVERRIDE}" run --rm --no-deps \
     -e "MODEL_SCALE=${SCALE}" \
     -e "AUTOTUNE_MAVLINK_URL=${AUTOTUNE_MAVLINK_URL:-udpout:px4_sitl:14580}" \
