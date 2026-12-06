@@ -5,8 +5,11 @@
 | Unit | `unit` | Python 3.12 + pytest, pyyaml | `pytest -m unit` | always |
 | Vendored RL | (none) | pytest, numpy 1.26, gymnasium | `scripts/ci_rl_unit.sh` | always (`rl-unit`) |
 | Contract | `contract` | same | `pytest -m contract` | always |
+| Scale bake (offline) | (shell) | Python 3.12 | `scripts/ci_scale_bake.sh 5.0 --dry-dual` | always (`unit` job) |
+| Scale Autotune (SITL) | (shell) | Docker images | `scripts/ci_scale_bake_live.sh` / `MODEL_SCALE=5 scripts/run_autotune.sh` | soft `scale-bake` |
 | SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | `workflow_dispatch` (`e2e_mode=integration`), or locally |
 | SITL e2e | `e2e` | same | `scripts/ci_e2e.sh` (short), `px4_land`, `nominal`, `failure dropout` | `short` on every push and pull request; other modes by `workflow_dispatch` |
+| SITL e2e-scaled | `e2e` | Docker + baked `s5.params` | `MODEL_SCALE=5 scripts/ci_e2e.sh short` | soft `e2e-scaled` (needs `scale-bake`) |
 
 All SITL tests use the **headless cpu profile** plus the `test` profile. No test needs the GUI.
 

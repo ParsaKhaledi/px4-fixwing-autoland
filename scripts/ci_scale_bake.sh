@@ -24,7 +24,7 @@ export MODEL_SCALE="${SCALE}"
 python3 -m scripts.model_scale.bake --scale "${SCALE}"
 
 mkdir -p "artifacts/scale-bake"
-tag="s$(python3 -c "print(f'{float(\"${SCALE}\"):g}')")"
+tag="$(python3 -c "from scripts.model_scale.contract import scale_tag; print(scale_tag(float('${SCALE}')))")"
 cp -a "includes/gz/models/rc_cessna_scaled/${tag}" "artifacts/scale-bake/"
 cp -a "includes/px4_params/baked/${tag}.params" "artifacts/scale-bake/"
 
@@ -50,10 +50,11 @@ from scripts.model_scale.autotune_runner import (
     FakeAutotuneLink,
     run_dual_speed_bake,
 )
+from scripts.model_scale.contract import scale_tag
 from scripts.model_scale.param_bake import merge_autotune_gains
 
 scale = float(os.environ["SCALE"])
-tag = f"s{scale:g}"
+tag = scale_tag(scale)
 params_path = Path(f"includes/px4_params/baked/{tag}.params")
 base = params_path.read_text(encoding="utf-8")
 done = [AutotuneProgress(done=True, failed=False, percent=100)]

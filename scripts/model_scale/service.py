@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.model_scale.autotune_runner import run_live_autotune
-from scripts.model_scale.contract import validate_scale
+from scripts.model_scale.contract import scale_tag, validate_scale
 from scripts.model_scale.param_bake import merge_autotune_gains
 
 # Default inside the compose network; local host override via env/CLI.
@@ -83,7 +83,7 @@ def parse_service_argv(
     url = args.url or env.get("AUTOTUNE_MAVLINK_URL", DEFAULT_MAVLINK_URL)
     climb = float(args.alt if args.alt is not None else env.get("AUTOTUNE_ALT_M", "30"))
     timeout = float(args.timeout if args.timeout is not None else env.get("AUTOTUNE_TIMEOUT_S", "300"))
-    tag = f"s{scale:g}"
+    tag = scale_tag(scale)
     default_out = Path(env.get("AUTOTUNE_OUT", f"artifacts/scale-bake/{tag}-gains.json"))
     out_path = Path(args.out) if args.out is not None else default_out
     merge_env = env.get("AUTOTUNE_MERGE_INTO", "").strip()

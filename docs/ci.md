@@ -30,17 +30,24 @@ are printed in the job log and the step summary. The artifact upload uses
 `lint`, `unit`, and `rl-unit` run together. `build` waits for all three. `e2e` and
 `e2e-rl` both wait for `build` and fly the images that job produced, in
 parallel. `e2e-rl` is `continue-on-error` (non-gating) until it is reliably
-green. `retain` runs only after a green `e2e` on `main`.
+green. Soft scale jobs: `scale-bake` waits for `build`, then `e2e-scaled` waits
+for `scale-bake` (and `build`) to fly `short` at `MODEL_SCALE=5` with Autotune-
+merged baked params. Both are `continue-on-error` until green. `retain` runs
+only after a green `e2e` on `main`.
 
 | Stage | Script | Workflow job |
 |---|---|---|
 | Lint | `scripts/ci_lint.sh` | `lint` |
-| Unit and contract | `scripts/ci_unit.sh` | `unit` |
+| Unit and contract | `scripts/ci_unit.sh` (includes `ci_scale_bake.sh 5.0 --dry-dual`) | `unit` |
 | Vendored RL tests | `scripts/ci_rl_unit.sh` | `rl-unit` |
 | Image build | `scripts/ci_build.sh`, plus the `qgc` image | `build` (Buildx, not the shell script) |
 | Headless flight | `scripts/ci_e2e.sh` / `scripts/e2e_runner.py` | `e2e` |
 | RL headless flight | `scripts/ci_e2e.sh rl_land` (`rl_service`, see [e2e.md](e2e.md)) | `e2e-rl` |
+| Scale Autotune bake | `scripts/ci_scale_bake_live.sh` → `run_autotune.sh` | `scale-bake` |
+| Scaled headless flight | `scripts/ci_e2e.sh short` with `MODEL_SCALE=5` | `e2e-scaled` |
 | Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
+
+Scale physics and Autotune wiring: [model_scale.md](model_scale.md).
 
 `scripts/ci_build.sh` is the local command for the cpu and test images. The
 workflow does not call it. Buildx is what can push to GHCR and reuse the
@@ -175,6 +182,8 @@ run is idempotent and finishes the cleanup.
 | `build` | 150 min | cold PX4 compile, plus saving the image on a pull request |
 | `e2e` | 150 min | pull or load, then up to three 900 s flights |
 | `e2e-rl` | 150 min | same images, up to two 900 s `rl_land` flights |
+| `scale-bake` | 150 min | dual-speed Autotune (1× then 4×) on S=5 SITL |
+| `e2e-scaled` | 150 min | rebuild `px4_sitl` with bake, then one `short` at S=5 |
 | `retain` | 20 min | a few registry and API calls per image |
 
 A new push to the same ref cancels the run already in progress.

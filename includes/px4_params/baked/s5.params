@@ -1,5 +1,10 @@
 # Pre-tune bake for MODEL_SCALE=5
 # length×S area×S² mass×S³ velocity×√S thrust×S³; span=5 m
+#
+# FW_*R_* / FW_*_TC below are INTERIM: copied from the S=3 dual-speed Autotune
+# merge (commit 9798376) under the "1×/4× match → bake larger S" rule. See
+# s5.gains.provenance.json. CI scale-bake at S=5 must replace them with a live
+# dual-speed report; e2e-scaled prefers that artifact when present.
 
 # PX4 v1.18 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
 #

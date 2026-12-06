@@ -11,9 +11,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from scripts.model_scale.contract import S_MAX, factors_for, validate_scale
+from scripts.model_scale.contract import S_MAX, factors_for, scale_tag, validate_scale
 from scripts.model_scale.param_bake import bake_pre_tune_params
 from scripts.model_scale.sdf import scale_sdf_text
+from scripts.model_scale.tw_check import TwCheckError, assert_tw_ok
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_SDF = REPO_ROOT / "includes/gz/models/rc_cessna/model.sdf"
@@ -29,16 +30,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-params", type=Path, default=DEFAULT_BASE_PARAMS)
     parser.add_argument("--model-out", type=Path, default=DEFAULT_MODEL_OUT)
     parser.add_argument("--params-out-dir", type=Path, default=DEFAULT_PARAMS_OUT)
+    parser.add_argument(
+        "--skip-tw-check",
+        action="store_true",
+        help="Skip static T/W (motorConstant/mass ×S³) sanity check",
+    )
     args = parser.parse_args(argv)
 
     s = validate_scale(args.scale)
     factors = factors_for(s)
     sdf_text = args.sdf_in.read_text(encoding="utf-8")
     scaled_sdf = scale_sdf_text(sdf_text, s)
+    if not args.skip_tw_check:
+        try:
+            tw = assert_tw_ok(sdf_text, scaled_sdf, s)
+            print(f"T/W check ok ({tw.detail})")
+        except TwCheckError as exc:
+            print(f"T/W check failed: {exc}", file=sys.stderr)
+            return 2
     base = args.base_params.read_text(encoding="utf-8")
     params_text = bake_pre_tune_params(base, s)
 
-    tag = f"s{s:g}".replace("+", "")
+    tag = scale_tag(s)
     model_dir = args.model_out / tag
     model_dir.mkdir(parents=True, exist_ok=True)
     model_path = model_dir / "model.sdf"

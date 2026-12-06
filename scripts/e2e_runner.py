@@ -40,12 +40,18 @@ ROOT = Path(__file__).resolve().parents[1]
 # runner without the package path still work; keep the helper pure below.
 
 
+# Stock mission.yaml rl_interface.limits — scale with √S so consistency_problems
+# still passes against FW_AIRSPD_* ×√S (eas_min must be ≥ FW_AIRSPD_MIN).
+_STOCK_EAS_MIN_MPS = 12.0
+_STOCK_EAS_MAX_MPS = 20.0
+
+
 def _model_scale_from_env(env: dict[str, str]) -> float:
+    """Return validated MODEL_SCALE (raises ValueError / ScaleError on bad input)."""
+    from scripts.model_scale.contract import validate_scale
+
     raw = (env.get("MODEL_SCALE") or "1.0").strip() or "1.0"
-    try:
-        return float(raw)
-    except ValueError:
-        return 1.0
+    return validate_scale(float(raw))
 
 
 def apply_model_scale_flight_env(
@@ -60,7 +66,8 @@ def apply_model_scale_flight_env(
     image's ``/px4_params_default`` bake is never read unless
     ``PX4_PARAMS_NAME`` selects ``baked/s<S>.params``. Along/total tolerances
     grow with √S (approach speed) unless the process already exported them;
-    cross-track stays at the stock 30 m (runway centerline).
+    cross-track stays at the stock 30 m (runway centerline). Mission EAS limits
+    also scale ×√S so param read-back consistency still passes.
     """
     scale = _model_scale_from_env(env)
     if abs(scale - 1.0) <= 1e-12:
@@ -78,6 +85,15 @@ def apply_model_scale_flight_env(
         env["E2E_TOUCHDOWN_TOTAL_M"] = f"{60.0 * speed:.6g}"
     if "E2E_TOUCHDOWN_CROSS_M" not in locked:
         env["E2E_TOUCHDOWN_CROSS_M"] = "30"
+    # Pad/mission geometry stay unscaled; only the EAS box tracks √S envelope.
+    env.setdefault(
+        "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS",
+        f"{_STOCK_EAS_MIN_MPS * speed:.6g}",
+    )
+    env.setdefault(
+        "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS",
+        f"{_STOCK_EAS_MAX_MPS * speed:.6g}",
+    )
 
 
 CORE = ("micro_xrce_agent", "px4_sitl", "mission_service")
@@ -304,11 +320,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         base_env["MISSION_CFG__PROFILE"] = "rl"
         base_env["PX4_GZ_WORLD"] = "demo"
-    apply_model_scale_flight_env(
-        base_env,
-        mode=args.mode,
-        touchdown_from_caller=touchdown_from_caller,
-    )
+    try:
+        apply_model_scale_flight_env(
+            base_env,
+            mode=args.mode,
+            touchdown_from_caller=touchdown_from_caller,
+        )
+    except (ValueError, TypeError) as exc:
+        log("invalid_model_scale", error=str(exc), model_scale=base_env.get("MODEL_SCALE"))
+        return 2
     # .env ships delay 0. Nominal needs one full orbit before the circle fit.
     # Integration's grader stops 20 s after ready_for_rl, so takeover has to wait
     # longer than that or the sample window is the entry arc again.

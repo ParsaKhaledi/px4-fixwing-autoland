@@ -8,9 +8,10 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Stock span | 1.0 m |
 | Cap | span ≤ 5 m ⇒ `S_max = 5` |
 | Geometry | length×S, area×S², mass×S³, inertia×S⁵, prop×S |
-| Thrust | `motorConstant` for thrust×S³ (T/W const) |
+| Thrust | `motorConstant` for thrust×S³ (T/W const); bake runs a static T/W check |
 | Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
 | Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
+| Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
 | e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 60·√S |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
@@ -70,6 +71,11 @@ use **`MODEL_SCALE=5`** (`S_max`, span 5 m). `scale-bake` calls
 `includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies `short`
 with `PX4_PARAMS_NAME=baked/s5.params` (non-gating until green). Default gate
 remains `e2e` at `S=1`.
+
+Committed `includes/px4_params/baked/s5.params` rate gains are **interim**
+(copied from the proven S=3 dual-speed merge under the 1×/4×-match rule).
+Provenance: `s5.gains.provenance.json`. Live CI Autotune at S=5 overwrites
+them when `scale-bake` succeeds.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
 `clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
