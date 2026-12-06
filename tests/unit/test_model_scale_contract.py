@@ -7,8 +7,8 @@ import math
 import pytest
 
 from scripts.model_scale.contract import (
-    STOCK_WINGSPAN_M,
     S_MAX,
+    STOCK_WINGSPAN_M,
     ScaleError,
     ScaleFactors,
     factors_for,
@@ -20,8 +20,8 @@ pytestmark = pytest.mark.unit
 
 def test_stock_wingspan_and_s_max_are_locked():
     assert STOCK_WINGSPAN_M == 1.0
-    assert S_MAX == pytest.approx(5.0)
-    assert STOCK_WINGSPAN_M * S_MAX == pytest.approx(5.0)
+    assert pytest.approx(5.0) == S_MAX
+    assert pytest.approx(5.0) == STOCK_WINGSPAN_M * S_MAX
 
 
 def test_default_scale_is_one():

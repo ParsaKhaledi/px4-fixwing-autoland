@@ -20,3 +20,4 @@ RL I/O contract is `docs/rl_interface.md`. The RL core package is
 takeover until stopped; `rl_land` grading fails if `nav_state` leaves.
 The integration plan is `docs/plans/rl_integration_plan.md`. Mission/SITL changes:
 `.cursor/rules/px4-upstream-docs.mdc` (`/search-web` → PX4 / px4_msgs docs).
+`MODEL_SCALE`: `docs/model_scale.md` (Shape B; Autotune outside docker build).

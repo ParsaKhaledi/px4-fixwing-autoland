@@ -103,6 +103,9 @@ jobs:
           python3 -m pip install pytest==9.2.0 pytest-cov==7.1.0 pyyaml==6.0.4 numpy==1.26.4 gymnasium==1.1.1
       - name: Unit and contract tests
         run: scripts/ci_unit.sh
+      - name: Scale bake dry-dual (no SITL)
+        # Pure SDF/param bake plus fake 1×/4× Autotune merge into artifacts/.
+        run: scripts/ci_scale_bake.sh 2.0 --dry-dual
       - name: Upload unit results
         if: always()
         # A storage-quota failure must not fail the tests that already passed.
@@ -556,6 +559,254 @@ jobs:
           name: e2e-rl-ulog-${{ github.sha }}
           path: artifacts/**/ulog/**
           retention-days: 3
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true
+
+  scale-bake:
+    # Live pymavlink Autotune at PX4_SIM_SPEED_FACTOR 1 and 4 (no mission_service).
+    # Non-gating until the takeoff→Hold→DO_AUTOTUNE_ENABLE path is reliably green.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      MODEL_SCALE: "1.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install bake dependencies
+        run: python3 -m pip install pymavlink==2.4.50
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the images this commit pushed
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker pull "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}"
+          done
+      - name: Free disk for a cold image rebuild
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Setup Buildx
+        if: github.ref != 'refs/heads/main'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Resolve flight image inputs
+        if: github.ref != 'refs/heads/main'
+        id: flight
+        run: |
+          set -euo pipefail
+          scripts/ci_image_build.sh px4_sitl
+          scripts/ci_image_build.sh micro_xrce_agent
+          scripts/ci_image_build.sh ros_apps
+      - name: Rebuild px4_sitl from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.px4_sitl_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/px4_sitl:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.px4_sitl_build_args }}
+          cache-from: type=gha,scope=px4_sitl
+      - name: Rebuild micro_xrce_agent from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.micro_xrce_agent_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/micro_xrce_agent:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.micro_xrce_agent_build_args }}
+          cache-from: type=gha,scope=micro_xrce_agent
+      - name: Rebuild ros_apps from the Actions cache
+        if: github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.ros_apps_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/ros_apps:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.ros_apps_build_args }}
+          cache-from: type=gha,scope=ros_apps
+      - name: Live Autotune 1× vs 4×
+        run: |
+          set -euo pipefail
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
+          done
+          scripts/ci_scale_bake_live.sh "${MODEL_SCALE}"
+      - name: Upload scale-bake artifacts
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scale-bake-${{ github.sha }}
+          path: artifacts/scale-bake/**
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          overwrite: true
+
+  e2e-scaled:
+    # Short mission on a MODEL_SCALE≠1 image; pad/mission stay standard-runway sized.
+    # Non-gating until the scaled image flight is reliably green.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      E2E_TIMEOUT_S: "900"
+      E2E_MAX_RETRIES: "1"
+      E2E_MODE: short
+      MODEL_SCALE: "2.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Free disk for a cold image rebuild
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            || true
+          df -h
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver: docker-container
+      - name: Resolve scaled flight image inputs
+        id: flight
+        run: |
+          set -euo pipefail
+          # MODEL_SCALE≠1: ci_image_build.sh passes the build-arg; Dockerfile COPYs bake.
+          scripts/ci_image_build.sh px4_sitl
+          scripts/ci_image_build.sh micro_xrce_agent
+          scripts/ci_image_build.sh ros_apps
+      - name: Rebuild scaled px4_sitl
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.px4_sitl_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/px4_sitl:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.px4_sitl_build_args }}
+          cache-from: type=gha,scope=px4_sitl
+      - name: Rebuild micro_xrce_agent
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.micro_xrce_agent_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/micro_xrce_agent:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.micro_xrce_agent_build_args }}
+          cache-from: type=gha,scope=micro_xrce_agent
+      - name: Rebuild ros_apps
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: ${{ steps.flight.outputs.ros_apps_dockerfile }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE_REGISTRY }}/ros_apps:${{ github.sha }}
+          build-args: ${{ steps.flight.outputs.ros_apps_build_args }}
+          cache-from: type=gha,scope=ros_apps
+      - name: Headless short on scaled airframe
+        run: |
+          set -euo pipefail
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+          export HOST_UID HOST_GID
+          for name in px4_sitl micro_xrce_agent ros_apps; do
+            docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
+          done
+          scripts/ci_e2e.sh short
+      - name: Upload scaled flight logs
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: e2e-scaled-logs-${{ github.sha }}
+          path: |
+            artifacts/**
+            !artifacts/**/ulog/**
+          retention-days: 7
           compression-level: 9
           if-no-files-found: warn
           overwrite: true

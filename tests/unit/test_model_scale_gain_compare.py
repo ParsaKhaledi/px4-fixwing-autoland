@@ -9,7 +9,6 @@ from scripts.model_scale.gain_compare import compare_autotune_gains
 pytestmark = pytest.mark.unit
 
 
-
 def test_identical_gains_prefer_four_x():
     g = {"FW_RR_P": 0.4, "FW_PR_P": 0.9, "FW_YR_P": 1.3}
     result = compare_autotune_gains(g, g, relative_tol=0.05)

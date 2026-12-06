@@ -1,17 +1,58 @@
-"""Headless FW Autotune bake plan (pymavlink; no mission_service).
+"""Headless FW Autotune bake (pymavlink; no mission_service).
 
-Live SITL Autotune is wired in a follow-up. This module owns the command ID and
-the ordered bake plan so CI can document and unit-test the contract now.
+Unit tests drive :class:`FakeAutotuneLink`. Live SITL uses
+:class:`PymavlinkAutotuneLink` on UDP 14580.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from scripts.model_scale.contract import validate_scale
+from scripts.model_scale.gain_compare import compare_autotune_gains
 
 # PX4 VehicleCommand / MAVLink MAV_CMD_DO_AUTOTUNE_ENABLE
 MAV_CMD_DO_AUTOTUNE_ENABLE = 212
+
+# MAV_RESULT values used by PX4 Autotune progress ACKs.
+MAV_RESULT_ACCEPTED = 0
+MAV_RESULT_FAILED = 4
+MAV_RESULT_IN_PROGRESS = 5
+
+# Rate / attitude gains Autotune may rewrite (airframe 4003 family).
+AUTOTUNE_GAIN_NAMES: tuple[str, ...] = (
+    "FW_RR_P",
+    "FW_RR_I",
+    "FW_RR_FF",
+    "FW_PR_P",
+    "FW_PR_I",
+    "FW_PR_FF",
+    "FW_YR_P",
+    "FW_YR_I",
+    "FW_YR_FF",
+    "FW_R_TC",
+    "FW_P_TC",
+)
+
+# PX4 custom mode encoding for set_mode (base_mode | custom_mode).
+# MAIN_MODE_AUTO=4, SUB_MODE_AUTO_TAKEOFF=2, SUB_MODE_AUTO_LOITER=3 (Hold).
+_PX4_CUSTOM_MAIN_AUTO = 4
+_PX4_CUSTOM_SUB_TAKEOFF = 2
+_PX4_CUSTOM_SUB_LOITER = 3
+
+
+class AutotuneError(RuntimeError):
+    """Autotune sequence failed or timed out."""
+
+
+@dataclass(frozen=True)
+class AutotuneProgress:
+    done: bool
+    failed: bool
+    percent: int
 
 
 @dataclass(frozen=True)
@@ -20,6 +61,87 @@ class AutotuneBakePlan:
     speed_factors: tuple[int, ...]
     uses_mission_service: bool
     steps: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DualSpeedBakeReport:
+    prefer_four_x: bool
+    chosen_gains: dict[str, float]
+    gains_one_x: dict[str, float]
+    gains_four_x: dict[str, float]
+    diverged: tuple[str, ...]
+
+
+class AutotuneLink(Protocol):
+    """Public seam for one Autotune episode (fake or live pymavlink)."""
+
+    def wait_heartbeat(self, timeout_s: float = 60.0) -> None: ...
+
+    def arm(self) -> None: ...
+
+    def takeoff(self, alt_m: float) -> None: ...
+
+    def set_hold(self) -> None: ...
+
+    def enable_autotune(self) -> None: ...
+
+    def poll_autotune_progress(self) -> AutotuneProgress: ...
+
+    def dump_gains(self, names: Sequence[str]) -> dict[str, float]: ...
+
+    def disarm(self) -> None: ...
+
+
+@dataclass
+class FakeAutotuneLink:
+    """Deterministic link for unit tests."""
+
+    progress_sequence: list[AutotuneProgress]
+    gains: dict[str, float]
+    actions: list[str] = field(default_factory=list)
+    _poll_i: int = 0
+
+    def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
+        self.actions.append("wait_heartbeat")
+
+    def arm(self) -> None:
+        self.actions.append("arm")
+
+    def takeoff(self, alt_m: float) -> None:
+        self.actions.append(f"takeoff:{alt_m}")
+
+    def set_hold(self) -> None:
+        self.actions.append("set_hold")
+
+    def enable_autotune(self) -> None:
+        self.actions.append("enable_autotune")
+
+    def poll_autotune_progress(self) -> AutotuneProgress:
+        self.actions.append("poll")
+        if self._poll_i >= len(self.progress_sequence):
+            raise AutotuneError("no more fake Autotune progress")
+        prog = self.progress_sequence[self._poll_i]
+        self._poll_i += 1
+        return prog
+
+    def dump_gains(self, names: Sequence[str]) -> dict[str, float]:
+        self.actions.append("dump_gains")
+        return {n: float(self.gains[n]) for n in names if n in self.gains}
+
+    def disarm(self) -> None:
+        self.actions.append("disarm")
+
+
+def interpret_command_ack(*, result: int, progress: int) -> AutotuneProgress:
+    """Map a COMMAND_ACK for DO_AUTOTUNE_ENABLE to progress state."""
+    percent = int(progress) if 0 <= int(progress) <= 100 else 0
+    if result == MAV_RESULT_FAILED:
+        return AutotuneProgress(done=True, failed=True, percent=percent)
+    if result == MAV_RESULT_ACCEPTED or percent >= 100:
+        return AutotuneProgress(done=True, failed=False, percent=100)
+    if result == MAV_RESULT_IN_PROGRESS:
+        return AutotuneProgress(done=False, failed=False, percent=percent)
+    return AutotuneProgress(done=True, failed=True, percent=percent)
 
 
 def build_bake_plan(scale: float = 1.0) -> AutotuneBakePlan:
@@ -42,11 +164,218 @@ def build_bake_plan(scale: float = 1.0) -> AutotuneBakePlan:
     )
 
 
-def run_live_autotune(*_args: object, **_kwargs: object) -> None:
-    """Placeholder for the live pymavlink SITL flight.
+def run_autotune_episode(
+    link: AutotuneLink,
+    *,
+    climb_alt_m: float = 30.0,
+    poll_interval_s: float = 1.0,
+    timeout_s: float = 300.0,
+    gain_names: Sequence[str] = AUTOTUNE_GAIN_NAMES,
+) -> dict[str, float]:
+    """Arm → takeoff → Hold → Autotune → dump gains → disarm."""
+    link.wait_heartbeat()
+    link.arm()
+    link.takeoff(climb_alt_m)
+    link.set_hold()
+    link.enable_autotune()
+    deadline = time.monotonic() + timeout_s
+    while True:
+        prog = link.poll_autotune_progress()
+        if prog.failed:
+            raise AutotuneError(f"Autotune failed at {prog.percent}%")
+        if prog.done:
+            break
+        if time.monotonic() >= deadline:
+            raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s")
+        if poll_interval_s > 0:
+            time.sleep(poll_interval_s)
+    gains = link.dump_gains(gain_names)
+    link.disarm()
+    return gains
 
-    Raises until the SITL bake job is implemented. Unit tests cover the plan only.
-    """
-    raise NotImplementedError(
-        "live Autotune bake is not implemented yet; use build_bake_plan() and CI stub"
+
+def run_dual_speed_bake(
+    *,
+    one_x: AutotuneLink,
+    four_x: AutotuneLink,
+    relative_tol: float = 0.05,
+    climb_alt_m: float = 30.0,
+    poll_interval_s: float = 0.0,
+    gain_names: Sequence[str] | None = None,
+) -> DualSpeedBakeReport:
+    """Fly Autotune at 1× then 4× (each link is preconfigured for that speed)."""
+    names = tuple(gain_names) if gain_names is not None else AUTOTUNE_GAIN_NAMES
+    g1 = run_autotune_episode(
+        one_x,
+        climb_alt_m=climb_alt_m,
+        poll_interval_s=poll_interval_s,
+        gain_names=names,
     )
+    g4 = run_autotune_episode(
+        four_x,
+        climb_alt_m=climb_alt_m,
+        poll_interval_s=poll_interval_s,
+        gain_names=names,
+    )
+    cmp = compare_autotune_gains(g1, g4, relative_tol=relative_tol)
+    chosen = dict(g4 if cmp.prefer_four_x else g1)
+    return DualSpeedBakeReport(
+        prefer_four_x=cmp.prefer_four_x,
+        chosen_gains=chosen,
+        gains_one_x=dict(g1),
+        gains_four_x=dict(g4),
+        diverged=cmp.diverged,
+    )
+
+
+class PymavlinkAutotuneLink:
+    """Live pymavlink client for PX4 SITL onboard UDP (14580)."""
+
+    def __init__(
+        self,
+        url: str = "udpout:px4_sitl:14580",
+        *,
+        source_system: int = 245,
+        source_component: int = 190,
+        target_system: int = 1,
+        target_component: int = 1,
+    ) -> None:
+        self.url = url
+        self.source_system = source_system
+        self.source_component = source_component
+        self.target_system = target_system
+        self.target_component = target_component
+        self._conn: Any | None = None
+
+    def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
+        from pymavlink import mavutil
+
+        conn = mavutil.mavlink_connection(
+            self.url,
+            source_system=self.source_system,
+            source_component=self.source_component,
+        )
+        self._conn = conn
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = conn.recv_match(type="HEARTBEAT", blocking=True, timeout=1.0)
+            if msg is not None and msg.get_srcSystem() == self.target_system:
+                return
+        raise AutotuneError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
+
+    def arm(self) -> None:
+        self._command_long(400, 1.0)  # MAV_CMD_COMPONENT_ARM_DISARM
+
+    def disarm(self) -> None:
+        self._command_long(400, 0.0)
+
+    def takeoff(self, alt_m: float) -> None:
+        self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_TAKEOFF)
+        # NAV_TAKEOFF: param7 = altitude AMSL relative handling depends on frame;
+        # PX4 SITL accepts relative alt via param7 when lat/lon are NaN/0.
+        self._command_long(22, 0, 0, 0, 0, 0, 0, float(alt_m))
+
+    def set_hold(self) -> None:
+        self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER)
+
+    def enable_autotune(self) -> None:
+        self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
+
+    def poll_autotune_progress(self) -> AutotuneProgress:
+        assert self._conn is not None
+        self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
+        msg = self._conn.recv_match(type="COMMAND_ACK", blocking=True, timeout=2.0)
+        if msg is None:
+            return AutotuneProgress(done=False, failed=False, percent=0)
+        return interpret_command_ack(result=int(msg.result), progress=int(msg.progress))
+
+    def dump_gains(self, names: Sequence[str]) -> dict[str, float]:
+        assert self._conn is not None
+        import struct
+
+        def _decode(value: float, param_type: int) -> float:
+            # PX4 PARAM_ENCODE_BYTEWISE for integer types.
+            if param_type in {1, 2, 3, 4, 5, 6}:
+                return float(struct.unpack("<i", struct.pack("<f", value))[0])
+            return float(value)
+
+        wanted = list(names)
+        out: dict[str, float] = {}
+        need = set(wanted)
+        self._conn.mav.param_request_list_send(self.target_system, self.target_component)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and need:
+            msg = self._conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
+            if msg is None:
+                continue
+            pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
+            pid = pid.rstrip("\x00")
+            if pid not in need:
+                continue
+            out[pid] = _decode(msg.param_value, msg.param_type)
+            need.discard(pid)
+        if need:
+            raise AutotuneError(f"missing Autotune gains: {sorted(need)}")
+        return out
+
+    def _command_long(self, command: int, *params: float) -> None:
+        assert self._conn is not None
+        padded = list(params) + [0.0] * (7 - len(params))
+        self._conn.mav.command_long_send(
+            self.target_system,
+            self.target_component,
+            int(command),
+            0,
+            float(padded[0]),
+            float(padded[1]),
+            float(padded[2]),
+            float(padded[3]),
+            float(padded[4]),
+            float(padded[5]),
+            float(padded[6]),
+        )
+
+    def _set_px4_mode(self, main_mode: int, sub_mode: int) -> None:
+        assert self._conn is not None
+        custom = (main_mode << 16) | (sub_mode << 24)
+        # MAV_CMD_DO_SET_MODE = 176; base_mode 1 = CUSTOM_MODE_ENABLED
+        self._command_long(176, 1.0, float(custom))
+
+
+def run_live_autotune(
+    *,
+    url: str = "udpout:px4_sitl:14580",
+    climb_alt_m: float = 30.0,
+    poll_interval_s: float = 1.0,
+    timeout_s: float = 300.0,
+) -> dict[str, float]:
+    """Run one live Autotune episode against a reachable PX4 SITL."""
+    link = PymavlinkAutotuneLink(url=url)
+    return run_autotune_episode(
+        link,
+        climb_alt_m=climb_alt_m,
+        poll_interval_s=poll_interval_s,
+        timeout_s=timeout_s,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI: one live Autotune dump (JSON lines of name=value)."""
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", default="udpout:127.0.0.1:14580")
+    parser.add_argument("--alt", type=float, default=30.0)
+    parser.add_argument("--timeout", type=float, default=300.0)
+    args = parser.parse_args(argv)
+    gains = run_live_autotune(url=args.url, climb_alt_m=args.alt, timeout_s=args.timeout)
+    json.dump(gains, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

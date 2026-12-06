@@ -17,7 +17,14 @@ _DEFAULT_STOCK: dict[str, float] = {
     "CA_ROTOR0_PX": 0.3,
 }
 
-_VELOCITY_PARAMS = ("FW_AIRSPD_MIN", "FW_AIRSPD_TRIM", "FW_AIRSPD_MAX", "FW_T_CLMB_MAX", "FW_T_SINK_MAX", "FW_T_SINK_MIN")
+_VELOCITY_PARAMS = (
+    "FW_AIRSPD_MIN",
+    "FW_AIRSPD_TRIM",
+    "FW_AIRSPD_MAX",
+    "FW_T_CLMB_MAX",
+    "FW_T_SINK_MAX",
+    "FW_T_SINK_MIN",
+)
 _LENGTH_PARAMS = ("CA_ROTOR0_PX",)
 
 
@@ -67,8 +74,43 @@ def bake_pre_tune_params(
         lines.append(f"{name} {value}")
         seen.add(name)
 
-    for name, value in scaled.items():
-        if name not in seen:
-            lines.append(f"{name} {value:.12g}")
+    for pname, pval in scaled.items():
+        if pname not in seen:
+            lines.append(f"{pname} {pval:.12g}")
     lines.append("")
+    return "\n".join(lines)
+
+
+def merge_autotune_gains(params_text: str, gains: Mapping[str, float]) -> str:
+    """Replace or append Autotune gain lines in a baked params file."""
+    if not gains:
+        return params_text if params_text.endswith("\n") else params_text + "\n"
+
+    lines: list[str] = []
+    seen: set[str] = set()
+    for raw in params_text.splitlines():
+        stripped = raw.split("#", 1)[0].strip()
+        if not stripped:
+            lines.append(raw)
+            continue
+        parts = stripped.split()
+        if len(parts) != 2:
+            lines.append(raw)
+            continue
+        name, _value = parts
+        if name in gains:
+            lines.append(f"{name} {float(gains[name]):.12g}")
+            seen.add(name)
+            continue
+        lines.append(raw)
+        seen.add(name)
+
+    if seen.intersection(gains) and lines and lines[-1] != "":
+        # Keep a blank before newly appended gains when we only append.
+        pass
+    for name, value in sorted(gains.items()):
+        if name not in seen:
+            lines.append(f"{name} {float(value):.12g}")
+    if not lines or lines[-1] != "":
+        lines.append("")
     return "\n".join(lines)

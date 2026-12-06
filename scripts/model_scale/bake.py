@@ -69,7 +69,10 @@ def _model_config(scale: float, span_m: float) -> str:
   <name>rc_cessna_scaled</name>
   <version>1.0</version>
   <sdf version="1.9">model.sdf</sdf>
-  <description>Geometrically scaled rc_cessna (MODEL_SCALE={scale:g}, span={span_m:g} m). Meshes resolve via model://rc_cessna in the px4_sitl image.</description>
+  <description>
+    Geometrically scaled rc_cessna (MODEL_SCALE={scale:g}, span={span_m:g} m).
+    Meshes resolve via model://rc_cessna in the px4_sitl image.
+  </description>
 </model>
 """
 
