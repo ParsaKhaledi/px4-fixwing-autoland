@@ -43,10 +43,22 @@ def test_compose_profiles_and_health(compose):
         assert "healthcheck" in svcs[core], core
     assert svcs["px4_sitl"]["depends_on"]["micro_xrce_agent"]["condition"] == "service_healthy"
     assert svcs["mission_service"]["depends_on"]["px4_sitl"]["condition"] == "service_healthy"
-    assert svcs["fake_rl"]["profiles"] == ["test"] and svcs["e2e_grader"]["profiles"] == ["test"]
+    # Default local up is cpu+e2e (short dual flight, no fake_rl). CI still uses
+    # cpu+test; fake_rl stays test-only so short compose up does not start it.
+    assert svcs["fake_rl"]["profiles"] == ["test"]
+    assert set(svcs["e2e_grader"]["profiles"]) == {"test", "e2e"}
     assert svcs["gz_gui"]["profiles"] == ["gui"] and set(svcs["qgc"]["profiles"]) == {"gui", "gpu"}
     for name, svc in svcs.items():
         assert svc.get("network_mode", "") != "host", name
+
+
+def test_env_example_defaults_to_short_e2e_at_4x(root):
+    """Plain `docker compose up` (profiles from .env) flies the gating short e2e."""
+    env = (root / ".env.example").read_text()
+    assert re.search(r"^COMPOSE_PROFILES=cpu,e2e\s*$", env, re.M)
+    assert re.search(r"^E2E_MODE=short\s*$", env, re.M)
+    assert re.search(r"^PX4_SIM_SPEED_FACTOR=4\s*$", env, re.M)
+    assert re.search(r"^MISSION_CFG__PROFILE=short\s*$", env, re.M)
 
 
 def test_compose_single_named_network(compose):

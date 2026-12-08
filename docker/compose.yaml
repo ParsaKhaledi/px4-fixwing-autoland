@@ -1,6 +1,11 @@
 # Docker Compose stack for the PX4 fixed-wing RL landing simulation.
-# Run from the repository root (the root compose.yaml includes this file):
-#   docker compose --profile cpu up                       # headless (default, CI)
+# Run from the repository root (the root compose.yaml includes this file).
+# .env.example sets COMPOSE_PROFILES=cpu,e2e so the default local up is the
+# gating short dual-flight e2e (grader, no fake_rl). Compose cannot encode
+# --exit-code-from in YAML, so the documented command is:
+#   docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+# Other profiles (explicit --profile or COMPOSE_PROFILES override):
+#   docker compose --profile cpu up                       # headless stack, no grader
 #   docker compose --profile gui up                       # + Gazebo GUI + QGroundControl (X11, software GL)
 #   docker compose --profile gpu up                       # + GUI with NVIDIA GPU (not tested here)
 #   docker compose --profile cpu --profile test up        # + fake RL + grader (CI e2e)
@@ -111,9 +116,9 @@ services:
       PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
-      # Gazebo lockstep speed. 1 is realtime. The spike workflow tries 4, then 2, then 1.
+      # Gazebo lockstep speed. Default 4 matches CI short e2e; 1 is realtime.
       # https://docs.px4.io/v1.16/en/sim_gazebo_gz/ (Change Simulation Speed)
-      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-1}
+      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-4}
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
       # gz-transport's default partition is "<hostname>:<username>". The
       # clock_bridge runs as HOST_UID, not the image user, so without one
@@ -251,7 +256,9 @@ services:
 
   e2e_grader:
     <<: *ros-app
-    profiles: [test]
+    # e2e: default local short dual-flight (COMPOSE_PROFILES=cpu,e2e).
+    # test: CI / scripts/ci_e2e.sh still use --profile cpu --profile test.
+    profiles: [test, e2e]
     depends_on:
       mission_service:
         condition: service_healthy
@@ -260,7 +267,7 @@ services:
       <<: *common-env
       HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
-      E2E_MODE: ${E2E_MODE:-nominal}
+      E2E_MODE: ${E2E_MODE:-short}
       E2E_TIMEOUT_S: ${E2E_TIMEOUT_S:-900}
       E2E_LOITER_RADIUS_TOL_M: ${E2E_LOITER_RADIUS_TOL_M:-}
       E2E_LOITER_ALT_TOL_M: ${E2E_LOITER_ALT_TOL_M:-}
