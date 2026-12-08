@@ -92,7 +92,7 @@ ones you are most likely to touch (all keys are in
 [docs/config_reference.md](docs/config_reference.md)):
 
 ```dotenv
-COMPOSE_PROFILES=cpu          # cpu (headless) | gui (X11) | gpu (NVIDIA, untested)
+COMPOSE_PROFILES=cpu,e2e      # default: headless short dual-flight + grader
 IMAGE_REGISTRY=fwrl           # keep fwrl so a local build stays on this machine
 IMAGE_TAG=0.1.0
 PX4_TAG=v1.18.0
@@ -101,11 +101,13 @@ XRCE_AGENT_TAG=v2.4.3
 QGC_VERSION=v5.1.5
 HOST_UID=1000                 # scripts set `id -u`; ROS apps run as this user
 HOST_GID=1000                 # scripts set `id -g`
+PX4_SIM_SPEED_FACTOR=4        # matches CI short e2e; set 1 for realtime
 PX4_HOME_LAT=47.397742
 PX4_HOME_LON=8.545594
 PX4_HOME_ALT=0                # keep 0, see the note in .env.example
 MISSION_FINAL_MODE=px4_mission_landing
 MISSION_CFG__PROFILE=short             # short, demo, or rl
+E2E_MODE=short
 LOG_LEVEL=INFO
 DISPLAY=:0                    # gui profile only
 ```
@@ -145,19 +147,30 @@ Fuel at runtime). See [docs/docker.md](docs/docker.md).
 
 ### 3. Run with Docker Compose
 
+Default `.env` enables profiles `cpu,e2e` at 4× with `E2E_MODE=short`. Compose
+has no YAML field for `--exit-code-from`, so the default local command is:
+
 ```bash
-# headless: XRCE agent, PX4 SITL + Gazebo, mission service
-docker compose --profile cpu up
-# or with a fresh RUN_ID and artifacts folder
-scripts/run.sh cpu
+# two short flights, /rl_landing/reset between the disarms, exit = grader
+docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+Set `HOST_UID` / `HOST_GID` to your `id -u` / `id -g` (the helper scripts do
+that when they create `.env`). Optional `RUN_ID=...` names `artifacts/<RUN_ID>/`.
+
+```bash
+# headless stack only (no grader): override profiles
+COMPOSE_PROFILES=cpu docker compose up
+# or: scripts/run.sh cpu
 
 # with Gazebo GUI and QGroundControl (local desktop)
 xhost +local:docker
 docker compose --profile gui up
 # or: scripts/gui_up.sh
 
-# add the fake RL and the grader, exit with the grader's result
+# CI-style: cpu + test (fake RL + grader). short e2e scales fake_rl to 0.
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
+# or: scripts/ci_e2e.sh short
 
 # the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
@@ -171,7 +184,7 @@ scripts/ci_e2e.sh rl_land
 ```bash
 docker compose ps
 docker compose logs -f mission_service
-docker compose --profile cpu --profile test --profile gui down
+docker compose --profile cpu --profile test --profile e2e --profile gui down
 xhost -local:docker           # if you opened X access for the gui profile
 ```
 
@@ -179,10 +192,11 @@ Flight logs and results land in `./artifacts/<RUN_ID>/`.
 
 | Profile | What starts |
 |---|---|
-| `cpu` | XRCE agent, headless PX4/Gazebo, mission service |
+| `cpu` | XRCE agent, headless PX4/Gazebo, clock bridge, mission service |
+| `e2e` | grader only (default local up pairs this with `cpu`; no fake_rl) |
 | `gui` | the cpu services, plus Gazebo GUI and QGroundControl |
 | `gpu` | the cpu services, plus a NVIDIA Gazebo GUI (not tested) |
-| `test` | fake RL and the grader, added to another profile |
+| `test` | fake RL and the grader (CI / fault modes; short scales fake_rl to 0) |
 
 Run one Compose project at a time. A second `up` removes the network of the
 first. GUI notes are in [docs/gui.md](docs/gui.md).

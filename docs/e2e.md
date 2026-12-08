@@ -20,7 +20,15 @@ The e2e runner is [scripts/e2e_runner.py](../scripts/e2e_runner.py). It brings
 up the cpu and test profiles, waits for the grader, and stores the grade
 under `artifacts/<run_id>/`. Exit 0 is a pass, 1 is a failed grade, 3 is a
 timeout. A failed grade is final. Infrastructure failures retry only when
-retries are allowed.
+retries are allowed. CI still uses that path (`scripts/ci_e2e.sh`).
+
+Locally, the same short dual-flight is the default Compose up: `.env.example`
+sets `COMPOSE_PROFILES=cpu,e2e` (grader without `fake_rl`), `E2E_MODE=short`,
+and `PX4_SIM_SPEED_FACTOR=4`. Compose cannot put `--exit-code-from` in YAML, so:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
 
 `short` is the gating flight, and it is flown twice. The first flight runs
 through to `DISARMED`. The grader then calls `/rl_landing/reset` and waits

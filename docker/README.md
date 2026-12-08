@@ -16,8 +16,11 @@ Rules every Dockerfile follows (checked by `tests/unit/test_repo_hygiene.py` and
 - pinned base images and upstream tags (no `latest`)
 - a healthcheck, either in compose or in the image
 
-Profiles: `cpu` (headless, CI), `gui` (local X11, software GL), `gpu` (NVIDIA,
-untested), `test` (fake RL + grader). See [../docs/architecture.md](../docs/architecture.md).
+Profiles: `cpu` (headless stack), `e2e` (grader only; default local up is
+`cpu,e2e` for the short dual-flight), `gui` (local X11, software GL), `gpu`
+(NVIDIA, untested), `test` (fake RL + grader, CI). See
+[../docs/architecture.md](../docs/architecture.md) and
+[../docs/docker.md](../docs/docker.md).
 
 The image prefix is `${IMAGE_REGISTRY:-fwrl}` and the tag is `${IMAGE_TAG:-0.1.0}`.
 Local builds stay on `fwrl/<name>:0.1.0`. CI can point both at GHCR without
