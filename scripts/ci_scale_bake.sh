@@ -57,11 +57,15 @@ scale = float(os.environ["SCALE"])
 tag = scale_tag(scale)
 params_path = Path(f"includes/px4_params/baked/{tag}.params")
 base = params_path.read_text(encoding="utf-8")
-done = [AutotuneProgress(done=True, failed=False, percent=100)]
+# Must show active Autotune progress (≥20%) before ACCEPTED@100 — same rule as live.
+progress = [
+    AutotuneProgress(done=False, failed=False, percent=20),
+    AutotuneProgress(done=True, failed=False, percent=100),
+]
 gains_1 = {n: 0.2 + i * 0.01 for i, n in enumerate(AUTOTUNE_GAIN_NAMES)}
 gains_4 = {n: v * 1.02 for n, v in gains_1.items()}  # within 5%
-one = FakeAutotuneLink(progress_sequence=list(done), gains=gains_1)
-four = FakeAutotuneLink(progress_sequence=list(done), gains=gains_4)
+one = FakeAutotuneLink(progress_sequence=list(progress), gains=gains_1)
+four = FakeAutotuneLink(progress_sequence=list(progress), gains=gains_4)
 report = run_dual_speed_bake(one_x=one, four_x=four, relative_tol=0.05)
 merged = merge_autotune_gains(base, report.chosen_gains)
 # Dry-dual must not pollute the git bake; only artifacts get the merged file.
