@@ -57,7 +57,7 @@ the mission service exits with code 2.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `COMPOSE_PROFILES` | cpu | `cpu`, `gui`, `gpu`, with `,test` optional |
+| `COMPOSE_PROFILES` | cpu,e2e | Default local short dual-flight + grader. `cpu` alone = stack without grader. `gui` / `gpu` for displays. `,test` adds fake RL + grader (CI) |
 | `IMAGE_REGISTRY` | fwrl | image name prefix. CI sets `ghcr.io/parsakhaledi`. Empty uses `fwrl` |
 | `IMAGE_TAG` | 0.1.0 | tag. Local builds use `0.1.0`. CI sets the commit sha |
 | `PX4_TAG`, `PX4_MSGS_TAG`, `ROS_TAG`, `XRCE_AGENT_TAG`, `QGC_VERSION` | v1.18.0, v1.18.0, jazzy-ros-base-noble, v2.4.3, v5.1.5 | pinned upstream versions |
@@ -72,7 +72,7 @@ the mission service exits with code 2.
 | `GZ_BAYLANDS` | `1` | Build arg. `0` skips downloading Baylands and Coast Water into the px4_sitl image |
 | `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |
 | `PX4_MAX_RESTARTS` / `PX4_START_PERIOD` | 3 / 90s | container restart bound and healthcheck grace |
-| `PX4_SIM_SPEED_FACTOR` | 1 | Gazebo lockstep speed (`docs.px4.io` v1.16 Gazebo, “Change Simulation Speed”). The spike workflow tries 4, then 2, then 1 |
+| `PX4_SIM_SPEED_FACTOR` | 4 | Gazebo lockstep speed (`docs.px4.io` v1.16 Gazebo, “Change Simulation Speed”). Matches CI short e2e; set 1 for realtime. The spike workflow may try 4, then 2, then 1 |
 | `ROS_DOMAIN_ID` | 0 | also sets PX4 `UXRCE_DDS_DOM_ID` |
 | `MISSION_CONFIG_NAME` / `MISSION_FINAL_MODE` | mission.yaml / px4_mission_landing | `MISSION_FINAL_MODE` is the rl profile's `final_mode` |
 | `MISSION_CFG__PROFILE` | short | `short`, `demo`, or `rl`. `MISSION_CFG__PX4_LAND__ENABLED=true` still selects `demo` when this is unset; both set and disagreeing exits 2 |
@@ -81,7 +81,7 @@ the mission service exits with code 2.
 | `QGC_SOFTWARE_GL` | 1 | force Mesa llvmpipe for QGC |
 | `FAKE_RL_SCENARIO` | nominal | nominal, silent, garbage, stale, too_early, wrong_session, dropout, abort, blip |
 | `FAKE_RL_RATE_HZ` / `FAKE_RL_DROPOUT_AFTER_S` / `FAKE_RL_TAKEOVER_DELAY_S` | 20 / 15 / 0 | nominal e2e raises the takeover delay to 80 s so the loiter grade sees one full orbit |
-| `E2E_MODE` / `E2E_TIMEOUT_S` / `E2E_MAX_RETRIES` | nominal / 900 / 2 | grader mode, run timeout, crash retries |
+| `E2E_MODE` / `E2E_TIMEOUT_S` / `E2E_MAX_RETRIES` | short / 900 / 2 | grader mode (default local short dual-flight), run timeout, crash retries |
 | `E2E_TOUCHDOWN_ALONG_M` / `E2E_TOUCHDOWN_CROSS_M` / `E2E_TOUCHDOWN_TOTAL_M` | 60 / 30 / 60 | Metres from the target. Along and total are temporarily 60 m (22 Nov 2026) because the landing stops short; both go back to 30 m once it is fixed. Cross stays 30 m |
 | `E2E_*_TOL_M`, `E2E_MAX_OBS_DELAY_S` | grader defaults | per-job tolerances |
 
