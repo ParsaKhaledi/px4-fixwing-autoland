@@ -468,9 +468,7 @@ class PymavlinkAutotuneLink:
             if msg is not None and msg.get_srcSystem() == self.target_system:
                 main, sub = decode_px4_custom_mode(msg.custom_mode)
                 if (main, sub) != (_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER):
-                    raise AutotuneError(
-                        f"left Hold during settle (custom_mode main={main} sub={sub})"
-                    )
+                    raise AutotuneError(f"left Hold during settle (custom_mode main={main} sub={sub})")
 
     def enable_autotune(self) -> None:
         self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
