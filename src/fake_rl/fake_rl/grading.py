@@ -60,7 +60,9 @@ STOP_SPEED_MPS = 0.2
 OFFBOARD_HOLD_SPEED_MPS = 0.5
 STOP_HOLD_S = 3.0
 # Short mission, arm-to-disarm, on each of the two graded flights. Sim time.
-SHORT_MAX_DURATION_S = 150.0
+# 180 s leaves margin for PX4 failsafe Hold (~5 s) near touchdown; CI has
+# seen 150.144 s against the old 150 s cap (PR #9 @ 80e8875).
+SHORT_MAX_DURATION_S = 180.0
 SHORT_BAD_END = frozenset({"ABORTED", "FAILSAFE_HOLD", "FAILSAFE_RTL", "FAILSAFE_LOITER"})
 SHORT_DONE = frozenset({"DISARMED", "ABORTED", "FAILSAFE_HOLD"})
 

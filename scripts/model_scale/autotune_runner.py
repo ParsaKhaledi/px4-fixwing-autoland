@@ -388,7 +388,7 @@ def run_live_autotune(
     *,
     url: str = "udpout:127.0.0.1:14580",
     climb_alt_m: float = 30.0,
-    climb_settle_s: float = 25.0,
+    climb_settle_s: float = 45.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
 ) -> dict[str, float]:

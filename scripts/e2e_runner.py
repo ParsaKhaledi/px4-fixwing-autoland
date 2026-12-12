@@ -213,8 +213,13 @@ def compose(
     profiles = ["--profile", "cpu", "--profile", "test"]
     if env.get("E2E_MODE") == "rl_land":
         profiles += ["--profile", "rl"]  # rl_service
+    # .env.example defaults COMPOSE_PROFILES=cpu,e2e for local `compose up`.
+    # CI always passes explicit --profile flags; drop the env list so it cannot
+    # union unexpected services onto the test path.
+    run_env = dict(env)
+    run_env.pop("COMPOSE_PROFILES", None)
     cmd = ["docker", "compose", *profiles, *args]
-    return subprocess.run(cmd, cwd=ROOT, env=env, timeout=timeout, text=True, capture_output=capture, check=False)
+    return subprocess.run(cmd, cwd=ROOT, env=run_env, timeout=timeout, text=True, capture_output=capture, check=False)
 
 
 def exited_services(env: dict[str, str]) -> dict[str, int]:

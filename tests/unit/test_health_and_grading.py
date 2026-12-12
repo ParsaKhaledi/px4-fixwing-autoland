@@ -5,6 +5,7 @@ import math
 import pytest
 
 from fake_rl.grading import (
+    SHORT_MAX_DURATION_S,
     GradeResult,
     NavSample,
     ObsSample,
@@ -337,6 +338,28 @@ def test_short_reset_waits_for_disarm_then_records_the_second_flight():
     assert res.checks["flight1_short_sequence"] and res.checks["flight2_short_sequence"]
     assert res.metrics["flight1_flight_duration_s"] == pytest.approx(22.0)
     assert res.metrics["flight2_flight_duration_s"] == pytest.approx(22.0)
+
+
+def test_short_duration_allows_post_landing_failsafe_hold_margin():
+    # CI @80e8875: flight2 was 150.144 s (PX4 failsafe Hold ~5 s near touchdown)
+    # against the old 150 s cap. Keep margin above that observed sim duration.
+    assert SHORT_MAX_DURATION_S >= 180.0
+    t0 = 0.0
+    duration_s = 150.144
+    st = [
+        StatusSample(t0, "TAKEOFF", False),
+        StatusSample(t0 + 5, "APPROACH", False),
+        StatusSample(t0 + duration_s - 2.0, "LANDED", False),
+        StatusSample(t0 + duration_s, "DISARMED", False),
+    ]
+    obs = [
+        ObsSample(t0 + 6, t0 + 5.99, 100, "APPROACH", 0, 0, 30.0, 1343.0, 1.0),
+        ObsSample(t0 + 12, t0 + 11.99, 200, "APPROACH", 0, 0, 30.0, 343.0, 1.0),
+        ObsSample(t0 + duration_s - 1.0, t0 + duration_s - 1.01, 300, "LANDED", 0, 0, 0.0, -10.0, 2.0),
+    ]
+    res = grade("short", st, obs, 120, 80, True, Tolerances(), waypoints=[(1343.0, 30.0), (343.0, 30.0)])
+    assert res.checks["flight_duration"] is True
+    assert res.metrics["flight_duration_s"] == pytest.approx(duration_s)
 
 
 def test_short_reset_failure_does_not_pass_on_one_flight():

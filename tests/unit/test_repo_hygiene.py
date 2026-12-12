@@ -116,6 +116,8 @@ def test_ci_is_headless_cpu_only(root):
     assert "RUN_SITL_E2E" not in wf
     runner = (root / "scripts/e2e_runner.py").read_text()
     assert '"--profile", "cpu", "--profile", "test"' in runner and "gui" not in runner
+    # Local .env defaults COMPOSE_PROFILES=cpu,e2e; CI must not inherit that union.
+    assert 'run_env.pop("COMPOSE_PROFILES", None)' in runner
 
 
 def test_ci_publishes_commit_images_from_main(root):
