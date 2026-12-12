@@ -81,9 +81,10 @@ class Tolerances:
     waypoint_alt_m: float = 30.0
     # One late sample, not a stuck clock. At 4x the CI runner measured 0.504 s
     # on a short flight that otherwise passed, and 0.708 s on an rl_land flight
-    # that reached the stop. The spike's PX4 status gap is about 0.51 s and
-    # sits inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
-    max_obs_delay_s: float = 1.0
+    # that reached the stop. Local short@4× has seen ~1.08–1.14 s with a
+    # healthy path. The spike's PX4 status gap is about 0.51 s and sits
+    # inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
+    max_obs_delay_s: float = 1.5
     min_loiter_samples: int = 100
 
     @classmethod
@@ -171,8 +172,8 @@ class NavSample:
     """One PX4 sample used to prove Offboard was held until the stop.
 
     ``nav_state`` is ``VehicleStatus.nav_state``. ``groundspeed_mps`` is the
-    horizontal speed from local position. ``armed`` and ``landed`` are optional
-    so a partial log still grades the fields it has.
+    horizontal speed from local position. ``armed``, ``landed`` and
+    ``failsafe`` are optional so a partial log still grades the fields it has.
     """
 
     t: float
@@ -180,6 +181,12 @@ class NavSample:
     armed: bool | None = None
     groundspeed_mps: float | None = None
     landed: bool | None = None
+    failsafe: bool | None = None
+
+
+def px4_failsafe_while_airborne(nav: list[NavSample] | None) -> bool:
+    """True when any nav sample shows PX4 failsafe before landed."""
+    return any(s.failsafe is True and s.landed is not True for s in (nav or []))
 
 
 @dataclass
@@ -478,7 +485,9 @@ def grade(
         idx = [visited.index(s) if s in visited else -1 for s in order]
         c["short_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
         c["no_loiter"] = "LOITER_WAIT_RL" not in visited
-        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited)
+        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited) and not px4_failsafe_while_airborne(
+            nav
+        )
         c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited and not any(
             s.nav_state == NAV_STATE_OFFBOARD for s in (nav or [])
         )
@@ -490,15 +499,19 @@ def grade(
             c["flight_duration"] = 0.0 <= duration <= SHORT_MAX_DURATION_S
         else:
             c["flight_duration"] = False
-        landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
-        if landed:
-            last = landed[-1]
-            total = math.hypot(last.along, last.cross)
-            res.metrics["touchdown_along_m"] = last.along
-            res.metrics["touchdown_cross_m"] = last.cross
+        # Touchdown = first LANDED sample (contact). Stop = last LANDED/DISARMED.
+        first_landed = next((o for o in obs if o.state == "LANDED"), None)
+        stop = next((o for o in reversed(obs) if o.state in ("LANDED", "DISARMED")), None)
+        if first_landed is not None:
+            total = math.hypot(first_landed.along, first_landed.cross)
+            res.metrics["touchdown_along_m"] = first_landed.along
+            res.metrics["touchdown_cross_m"] = first_landed.cross
             res.metrics["touchdown_total_m"] = total
-            c["touchdown_along"] = abs(last.along) <= tol.touchdown_along_m
-            c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+            if stop is not None:
+                res.metrics["stop_along_m"] = stop.along
+                res.metrics["stop_cross_m"] = stop.cross
+            c["touchdown_along"] = abs(first_landed.along) <= tol.touchdown_along_m
+            c["touchdown_cross"] = abs(first_landed.cross) <= tol.touchdown_cross_m
             c["touchdown_total"] = total <= tol.touchdown_total_m
         else:
             c["touchdown_along"] = c["touchdown_cross"] = c["touchdown_total"] = False

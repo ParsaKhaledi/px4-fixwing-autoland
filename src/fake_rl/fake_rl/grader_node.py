@@ -113,6 +113,7 @@ class Grader(Node):  # type: ignore[misc]
         self._nav_state: int | None = None
         self._armed: bool | None = None
         self._landed: bool | None = None
+        self._failsafe: bool | None = None
         self.create_subscription(RlStatus, "/rl_landing/status", self._st, STATUS_QOS)
         self.create_subscription(RlObservation, "/rl_landing/observation", self._ob, QOS)
         # Direct PX4 topics so rl_land can see nav_state without a new Rl* field.
@@ -216,6 +217,7 @@ class Grader(Node):  # type: ignore[misc]
     def _vehicle_status(self, m: Any) -> None:
         self._nav_state = int(m.nav_state)
         self._armed = int(m.arming_state) == 2
+        self._failsafe = bool(m.failsafe)
 
     def _land(self, m: Any) -> None:
         self._landed = bool(m.landed)
@@ -227,7 +229,9 @@ class Grader(Node):  # type: ignore[misc]
         if self._seq is not None and not self._seq.recording():
             return
         speed = math.hypot(float(m.vx), float(m.vy))
-        self.nav.append(NavSample(self._now(), self._nav_state, self._armed, speed, self._landed))
+        self.nav.append(
+            NavSample(self._now(), self._nav_state, self._armed, speed, self._landed, self._failsafe)
+        )
 
     def done(self) -> bool:
         if self._seq is not None:

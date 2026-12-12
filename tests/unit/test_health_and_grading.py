@@ -356,3 +356,32 @@ def test_short_first_flight_failsafe_does_not_ask_for_reset():
     assert seq.finished("FAILSAFE_RTL")
     assert seq.phase == "failed"
     assert "before disarm" in seq.note
+
+
+def test_short_no_failsafe_sees_px4_failsafe_flag():
+    """Mission may stay out of FAILSAFE_* while PX4 itself enters failsafe."""
+    st, obs, _ = _short_flight(10.0)
+    nav = [
+        NavSample(10.0, 3, True, 16.0, False, failsafe=False),
+        NavSample(15.0, 3, True, 16.0, False, failsafe=True),
+        NavSample(21.0, 3, False, 0.0, True, failsafe=False),
+    ]
+    res = grade("short", st, obs, 120, 80, True, Tolerances(), nav=nav)
+    assert not res.checks["no_failsafe"]
+
+
+def test_short_touchdown_uses_first_landed_not_stop_point():
+    st = [
+        StatusSample(10.0, "TAKEOFF", False),
+        StatusSample(15.0, "APPROACH", False),
+        StatusSample(20.0, "LANDED", False),
+        StatusSample(25.0, "DISARMED", False),
+    ]
+    obs = [
+        ObsSample(16.0, 15.99, 100, "APPROACH", 0, 0, 30.0, 400.0, 1.0),
+        ObsSample(20.5, 20.49, 200, "LANDED", 0, 0, 0.2, 5.0, 2.0),
+        ObsSample(24.0, 23.99, 300, "DISARMED", 0, 0, 0.0, -40.0, 3.0),
+    ]
+    res = grade("short", st, obs, 120, 80, True, Tolerances())
+    assert res.metrics["touchdown_along_m"] == pytest.approx(5.0)
+    assert res.metrics["stop_along_m"] == pytest.approx(-40.0)
