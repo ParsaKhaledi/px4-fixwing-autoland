@@ -127,11 +127,25 @@ _S1_LIVE_RATE_GAINS: dict[str, float] = {
 def flyability_seed_multiplier(scale: float) -> float:
     """Return how much to boost S=1 live rate P/I before Autotune at MODEL_SCALE.
 
-    Geometric scale softens angular accel ~1/S (M~S^4 with Froude V, I~S^5), so
-    rate P/I need about ×S for the same closed-loop bandwidth.
+    Soft bake @3203fb7 at S=3 still axis-timed out with ×S seeds during amp
+    detection. Use ×S² so the rate loop can track the excitation toward 75% of
+    RMAX inside the 30 s axis window on the heavier plant.
     """
     s = float(scale)
-    return 1.0 if s <= 1.0 else s
+    return 1.0 if s <= 1.0 else s * s
+
+
+def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
+    """Return (climb_alt_m, min_airspeed_mps, hold_settle_s) for MODEL_SCALE.
+
+    Airspeed must track √S (Froude): stock wait of 12 m/s is below S=3 trim
+    (~26 m/s) and Autotune then runs in a mushy regime → amp-detection timeout.
+    """
+    s = max(1.0, float(scale))
+    climb_alt_m = 30.0 * math.sqrt(s)
+    min_airspeed_mps = 12.0 * math.sqrt(s)
+    hold_settle_s = 15.0 if s > 1.0 else 10.0
+    return climb_alt_m, min_airspeed_mps, hold_settle_s
 
 
 def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, float]:
@@ -154,8 +168,12 @@ def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, 
         if name not in ref:
             continue
         value = float(ref[name])
-        if name.endswith("_P") or name.endswith("_I"):
-            out[name] = value * mult
+        if name.endswith("_P"):
+            # Stay under fw_autotune areGainsGood rate_k < 4 and avoid SITL
+            # oscillations from an oversized yaw/roll seed.
+            out[name] = min(value * mult, 3.5)
+        elif name.endswith("_I"):
+            out[name] = min(value * mult, 9.0)
         else:
             out[name] = value
     return out
@@ -166,19 +184,25 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
 
     Lower rate caps ease amplitude detection; linear sine sweep is the
     recommended excitation; apply-after-disarm skips the in-air gain test.
-    S>1 gets a longer sweep and a lower RMAX so 75%-of-RMAX is reachable.
+    S>1: longer sweep, RMAX=15 (easier 75% target), roll+pitch only (yaw
+    often times out and leaves zeroed gains → verification FAIL).
     """
     s = float(scale)
     large = s > 1.0
-    rmax = 30.0 if large else 45.0
-    return {
+    rmax = 15.0 if large else 45.0
+    out: dict[str, float] = {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
-        "FW_AT_SYSID_TIME": 20.0 if large else 15.0,
+        "FW_AT_SYSID_TIME": 25.0 if large else 15.0,
         "FW_AT_APPLY": 1.0,  # apply after disarm
         "FW_R_RMAX": rmax,
         "FW_P_RMAX_POS": rmax,
         "FW_P_RMAX_NEG": rmax,
+        "FW_Y_RMAX": rmax,
     }
+    if large:
+        # Axes bitmask: roll=1, pitch=2, yaw=4. 3 = roll+pitch.
+        out["FW_AT_AXES"] = 3.0
+    return out
 
 
 # PX4 PARAM_ENCODE_BYTEWISE integer types (MAVLink MAV_PARAM_TYPE_*).
@@ -764,20 +788,21 @@ class PymavlinkAutotuneLink:
 def run_live_autotune(
     *,
     url: str = "udpout:127.0.0.1:14580",
-    climb_alt_m: float = 30.0,
-    min_airspeed_mps: float = 12.0,
-    hold_settle_s: float = 10.0,
+    climb_alt_m: float | None = None,
+    min_airspeed_mps: float | None = None,
+    hold_settle_s: float | None = None,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
     scale: float = 1.0,
 ) -> dict[str, float]:
     """Run one live Autotune episode against a reachable PX4 SITL."""
+    climb, aspd, settle = scaled_autotune_flight_targets(scale)
     link = PymavlinkAutotuneLink(url=url)
     return run_autotune_episode(
         link,
-        climb_alt_m=climb_alt_m,
-        min_airspeed_mps=min_airspeed_mps,
-        hold_settle_s=hold_settle_s,
+        climb_alt_m=climb if climb_alt_m is None else climb_alt_m,
+        min_airspeed_mps=aspd if min_airspeed_mps is None else min_airspeed_mps,
+        hold_settle_s=settle if hold_settle_s is None else hold_settle_s,
         poll_interval_s=poll_interval_s,
         timeout_s=timeout_s,
         scale=scale,

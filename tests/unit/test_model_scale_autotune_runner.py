@@ -207,24 +207,33 @@ def test_decode_px4_custom_mode_auto_loiter():
 
 
 def test_flyability_seed_scales_rate_p_gains_for_large_s():
-    # S=3 stock gains are too soft (S⁵ inertia); Autotune axis-timeouts without a seed.
+    # Soft bake @3203fb7: ×S still axis-timed out at S=3; seed ×S².
     assert flyability_seed_multiplier(1.0) == 1.0
-    assert flyability_seed_multiplier(3.0) == 3.0
-    # Absolute S=1 live ×S (empty base) — preferred path for S>1 bake.
+    assert flyability_seed_multiplier(3.0) == 9.0
     seeded = flyability_seed_gains({}, scale=3.0)
-    assert seeded["FW_RR_P"] == pytest.approx(0.158296376467 * 3.0)
-    assert seeded["FW_PR_P"] == pytest.approx(0.188714101911 * 3.0)
-    assert seeded["FW_RR_FF"] == pytest.approx(0.654994606972)  # FF not ×S
-    # Explicit base still honored for P/I (tests / overrides).
+    assert seeded["FW_RR_P"] == pytest.approx(min(0.158296376467 * 9.0, 3.5))
+    assert seeded["FW_PR_P"] == pytest.approx(min(0.188714101911 * 9.0, 3.5))
+    assert seeded["FW_RR_I"] == pytest.approx(min(0.18614500761 * 9.0, 9.0))
+    assert seeded["FW_RR_FF"] == pytest.approx(0.654994606972)  # FF not ×S²
     override = flyability_seed_gains(
         {"FW_RR_P": 0.4, "FW_PR_P": 0.9, "FW_YR_P": 1.3, "FW_RR_I": 0.7},
         scale=3.0,
     )
-    assert override["FW_RR_P"] == pytest.approx(1.2)
-    assert override["FW_PR_P"] == pytest.approx(2.7)
-    assert override["FW_YR_P"] == pytest.approx(3.9)
-    assert override["FW_RR_I"] == pytest.approx(2.1)
-    assert seeded["FW_RR_I"] == pytest.approx(0.18614500761 * 3.0)
+    assert override["FW_RR_P"] == pytest.approx(3.5)  # capped
+    assert override["FW_PR_P"] == pytest.approx(3.5)
+    assert override["FW_YR_P"] == pytest.approx(3.5)
+    assert override["FW_RR_I"] == pytest.approx(6.3)
+
+
+def test_scaled_autotune_flight_targets_track_froude_airspeed():
+    from scripts.model_scale.autotune_runner import scaled_autotune_flight_targets
+
+    climb, aspd, settle = scaled_autotune_flight_targets(3.0)
+    assert climb == pytest.approx(30.0 * (3.0**0.5))
+    assert aspd == pytest.approx(12.0 * (3.0**0.5))
+    assert settle >= 15.0
+    c1, a1, s1 = scaled_autotune_flight_targets(1.0)
+    assert (c1, a1, s1) == (30.0, 12.0, 10.0)
 
 
 def test_prepare_autotune_params_eases_sysid_targets():
@@ -235,8 +244,9 @@ def test_prepare_autotune_params_eases_sysid_targets():
     assert p["FW_R_RMAX"] <= 45.0
     assert p["FW_AT_APPLY"] == 1.0  # after disarm; skip in-air test flake
     p3 = prepare_autotune_params(scale=3.0)
-    assert p3["FW_AT_SYSID_TIME"] >= 20.0
-    assert p3["FW_R_RMAX"] <= 30.0
+    assert p3["FW_AT_SYSID_TIME"] >= 25.0
+    assert p3["FW_R_RMAX"] <= 15.0
+    assert p3["FW_AT_AXES"] == 3.0  # roll+pitch; yaw skip avoids zeroed-gain FAIL
 
 
 def test_encode_param_set_int_uses_bytewise_float():
