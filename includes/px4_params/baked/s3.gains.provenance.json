@@ -1,0 +1,15 @@
+{
+  "scale": 3.0,
+  "params_file": "s3.params",
+  "rate_gains_status": "interim_stock",
+  "source": {
+    "kind": "pre_tune_envelope_only",
+    "rationale": "FW_*R_* / FW_*_TC currently match airframe 4003 defaults. An earlier dual-speed bake reported prefer_four_x with identical 1×/4× dumps because COMMAND_ACK ACCEPTED from arm/takeoff was treated as Autotune done. After the ACK command-filter + progress authenticity fix, live scale-bake must rewrite these gains."
+  },
+  "live_s3_autotune": {
+    "required": true,
+    "job": "scale-bake",
+    "artifact": "artifacts/scale-bake/s3.params",
+    "note": "e2e-scaled prefers the scale-bake artifact over this committed file when present."
+  }
+}

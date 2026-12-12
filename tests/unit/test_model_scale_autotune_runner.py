@@ -13,6 +13,7 @@ from scripts.model_scale.autotune_runner import (
     interpret_command_ack,
     run_autotune_episode,
     run_dual_speed_bake,
+    select_autotune_ack,
 )
 from scripts.model_scale.param_bake import merge_autotune_gains
 
@@ -23,6 +24,30 @@ def test_interpret_ack_maps_progress_and_terminal_results():
     assert interpret_command_ack(result=5, progress=40) == AutotuneProgress(done=False, failed=False, percent=40)
     assert interpret_command_ack(result=0, progress=100) == AutotuneProgress(done=True, failed=False, percent=100)
     assert interpret_command_ack(result=4, progress=0) == AutotuneProgress(done=True, failed=True, percent=0)
+
+
+def test_interpret_ack_accepted_without_full_progress_is_not_done():
+    # Stale arm/takeoff/mode ACKs are ACCEPTED with progress 0 — must not finish Autotune.
+    assert interpret_command_ack(result=0, progress=0) == AutotuneProgress(done=False, failed=False, percent=0)
+    assert interpret_command_ack(result=0, progress=95) == AutotuneProgress(done=False, failed=False, percent=95)
+
+
+def test_select_autotune_ack_ignores_other_commands():
+    assert select_autotune_ack(command=400, result=0, progress=0) is None  # arm
+    assert select_autotune_ack(command=22, result=0, progress=0) is None  # takeoff
+    assert select_autotune_ack(command=212, result=5, progress=20) == AutotuneProgress(
+        done=False, failed=False, percent=20
+    )
+
+
+def test_run_autotune_episode_rejects_done_without_seen_progress():
+    # ACCEPTED@100 with never leaving 0% means we never actually tuned.
+    link = FakeAutotuneLink(
+        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        gains={name: 1.0 for name in AUTOTUNE_GAIN_NAMES},
+    )
+    with pytest.raises(AutotuneError, match="without progress"):
+        run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0)
 
 
 def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
@@ -73,13 +98,20 @@ def test_merge_autotune_gains_appends_or_replaces():
     assert vals["FW_PR_P"] == 0.4
 
 
+def _progress_to_done() -> list[AutotuneProgress]:
+    return [
+        AutotuneProgress(done=False, failed=False, percent=20),
+        AutotuneProgress(done=True, failed=False, percent=100),
+    ]
+
+
 def test_dual_speed_bake_prefers_four_x_when_close():
     one = FakeAutotuneLink(
-        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        progress_sequence=_progress_to_done(),
         gains={"FW_RR_P": 0.20, "FW_PR_P": 0.30},
     )
     four = FakeAutotuneLink(
-        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        progress_sequence=_progress_to_done(),
         gains={"FW_RR_P": 0.21, "FW_PR_P": 0.305},
     )
     report = run_dual_speed_bake(one_x=one, four_x=four, relative_tol=0.05)
@@ -90,11 +122,11 @@ def test_dual_speed_bake_prefers_four_x_when_close():
 
 def test_dual_speed_bake_keeps_one_x_on_divergence():
     one = FakeAutotuneLink(
-        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        progress_sequence=_progress_to_done(),
         gains={"FW_RR_P": 0.20},
     )
     four = FakeAutotuneLink(
-        progress_sequence=[AutotuneProgress(done=True, failed=False, percent=100)],
+        progress_sequence=_progress_to_done(),
         gains={"FW_RR_P": 0.50},
     )
     report = run_dual_speed_bake(one_x=one, four_x=four, relative_tol=0.05)

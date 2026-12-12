@@ -576,7 +576,8 @@ jobs:
       actions: write
     env:
       IMAGE_TAG: ${{ github.sha }}
-      MODEL_SCALE: "5.0"
+      # Soft working point: S=3. S_max=5 remains supported by bake tooling; promote later.
+      MODEL_SCALE: "3.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -715,7 +716,7 @@ jobs:
       E2E_TIMEOUT_S: "900"
       E2E_MAX_RETRIES: "1"
       E2E_MODE: short
-      MODEL_SCALE: "5.0"
+      MODEL_SCALE: "3.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -741,7 +742,7 @@ jobs:
           else
             echo "no scale-bake ${tag}.params; keeping committed bake"
           fi
-          # e2e_runner selects baked/s5.params via MODEL_SCALE; assert it exists.
+          # e2e_runner selects baked/s<S>.params via MODEL_SCALE; assert it exists.
           test -f "${dst}"
       - name: Free disk for a cold image rebuild
         run: |
@@ -822,7 +823,7 @@ jobs:
           for name in px4_sitl micro_xrce_agent ros_apps; do
             docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
           done
-          # MODEL_SCALE makes e2e_runner set PX4_PARAMS_NAME=baked/s5.params
+          # MODEL_SCALE makes e2e_runner set PX4_PARAMS_NAME=baked/s<S>.params
           # (bind mount) and 60·√S along/total tolerances.
           scripts/ci_e2e.sh short
       - name: Upload scaled flight logs

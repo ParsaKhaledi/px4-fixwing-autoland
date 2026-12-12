@@ -64,18 +64,39 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 
 ## CI
 
-Unit runs `ci_scale_bake.sh 5.0 --dry-dual`. Jobs `scale-bake` and `e2e-scaled`
-use **`MODEL_SCALE=5`** (`S_max`, span 5 m). `scale-bake` calls
-`ci_scale_bake_live.sh` → `run_autotune.sh` (same as local) and uploads merged
-`s5.params`. `e2e-scaled` **needs** `scale-bake`, copies that artifact into
-`includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies `short`
-with `PX4_PARAMS_NAME=baked/s5.params` (non-gating until green). Default gate
-remains `e2e` at `S=1`.
+Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
+jobs `scale-bake` and `e2e-scaled` currently use **`MODEL_SCALE=3`** (working
+point; promote to `S_max=5` once Autotune + short are green there).
+`scale-bake` calls `ci_scale_bake_live.sh` → `run_autotune.sh` and uploads
+merged `s3.params`. `e2e-scaled` **needs** `scale-bake`, copies that artifact
+into `includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies
+`short` with `PX4_PARAMS_NAME=baked/s3.params` (non-gating until green).
+Default gate remains `e2e` at `S=1`.
 
-Committed `includes/px4_params/baked/s5.params` rate gains are **interim**
-(copied from the proven S=3 dual-speed merge under the 1×/4×-match rule).
-Provenance: `s5.gains.provenance.json`. Live CI Autotune at S=5 overwrites
-them when `scale-bake` succeeds.
+### Autotune progress (MAVLink)
+
+PX4 reports Autotune by re-sending `MAV_CMD_DO_AUTOTUNE_ENABLE` and reading
+`COMMAND_ACK`: `IN_PROGRESS` with stage percent, then `ACCEPTED` at 100%. The
+runner **filters ACKs by command id 212** and treats `ACCEPTED` with
+progress &lt; 100 as not-done (stale arm/takeoff/mode ACKs must not finish the
+episode). Completion also requires having seen ≥20% progress (roll stage)
+before accepting done — otherwise the bake fails instead of dumping stock
+`FW_*` gains.
+
+Live episodes settle ~25 s after takeoff before Hold so Autotune is not
+armed on the runway.
+
+### GHCR deploy image
+
+Gating `build` / `retain` on `main` still push **`MODEL_SCALE=1`**
+`px4_sitl:<sha>` (stock airframe). Scaled deploy is Shape B: bake under
+`includes/`, then `Dockerfile` `COPY` when `MODEL_SCALE≠1` during the soft
+`e2e-scaled` rebuild. A separate GHCR tag for S≠1 is not retained yet; keep
+`S=1` `latest` as the default flight image.
+
+Committed baked rate gains under `includes/px4_params/baked/` are **interim**
+until a live dual-speed Autotune (with the ACK filter above) overwrites them.
+Provenance: `s3.gains.provenance.json`, `s5.gains.provenance.json`.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
 `clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is

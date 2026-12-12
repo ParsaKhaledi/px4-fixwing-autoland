@@ -1,5 +1,8 @@
 # Pre-tune bake for MODEL_SCALE=3
 # length×S area×S² mass×S³ velocity×√S thrust×S³; span=3 m
+#
+# FW_*R_* / FW_*_TC are INTERIM stock defaults until live scale-bake
+# (ACK-filtered Autotune) overwrites them. See s3.gains.provenance.json.
 
 # PX4 v1.18 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
 #

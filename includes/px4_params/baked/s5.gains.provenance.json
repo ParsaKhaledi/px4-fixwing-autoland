@@ -1,18 +1,17 @@
 {
   "scale": 5.0,
   "params_file": "s5.params",
-  "rate_gains_status": "interim",
+  "rate_gains_status": "interim_stock",
   "source": {
-    "kind": "dual_speed_match_copy",
+    "kind": "copied_from_s3_pre_tune",
     "from_scale": 3.0,
     "from_params": "s3.params",
-    "from_commit": "9798376",
-    "rationale": "Research: Autotune at 1× and 4×; when gains match within tol, bake the preferred set for larger S. Local S=3 dual-speed merge (9798376) produced these FW_*R_* / FW_*_TC values; committed here until CI scale-bake at S=5 overwrites s5.params with a live dual-speed report."
+    "rationale": "S_max tree keeps the same interim stock rate gains as s3 until a live dual-speed Autotune (ACK-filtered) overwrites them. Soft CI currently bakes/flies S=3; promote soft jobs to S=5 after S=3 Autotune + short are green."
   },
   "live_s5_autotune": {
     "required": true,
     "job": "scale-bake",
     "artifact": "artifacts/scale-bake/s5.params",
-    "note": "e2e-scaled prefers the scale-bake artifact over this committed interim file when present."
+    "note": "Not the soft CI working point yet; tooling and bake paths still support S=5."
   }
 }

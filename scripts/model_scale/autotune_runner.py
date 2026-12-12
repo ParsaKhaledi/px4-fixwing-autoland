@@ -133,15 +133,36 @@ class FakeAutotuneLink:
 
 
 def interpret_command_ack(*, result: int, progress: int) -> AutotuneProgress:
-    """Map a COMMAND_ACK for DO_AUTOTUNE_ENABLE to progress state."""
+    """Map a COMMAND_ACK for DO_AUTOTUNE_ENABLE to progress state.
+
+    PX4 reports Autotune via repeated DO_AUTOTUNE_ENABLE polls: IN_PROGRESS
+    with percent stages, then ACCEPTED at 100% when STATE_COMPLETE. An
+    ACCEPTED with progress < 100 is treated as not-done so leftover arm /
+    takeoff / mode ACKs cannot finish the episode early.
+    """
     percent = int(progress) if 0 <= int(progress) <= 100 else 0
     if result == MAV_RESULT_FAILED:
         return AutotuneProgress(done=True, failed=True, percent=percent)
-    if result == MAV_RESULT_ACCEPTED or percent >= 100:
-        return AutotuneProgress(done=True, failed=False, percent=100)
     if result == MAV_RESULT_IN_PROGRESS:
+        if percent >= 100:
+            return AutotuneProgress(done=True, failed=False, percent=100)
+        return AutotuneProgress(done=False, failed=False, percent=percent)
+    if result == MAV_RESULT_ACCEPTED:
+        if percent >= 100:
+            return AutotuneProgress(done=True, failed=False, percent=100)
         return AutotuneProgress(done=False, failed=False, percent=percent)
     return AutotuneProgress(done=True, failed=True, percent=percent)
+
+
+def select_autotune_ack(*, command: int, result: int, progress: int) -> AutotuneProgress | None:
+    """Return progress only for DO_AUTOTUNE_ENABLE ACKs; ignore other commands."""
+    if int(command) != MAV_CMD_DO_AUTOTUNE_ENABLE:
+        return None
+    return interpret_command_ack(result=result, progress=progress)
+
+
+# Must observe at least roll-stage progress before accepting completion.
+_AUTOTUNE_MIN_ACTIVE_PERCENT = 20
 
 
 def build_bake_plan(scale: float = 1.0) -> AutotuneBakePlan:
@@ -168,6 +189,7 @@ def run_autotune_episode(
     link: AutotuneLink,
     *,
     climb_alt_m: float = 30.0,
+    climb_settle_s: float = 0.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
     gain_names: Sequence[str] = AUTOTUNE_GAIN_NAMES,
@@ -176,14 +198,23 @@ def run_autotune_episode(
     link.wait_heartbeat()
     link.arm()
     link.takeoff(climb_alt_m)
+    if climb_settle_s > 0:
+        time.sleep(climb_settle_s)
     link.set_hold()
     link.enable_autotune()
     deadline = time.monotonic() + timeout_s
+    saw_active = False
     while True:
         prog = link.poll_autotune_progress()
+        if (not prog.done) and (not prog.failed) and prog.percent >= _AUTOTUNE_MIN_ACTIVE_PERCENT:
+            saw_active = True
         if prog.failed:
             raise AutotuneError(f"Autotune failed at {prog.percent}%")
         if prog.done:
+            if not saw_active:
+                raise AutotuneError(
+                    f"Autotune completed without progress (never reached {_AUTOTUNE_MIN_ACTIVE_PERCENT}%)"
+                )
             break
         if time.monotonic() >= deadline:
             raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s")
@@ -285,10 +316,20 @@ class PymavlinkAutotuneLink:
     def poll_autotune_progress(self) -> AutotuneProgress:
         assert self._conn is not None
         self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
-        msg = self._conn.recv_match(type="COMMAND_ACK", blocking=True, timeout=2.0)
-        if msg is None:
-            return AutotuneProgress(done=False, failed=False, percent=0)
-        return interpret_command_ack(result=int(msg.result), progress=int(msg.progress))
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            remaining = max(0.05, deadline - time.monotonic())
+            msg = self._conn.recv_match(type="COMMAND_ACK", blocking=True, timeout=remaining)
+            if msg is None:
+                break
+            selected = select_autotune_ack(
+                command=int(msg.command),
+                result=int(msg.result),
+                progress=int(msg.progress),
+            )
+            if selected is not None:
+                return selected
+        return AutotuneProgress(done=False, failed=False, percent=0)
 
     def dump_gains(self, names: Sequence[str]) -> dict[str, float]:
         assert self._conn is not None
@@ -347,6 +388,7 @@ def run_live_autotune(
     *,
     url: str = "udpout:127.0.0.1:14580",
     climb_alt_m: float = 30.0,
+    climb_settle_s: float = 25.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
 ) -> dict[str, float]:
@@ -355,6 +397,7 @@ def run_live_autotune(
     return run_autotune_episode(
         link,
         climb_alt_m=climb_alt_m,
+        climb_settle_s=climb_settle_s,
         poll_interval_s=poll_interval_s,
         timeout_s=timeout_s,
     )
