@@ -66,7 +66,12 @@ from .model import (
     StatusInfo,
     VehicleSnapshot,
 )
+from .pitch_limits import PHASE_FINAL, PHASE_FLARE, PHASE_GLOBAL, PHASE_ROLLOUT
 from .rl_gate import GateState, check_command
+
+# Matches baseline_v1 flare_height_m. Mission uses this only to pick the
+# gate's FLARE pitch box; the baseline still decides its own phase latch.
+_DEFAULT_FLARE_HEIGHT_M = 6.0
 
 S = MissionState
 log = get_logger("state_machine")
@@ -266,6 +271,24 @@ class MissionStateMachine:
         d = -(snap.alt_amsl_m - self.touchdown_alt(snap))
         return geo.ned_to_runway(n, e, d, lt.runway_heading_rad)
 
+    def command_phase(self, snap: VehicleSnapshot) -> str:
+        """Pitch-box phase for ``check_command`` while the RL is in control.
+
+        RL_ROLLOUT is always ROLLOUT. Below the flare height uses FLARE.
+        Inside the approach gate on guided approach uses FINAL. Everything
+        else (including short/demo, which never call this path) is GLOBAL.
+        """
+        if self.state == S.RL_ROLLOUT:
+            return PHASE_ROLLOUT
+        if self.state != S.RL_GUIDED_APPROACH and not self.takeover.active:
+            return PHASE_GLOBAL
+        rc = self.runway_coords(snap)
+        if rc.height_m < _DEFAULT_FLARE_HEIGHT_M:
+            return PHASE_FLARE
+        if rc.along_m <= self.cfg.landing_target.approach_gate_distance_m:
+            return PHASE_FINAL
+        return PHASE_GLOBAL
+
     def in_handover_gate(self, snap: VehicleSnapshot) -> tuple[bool, str]:
         """True when the vehicle is inside the approach gate box (see config)."""
         lt, hg = self.cfg.landing_target, self.cfg.handover_gate
@@ -431,6 +454,7 @@ class MissionStateMachine:
         elif self.cfg.landing_target.final_mode in ("rl_full", "rl_land") and self.state == S.RL_GUIDED_APPROACH:
             rc = self.runway_coords(snap)
             allow_below = rc.along_m <= self.cfg.landing_target.approach_gate_distance_m
+        phase = self.command_phase(snap) if in_control else PHASE_GLOBAL
         for cmd in cmds:
             res = check_command(
                 cmd,
@@ -440,6 +464,7 @@ class MissionStateMachine:
                 cfg=self.cfg.rl_interface,
                 touchdown_alt_amsl_m=self._touchdown_alt,
                 allow_below_floor=allow_below,
+                phase=phase,
             )
             event(
                 rl_log,

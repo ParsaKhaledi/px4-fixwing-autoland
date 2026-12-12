@@ -563,6 +563,30 @@ def _ground_cmd(sm, t, seq):
     )
 
 
+def test_rl_land_rollout_clamps_pitch_to_flare_floor(cfg):
+    """Production check_command must pass phase= so GLOBAL −15° cannot through rollout."""
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    assert sm.state == S.RL_ROLLOUT
+    # −10° is legal under GLOBAL (−15…+30) and illegal under the ROLLOUT box (+2.5…+15).
+    # Rate limit is 0.5°/step, so hold the request until the box (not the rate) is the floor.
+    pitch = float("nan")
+    for k in range(1, 30):
+        tk = t + k * 0.05
+        nose_down = replace(_ground_cmd(sm, tk, 500 + k), pitch_rad=math.radians(-10.0))
+        acts = sm.step(
+            _near_touchdown(land, snap, tk, landed=True),
+            commands=[nose_down],
+        )
+        fwd = [a for a in acts if isinstance(a, ForwardSetpoint)]
+        assert fwd, "rollout must still forward a setpoint"
+        pitch = fwd[0].setpoint.pitch_rad
+    assert pitch >= math.radians(2.5) - 1e-9
+
+
 def test_rl_land_holds_offboard_through_rollout_then_disarms(cfg):
     land = _rl_land(cfg)
     sm, snap = to_loiter(land)

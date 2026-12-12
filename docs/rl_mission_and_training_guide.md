@@ -295,9 +295,10 @@ Pitch boxes, from `pitch_limits.py`, match the `gz_rc_cessna` airframe
 | FINAL | −15° to +15° |
 | FLARE, TOUCHDOWN, ROLLOUT | +2.5° to +15° |
 
-The mission today always calls the gate with the default (`GLOBAL`) phase.
-The tighter boxes are already in the RL environments and will matter once
-`rl_land` phases exist.
+While the RL is in control the mission passes an inferred phase into the
+gate: `RL_ROLLOUT` → `ROLLOUT`, height below 6 m → `FLARE`, inside the
+approach gate → `FINAL`, otherwise `GLOBAL`. The RL environments use the
+same boxes when training.
 
 Handover to PX4 landing (default mode) requires all of: along-track within
 80 m of the 400 m gate, cross-track within 25 m, height within 12 m, course
