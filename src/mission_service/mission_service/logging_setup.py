@@ -133,7 +133,7 @@ def setup_logging(service: str, env: Mapping[str, str] | None = None) -> tuple[s
         run_dir = Path(artifacts) / run_id
         log_file = run_dir / f"{service}.log"
         try:
-            # Host-owned 0755 directory (CI runner uid 1001, image uid 1000).
+            # Host-owned directory (compose APP_UID matches HOST_UID).
             # Opening the file must not take down the node.
             run_dir.mkdir(parents=True, exist_ok=True)
             handlers.append(logging.FileHandler(log_file, encoding="utf-8"))

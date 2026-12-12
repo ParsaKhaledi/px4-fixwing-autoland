@@ -29,8 +29,10 @@ def missing_readmes(root: Path = ROOT) -> list[Path]:
         rel = d.relative_to(root)
         if any(part in SKIP or part.endswith(".egg-info") for part in rel.parts):
             continue
-        # graphify's AST cache is regenerated and is not a documented folder.
-        if "graphify-out" in rel.parts and "cache" in rel.parts:
+        # graphify's AST cache and dated curated-graph backups are regenerated.
+        if "graphify-out" in rel.parts and (
+            "cache" in rel.parts or (len(rel.parts) >= 2 and rel.parts[1][:4].isdigit())
+        ):
             continue
         # .github/ is exempt on purpose: GitHub shows .github/README.md on the
         # repo front page instead of the root README. .github/workflows/README.md

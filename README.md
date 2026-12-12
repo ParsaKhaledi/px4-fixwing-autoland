@@ -96,7 +96,7 @@ COMPOSE_PROFILES=cpu          # cpu (headless) | gui (X11) | gpu (NVIDIA, untest
 IMAGE_REGISTRY=fwrl           # keep fwrl so a local build stays on this machine
 IMAGE_TAG=0.1.0
 PX4_TAG=v1.18.0
-ROS_TAG=jazzy-ros-base-noble
+ROS_TAG=jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
 XRCE_AGENT_TAG=v2.4.3
 QGC_VERSION=v5.1.5
 HOST_UID=1000                 # scripts set `id -u`; ROS apps run as this user
@@ -197,7 +197,7 @@ to `main`, and from `workflow_dispatch`.
 | `lint` | `scripts/ci_lint.sh` |
 | `unit` | `scripts/ci_unit.sh` |
 | `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
-| `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `e2e` | headless `short` dual-flight with one mid-run `/rl_landing/reset` (cpu + test). Other modes (`px4_land`, …) via `workflow_dispatch` |
 | `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 

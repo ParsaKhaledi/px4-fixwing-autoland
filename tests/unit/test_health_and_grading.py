@@ -138,7 +138,7 @@ def test_grade_failure_mode_only_checks_fallback():
 
 
 def _rl_land_nav(leave_at: float | None = None, stop: bool = True) -> list[NavSample]:
-    """Offboard from t=0. Optional nav_state change. Slow samples cover the 3 s hold."""
+    """Offboard from t=0. Optional nav_state change. Slow samples cover the 5 s hold."""
     rows: list[NavSample] = []
     t = 0.0
     for _ in range(6):
@@ -146,7 +146,8 @@ def _rl_land_nav(leave_at: float | None = None, stop: bool = True) -> list[NavSa
         rows.append(NavSample(t, nav, True, 16.0, False))
         t += 0.5
     if stop:
-        for _ in range(8):
+        # 11 * 0.5 s from first slow sample => 5.0 s >= STOP_HOLD_S.
+        for _ in range(11):
             nav = 5 if leave_at is not None and t >= leave_at else 14
             rows.append(NavSample(t, nav, True, 0.05, True))
             t += 0.5
@@ -171,11 +172,11 @@ def test_grade_rl_land_fails_when_nav_state_leaves_offboard():
     still = grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=after)
     assert still.passed, still.checks
     assert still.checks["offboard_held_until_slow"]
-    # Under 0.5 m/s for 3 s, still above the 0.2 m/s stop. A mode change after
+    # Under 0.5 m/s for 5 s, still above the 0.2 m/s stop. A mode change after
     # that slow window fails the stop check and passes the flap window.
     slow_rows: list[NavSample] = [NavSample(0.0, 14, True, 16.0, False)]
     t = 0.5
-    for _ in range(8):
+    for _ in range(11):
         slow_rows.append(NavSample(t, 14, True, 0.4, False))
         t += 0.5
     slow_rows.append(NavSample(t, 4, True, 0.4, False))
@@ -251,7 +252,7 @@ def _rl_pipeline_run(**over):
     ]
     ev = RlEvidence(
         policy_names=["baseline_v1@sha256:9ef5680dc37f"],
-        command_times=[i * 0.05 for i in range(140)],  # 20 Hz over the 7 s window
+        command_times=[i * 0.05 for i in range(180)],  # 20 Hz over the ~9 s stop-hold window
         accepted_max=140,
         rejected_max=2,
         direct_pitch_n=60,
@@ -262,7 +263,8 @@ def _rl_pipeline_run(**over):
     return grade("rl_land", st, obs, 120, 80, True, Tolerances(), nav=_rl_land_nav(), rl=ev)
 
 
-def test_grade_rl_land_pipeline_pass():
+def test_grade_rl_land_pipeline_pass(monkeypatch):
+    monkeypatch.delenv("E2E_EXPECTED_POLICY_LABEL", raising=False)
     res = _rl_pipeline_run()
     assert res.passed, res.checks
     for k in ("policy_loaded", "inference_rate", "commands_accepted", "direct_pitch_forwarded"):
@@ -270,6 +272,16 @@ def test_grade_rl_land_pipeline_pass():
     assert res.checks["rl_land_sequence"] and res.checks["stop_along"] and res.checks["stop_cross"]
     assert res.metrics["inference_rate_hz"] == pytest.approx(20.0, rel=0.1)
     assert res.metrics["touchdown_along_m"] == 5.0 and res.metrics["stop_along_m"] == -12.0
+
+
+def test_grade_rl_land_policy_loaded_matches_expected_label(monkeypatch):
+    """Substring ``sha256:`` is not enough when the runner pins the digest label."""
+    label = "baseline_v1@sha256:9ef5680dc37f"
+    monkeypatch.setenv("E2E_EXPECTED_POLICY_LABEL", label)
+    assert _rl_pipeline_run().checks["policy_loaded"]
+    spoof = _rl_pipeline_run(policy_names=["attacker@sha256:deadbeef0000"])
+    assert not spoof.checks["policy_loaded"]
+    assert not spoof.passed
 
 
 @pytest.mark.parametrize(
@@ -283,13 +295,15 @@ def test_grade_rl_land_pipeline_pass():
         ({"direct_throttle_n": 0}, "direct_throttle_forwarded"),
     ],
 )
-def test_grade_rl_land_pipeline_each_gate_fails(over, check):
+def test_grade_rl_land_pipeline_each_gate_fails(over, check, monkeypatch):
+    monkeypatch.delenv("E2E_EXPECTED_POLICY_LABEL", raising=False)
     res = _rl_pipeline_run(**over)
     assert not res.checks[check]
     assert not res.passed
 
 
-def test_grade_rl_land_pipeline_needs_rollout_and_stop_near_target():
+def test_grade_rl_land_pipeline_needs_rollout_and_stop_near_target(monkeypatch):
+    monkeypatch.delenv("E2E_EXPECTED_POLICY_LABEL", raising=False)
     st = statuses("TAKEOFF", "LOITER_WAIT_RL", "RL_GUIDED_APPROACH", "LANDING", "LANDED", "DISARMED")
     far = [ObsSample(6.5, 6.5, 30, "DISARMED", 0, 0, 0.3, -90.0, 2.0)]
     ev = RlEvidence(["p@sha256:abc"], [i * 0.05 for i in range(140)], 140, 0, 5, 5)
@@ -356,3 +370,32 @@ def test_short_first_flight_failsafe_does_not_ask_for_reset():
     assert seq.finished("FAILSAFE_RTL")
     assert seq.phase == "failed"
     assert "before disarm" in seq.note
+
+
+def test_short_no_failsafe_sees_px4_failsafe_flag():
+    """Mission may stay out of FAILSAFE_* while PX4 itself enters failsafe."""
+    st, obs, _ = _short_flight(10.0)
+    nav = [
+        NavSample(10.0, 3, True, 16.0, False, failsafe=False),
+        NavSample(15.0, 3, True, 16.0, False, failsafe=True),
+        NavSample(21.0, 3, False, 0.0, True, failsafe=False),
+    ]
+    res = grade("short", st, obs, 120, 80, True, Tolerances(), nav=nav)
+    assert not res.checks["no_failsafe"]
+
+
+def test_short_touchdown_uses_first_landed_not_stop_point():
+    st = [
+        StatusSample(10.0, "TAKEOFF", False),
+        StatusSample(15.0, "APPROACH", False),
+        StatusSample(20.0, "LANDED", False),
+        StatusSample(25.0, "DISARMED", False),
+    ]
+    obs = [
+        ObsSample(16.0, 15.99, 100, "APPROACH", 0, 0, 30.0, 400.0, 1.0),
+        ObsSample(20.5, 20.49, 200, "LANDED", 0, 0, 0.2, 5.0, 2.0),
+        ObsSample(24.0, 23.99, 300, "DISARMED", 0, 0, 0.0, -40.0, 3.0),
+    ]
+    res = grade("short", st, obs, 120, 80, True, Tolerances())
+    assert res.metrics["touchdown_along_m"] == pytest.approx(5.0)
+    assert res.metrics["stop_along_m"] == pytest.approx(-40.0)

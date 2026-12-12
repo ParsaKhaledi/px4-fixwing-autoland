@@ -66,7 +66,12 @@ from .model import (
     StatusInfo,
     VehicleSnapshot,
 )
+from .pitch_limits import PHASE_FINAL, PHASE_FLARE, PHASE_GLOBAL, PHASE_ROLLOUT
 from .rl_gate import GateState, check_command
+
+# Matches baseline_v1 flare_height_m. Mission uses this only to pick the
+# gate's FLARE pitch box; the baseline still decides its own phase latch.
+_DEFAULT_FLARE_HEIGHT_M = 6.0
 
 S = MissionState
 log = get_logger("state_machine")
@@ -248,12 +253,45 @@ class MissionStateMachine:
         self.rl_in_control = False
         return "accepted"
 
+    def cancel_reset(self) -> None:
+        """Drop the training-reset latch so a later ``request_reset`` can accept.
+
+        Used when a reset attempt ends without a live aircraft to treat as a
+        fresh boot (FAILED call, or wall-clock TIMEOUT waiting for ready).
+        Does not touch ``defer_arm``: TIMEOUT leaves the arm lock held so
+        preflight cannot arm a half-ready pad.
+        """
+        self._reset_latched = False
+        self.link_lost_since = None
+
+    def clear_ground_setup_request(self) -> None:
+        """Allow preflight to request ground setup again after a cancelled upload."""
+        self._ground_setup_requested = False
+
     def runway_coords(self, snap: VehicleSnapshot) -> geo.RunwayCoordinates:
         lt = self.cfg.landing_target
         td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
         n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, td_lat, td_lon)
         d = -(snap.alt_amsl_m - self.touchdown_alt(snap))
         return geo.ned_to_runway(n, e, d, lt.runway_heading_rad)
+
+    def command_phase(self, snap: VehicleSnapshot) -> str:
+        """Pitch-box phase for ``check_command`` while the RL is in control.
+
+        RL_ROLLOUT is always ROLLOUT. Below the flare height uses FLARE.
+        Inside the approach gate on guided approach uses FINAL. Everything
+        else (including short/demo, which never call this path) is GLOBAL.
+        """
+        if self.state == S.RL_ROLLOUT:
+            return PHASE_ROLLOUT
+        if self.state != S.RL_GUIDED_APPROACH and not self.takeover.active:
+            return PHASE_GLOBAL
+        rc = self.runway_coords(snap)
+        if rc.height_m < _DEFAULT_FLARE_HEIGHT_M:
+            return PHASE_FLARE
+        if rc.along_m <= self.cfg.landing_target.approach_gate_distance_m:
+            return PHASE_FINAL
+        return PHASE_GLOBAL
 
     def in_handover_gate(self, snap: VehicleSnapshot) -> tuple[bool, str]:
         """True when the vehicle is inside the approach gate box (see config)."""
@@ -339,6 +377,22 @@ class MissionStateMachine:
             out.append(self._hold_here(snap))
         self._go(S.FAILSAFE_LOITER, now, reason)
 
+    def recover_from_step_error(self, snap: VehicleSnapshot, now: float, reason: str) -> list[Action]:
+        """Safe path when ``step`` itself raises: keep the 20 Hz timer alive.
+
+        Airborne and armed → failsafe loiter (or hold if PX4 already failed).
+        On the ground → ABORTED so the operator/reset path can restart.
+        """
+        out: list[Action] = []
+        if snap.armed and not snap.landed:
+            self._enter_failsafe_loiter(snap, now, reason, out)
+        else:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self.ready_for_rl = False
+            self._go(S.ABORTED, now, reason)
+        return out
+
     # ---------------------------------------------------------------- RL input
     def _handle_requests(
         self, reqs: Sequence[RlRequestIn], snap: VehicleSnapshot, now: float, out: list[Action]
@@ -420,6 +474,7 @@ class MissionStateMachine:
         elif self.cfg.landing_target.final_mode in ("rl_full", "rl_land") and self.state == S.RL_GUIDED_APPROACH:
             rc = self.runway_coords(snap)
             allow_below = rc.along_m <= self.cfg.landing_target.approach_gate_distance_m
+        phase = self.command_phase(snap) if in_control else PHASE_GLOBAL
         for cmd in cmds:
             res = check_command(
                 cmd,
@@ -429,6 +484,7 @@ class MissionStateMachine:
                 cfg=self.cfg.rl_interface,
                 touchdown_alt_amsl_m=self._touchdown_alt,
                 allow_below_floor=allow_below,
+                phase=phase,
             )
             event(
                 rl_log,
@@ -774,9 +830,8 @@ class MissionStateMachine:
             reason = f"RL_LOST:{self.last_reject_reason or 'SILENT'}"
             self._enter_failsafe_loiter(snap, now, reason, out)
             return
-        n, e = geo.global_to_local_ned(
-            snap.lat_deg, snap.lon_deg, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg
-        )
+        td_lat, td_lon = touchdown_latlon(cfg, snap.home_lat_deg, snap.home_lon_deg)
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, td_lat, td_lon)
         if math.hypot(n, e) > cfg.rl_interface.limits.geofence_radius_m:
             self._enter_failsafe_loiter(snap, now, "GEOFENCE", out)
             return
@@ -786,7 +841,7 @@ class MissionStateMachine:
                 out.append(
                     Px4Command(
                         CMD_DO_LAND_START,
-                        (0, 0, 0, 0, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg, 0),
+                        (0, 0, 0, 0, td_lat, td_lon, 0),
                         "land_start",
                     )
                 )
@@ -968,10 +1023,11 @@ class MissionStateMachine:
             and self._elapsed(now) > self.cfg.timeouts.offboard_switch_s
             and self._retry_due(now)
         ):
+            td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
             out.append(
                 Px4Command(
                     CMD_DO_LAND_START,
-                    (0, 0, 0, 0, self.cfg.landing_target.lat_deg, self.cfg.landing_target.lon_deg, 0),
+                    (0, 0, 0, 0, td_lat, td_lon, 0),
                     "land_start_retry",
                 )
             )

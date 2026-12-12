@@ -79,6 +79,20 @@ def test_tampered_artifact_is_refused(tmp_path):
         load_policy(d)
 
 
+def test_artifact_path_outside_policy_dir_is_refused(tmp_path):
+    """MANIFEST artifact must stay under the policy root (no ../ escape)."""
+    d = _copy(tmp_path)
+    # A valid baseline params file outside the root: hash and JSON parse would
+    # succeed today; confinement must refuse before that.
+    outside = tmp_path / "escaped_params.json"
+    outside.write_text((d / "params.json").read_text(encoding="utf-8"), encoding="utf-8")
+    digest = sha256_file(outside)
+    m = json.loads((d / "MANIFEST.json").read_text())
+    (d / "MANIFEST.json").write_text(json.dumps(m | {"artifact": "../escaped_params.json", "sha256": digest}))
+    with pytest.raises(PolicyLoadError, match="escapes policy directory"):
+        load_policy(d)
+
+
 def test_unknown_kind_and_bad_schema_refused(tmp_path):
     d = _copy(tmp_path)
     m = json.loads((d / "MANIFEST.json").read_text())

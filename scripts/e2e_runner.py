@@ -11,8 +11,8 @@ For each attempt (bounded by E2E_MAX_RETRIES):
   1. ``docker compose down -v`` -> fresh Gazebo world and PX4 state (world reset).
   2. ``docker compose --profile cpu --profile test up --exit-code-from e2e_grader``
      with a new RUN_ID and a wall-clock timeout. ROS apps run as HOST_UID
-     (this user). On GitHub Actions the run directory is mode 0777 so the
-     PX4 image, built as uid 1000, can still copy ulogs.
+     (this user). Compose builds px4_sitl with APP_UID=HOST_UID so ulog
+     copy works without a world-writable artifacts directory.
   3. Collect ``docker compose logs`` and container exit codes into the run folder.
   4. If the grader passed/failed cleanly -> stop and return its code.
      If PX4/Gazebo/agent crashed or the run hung -> retry (bounded).
@@ -49,12 +49,33 @@ DEFAULT_SCENARIO = {
 # touchdown (COM_DISARM_LAND -1) so Offboard can hold until the stop.
 RL_LAND_FINAL_MODE = "rl_land"
 RL_LAND_PARAMS_NAME = "gps_only_fw_rl_land.params"
+BASELINE_POLICY_DIR = ROOT / "src" / "rl_service" / "policies" / "baseline_v1"
+
+
+def expected_baseline_policy_label(policy_dir: Path = BASELINE_POLICY_DIR) -> str:
+    """``name@sha256:<12>`` from the packaged baseline MANIFEST (grader contract)."""
+    manifest = json.loads((policy_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    return f"{manifest['name']}@sha256:{str(manifest['sha256']).lower()[:12]}"
+
+
 # One orbit at the commanded 120 m radius and 15 m/s trim is about 50 s.
 # The grader fits the loiter circle only on samples taken after ready_for_rl.
 # Taking over immediately (the old default) left it a ~1 s entry arc, which
 # fitted near 97 m. 80 s is one settled orbit and stays under the 120 s
 # takeover timeout. Failure scenarios keep delay 0 so the fallback starts at once.
 NOMINAL_TAKEOVER_DELAY_S = 80.0
+
+
+def core_services(mode: str) -> tuple[str, ...]:
+    """Services whose unclean exit is an infrastructure retry, not a soft grade fail.
+
+    ``rl_land`` also watches ``rl_service`` (policy load exit 2, mid-flight
+    crash). Other modes leave it out so a scaled-to-zero or absent container
+    is not treated as a crash.
+    """
+    if mode == "rl_land":
+        return (*CORE, "rl_service")
+    return CORE
 
 
 @dataclass
@@ -97,9 +118,12 @@ def prepare_run_dir(run_dir: Path) -> None:
     1000. On a GitHub-hosted runner, open the directory so that copy works.
     """
     run_dir.mkdir(parents=True, exist_ok=True)
-    # GITHUB_ACTIONS is set by the runner itself. Local runs keep the umask.
+    # Owner-writable only. Compose builds px4_sitl with APP_UID=HOST_UID so
+    # the image user matches this process on CI and local runs; ulog copy
+    # then succeeds without world-write. Pulled ghcr images baked as uid 1000
+    # may skip the ulog copy when HOST_UID differs (entrypoint already soft-fails).
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        run_dir.chmod(0o777)
+        run_dir.chmod(0o755)
 
 
 def log(msg: str, **fields: object) -> None:
@@ -186,7 +210,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     (run_dir / "compose.log").write_text(logs, encoding="utf-8")
     (run_dir / "exit_codes.json").write_text(json.dumps(codes, indent=2), encoding="utf-8")
     compose("down", "-v", "--remove-orphans", env=env)
-    crashed = [s for s in CORE if codes.get(s, 0) not in (0, 137, 143)]  # 137/143 = stopped by compose
+    crashed = [s for s in core_services(mode) if codes.get(s, 0) not in (0, 137, 143)]  # 137/143 = stopped by compose
     if "e2e_grader" not in codes and not timed_out:
         crashed.append("e2e_grader_missing")
     log("attempt_end", run_id=run_id, grader_rc=grader_rc, crashed=crashed, timed_out=timed_out)
@@ -223,10 +247,10 @@ def main(argv: list[str] | None = None) -> int:
     base_env.setdefault("HOST_UID", uid)
     base_env.setdefault("HOST_GID", gid)
     ensure_env(ROOT, base_env["HOST_UID"], base_env["HOST_GID"])
-    # Temporary (22 Nov 2026). The landing stops short, so along-track and
-    # straight-line are 60 m until it is fixed, then both go back to 30 m.
-    # Cross-track stays 30 m. Exported so an older grader image uses these
-    # values even when its baked-in default is still 30 m.
+    # KNOWN DEBT (22 Nov 2026): landing stops short (~36–55 m), so along-track
+    # and straight-line stay at 60 m until the flare/rollout length is fixed,
+    # then both go back to 30 m. Cross-track stays 30 m. Exported so an older
+    # grader image uses these values even when its baked-in default is 30 m.
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
     base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
@@ -244,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
         base_env["PX4_PARAMS_NAME"] = RL_LAND_PARAMS_NAME
         base_env["MISSION_CFG__PROFILE"] = "rl"
         base_env["PX4_GZ_WORLD"] = "demo"
+        # Grader must see this exact HELLO label, not any string containing "sha256:".
+        base_env.setdefault("E2E_EXPECTED_POLICY_LABEL", expected_baseline_policy_label())
     else:
         base_env["MISSION_CFG__PROFILE"] = "rl"
         base_env["PX4_GZ_WORLD"] = "demo"

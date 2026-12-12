@@ -15,16 +15,23 @@ flowchart LR
   end
   AGENT[Micro XRCE-DDS agent]
   MS[mission_service]
-  RL[RL or fake_rl]
+  RLS[rl_service]
+  FRL[fake_rl]
   GR[e2e grader]
   PX4 <-->|uXRCE-DDS UDP 8888| AGENT
   AGENT <-->|ROS 2 topics| MS
   MS -->|MAVLink UDP 14580 params and mission| PX4
-  RL <-->|/rl_landing/*| MS
+  RLS <-->|/rl_landing/*| MS
+  FRL <-->|/rl_landing/*| MS
   MS -->|status and observation| GR
 ```
 
 ![Architecture](assets/architecture.png)
+
+Shipped default is profile `short`: no RL container, PX4 flies the uploaded
+east-west mission and lands. Compose profile `rl` starts `rl_service` (hashed
+baseline policy, `final_mode: rl_land`). Compose profile `test` starts
+`fake_rl` and `e2e_grader` for scripted handshake / failure modes.
 
 ## Containers (docker/compose.yaml)
 
@@ -33,7 +40,8 @@ flowchart LR
 | `micro_xrce_agent` | `fwrl/micro_xrce_agent` | cpu, gpu, gui | Micro XRCE-DDS Agent v2.4.3 on UDP 8888: bridges PX4 uORB ↔ ROS 2 |
 | `px4_sitl` | `fwrl/px4_sitl` | cpu, gpu, gui | PX4 v1.18.0 SITL plus Gazebo Harmonic server (headless), airframe 4003 `gz_rc_cessna` |
 | `mission_service` | `fwrl/ros_apps` | cpu, gpu, gui | ROS 2 Jazzy node: mission state machine, RL gate, offboard bridge, MAVLink side channel |
-| `fake_rl` | `fwrl/ros_apps` | test | reference or fault-injecting RL client |
+| `rl_service` | `fwrl/ros_apps` | rl | loads the hashed baseline policy and flies `/rl_landing/*` for `rl_land` |
+| `fake_rl` | `fwrl/ros_apps` | test | reference or fault-injecting RL client (not used by `rl_land`) |
 | `e2e_grader` | `fwrl/ros_apps` | test | records status and observations, writes `grade_<mode>.json`, exits 0/1/3 |
 | `gz_gui` | `fwrl/px4_sitl` | gui | Gazebo GUI client (software GL), shares `px4_sitl`'s network namespace |
 | `qgc` | `fwrl/qgc` | gui, gpu | QGroundControl v5.1.5 (AppImage, extracted), shares `px4_sitl`'s network namespace |
@@ -84,12 +92,13 @@ and saved to `artifacts/<run_id>/transitions.json`.
 |---|---|
 | IDLE | PX4 link up |
 | PREFLIGHT_CHECKS | params read back and consistent, landing pattern uploaded, home set, EKF xy/z/global valid, eph ≤ 3 m, epv ≤ 5 m |
-| ARM | `NAV_TAKEOFF` (param5/6 = loiter centre, param7 = alt) then `COMPONENT_ARM_DISARM`, both retried with a bound |
-| TAKEOFF | PX4 reached takeoff altitude and switched to loiter |
-| LOITER_WAIT_RL | loiter captured (radius ± 30 m, alt ± 10 m) → `ready_for_rl`; takeover handshake. In `px4_land`, `ready_for_rl` stays false and the hold is 10 s |
-| APPROACH | `px4_land` only: waypoint 1 then waypoint 2. RL commands on that leg are logged and ignored. At waypoint 2, RTL |
-| RL_GUIDED_APPROACH | handover gate → `DO_LAND_START` |
-| LANDING | `vehicle_land_detected.landed` |
+| ARM | `NAV_TAKEOFF` then `COMPONENT_ARM_DISARM`, both retried with a bound. Profile `short` uses an east heading; `demo`/`rl` use the loiter centre |
+| TAKEOFF | PX4 reached takeoff altitude (and, on `demo`/`rl`, switched to loiter) |
+| APPROACH | Profile `short`: waypoint 1 (400 m east, 30 m) then waypoint 2 (1400 m east, 30 m) then the 5° PX4 final. Profile `demo` (`px4_land`): older WP1/WP2 then RTL into the landing pattern. RL commands on these legs are logged and ignored |
+| LOITER_WAIT_RL | Profile `rl` / `demo` only: loiter captured → `ready_for_rl`; takeover handshake. In `px4_land`, `ready_for_rl` stays false and the hold is 10 s |
+| RL_GUIDED_APPROACH | Profile `rl`: Offboard from WP1 takeover. `rl_land` stays in Offboard through flare; `rl_full` is experimental |
+| RL_ROLLOUT | Profile `rl` + `final_mode: rl_land`: on ground, Offboard held until groundspeed stop, then disarm (`COM_DISARM_LAND -1`) |
+| LANDING | `vehicle_land_detected.landed` (PX4-flown finals, not `rl_land`) |
 | LANDED → DISARMED | PX4 auto-disarm (`COM_DISARM_LAND`) or a disarm nudge |
 | FAILSAFE_LOITER | RL re-takes over (new session), or after 30 s / attempts exhausted → final action |
 | FAILSAFE_RTL | `NAV_RETURN_TO_LAUNCH`; with `RTL_TYPE 1` PX4 flies the mission landing pattern |

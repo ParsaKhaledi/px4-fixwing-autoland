@@ -69,18 +69,34 @@ def test_dockerfiles_multistage_and_non_root(root):
 
 def test_pinned_versions(root):
     env = (root / ".env.example").read_text()
-    assert "PX4_TAG=v1.18.0" in env and "PX4_MSGS_TAG=v1.18.0" in env and "ROS_TAG=jazzy-ros-base-noble" in env
+    assert "PX4_TAG=v1.18.0" in env and "PX4_MSGS_TAG=v1.18.0" in env
+    assert "ROS_TAG=jazzy-ros-base-noble@sha256:" in env
     px4 = (root / "docker/px4_sitl/Dockerfile").read_text()
     # Harmonic via the sim packages. The gz-harmonic metapackage is every -dev package.
     assert "gz-sim8-cli" in px4 and "libgz-transport13-dev" in px4
     for dockerfile in root.glob("docker/**/Dockerfile"):
-        code = "\n".join(
-            line for line in dockerfile.read_text().splitlines() if not line.strip().startswith("#")
-        ).lower()
+        text = dockerfile.read_text()
+        code = "\n".join(line for line in text.splitlines() if not line.strip().startswith("#")).lower()
         assert "gz-harmonic" not in code, dockerfile
         assert "opencv" not in code, dockerfile
         assert "cv_bridge" not in code and "cv-bridge" not in code, dockerfile
         assert "ros-jazzy-desktop" not in code and "ros-jazzy-perception" not in code, dockerfile
+        # Base images are tag@sha256:… (supply-chain pin).
+        assert re.search(r"ARG (?:UBUNTU|ROS)_TAG=\S+@sha256:[0-9a-f]{64}", text), dockerfile
+
+
+def test_ci_hadolint_binary_is_checksummed(root):
+    wf = (root / ".github/workflows/ci.yml").read_text()
+    assert "hadolint-Linux-x86_64" in wf
+    assert "sha256sum -c -" in wf
+    assert "56de6d5e5ec427e17b74fa48d51271c7fc0d61244bf5c90e828aab8362d55010" in wf
+
+
+def test_fake_rl_node_drops_replayed_sim_ticks(root):
+    """Parity with rl_service: catch-up /clock bursts must not stamp commands."""
+    src = (root / "src/fake_rl/fake_rl/node.py").read_text()
+    assert "replayed_sim_tick" in src
+    assert "if now <= 0.0 or replayed:" in src
 
 
 def test_env_example_covers_compose_variables(root):

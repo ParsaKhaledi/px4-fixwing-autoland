@@ -5,9 +5,9 @@ external RL client can take control, what the two landing policies see and
 command, how training is planned, what is not built yet, and what you can
 run now.
 
-It follows the code on `cursor/short-default-mission-aed7` (`1b71bc0`).
-Where the [integration plan](plans/rl_integration_plan.md) still differs from
-the code, this page says so and follows the code.
+It follows the code on `main` (refresh the pin when behaviour on this page
+changes). Where the [integration plan](plans/rl_integration_plan.md) still
+differs from the code, this page says so and follows the code.
 
 Related pages: the ROS contract in [rl_interface.md](rl_interface.md), the
 container diagram in [architecture.md](architecture.md), the plan in
@@ -43,6 +43,10 @@ The shell is:
   `predict` a policy. It is wired only to the air Gymnasium adapter
   (`GymnasiumLandingEnv`). The ground adapter (`GymnasiumTouchdownEnv`)
   exists, but there is no matching PPO wrapper for it yet.
+  `PPO.load` deserializes pickle. `LandingPPOAgent.load` requires an
+  `APPROVED.json` next to the zip by default (or `approvals=`). Pass
+  `allow_unapproved=True` only for trusted local training save/load on the
+  machine that just wrote the weights.
 - That wrapper still needs a simulator `LandingBackend`. None is bundled.
   Running `agent.py` as a script only prints that training is not started.
 
@@ -295,9 +299,10 @@ Pitch boxes, from `pitch_limits.py`, match the `gz_rc_cessna` airframe
 | FINAL | −15° to +15° |
 | FLARE, TOUCHDOWN, ROLLOUT | +2.5° to +15° |
 
-The mission today always calls the gate with the default (`GLOBAL`) phase.
-The tighter boxes are already in the RL environments and will matter once
-`rl_land` phases exist.
+While the RL is in control the mission passes an inferred phase into the
+gate: `RL_ROLLOUT` → `ROLLOUT`, height below 6 m → `FLARE`, inside the
+approach gate → `FINAL`, otherwise `GLOBAL`. The RL environments use the
+same boxes when training.
 
 Handover to PX4 landing (default mode) requires all of: along-track within
 80 m of the 400 m gate, cross-track within 25 m, height within 12 m, course
@@ -513,10 +518,11 @@ python3 evaluate.py --backend kinematic
 python3 evaluate.py --backend sitl
 ```
 
-`rl_service` (also not built) would load an approved policy pair and, from
-`landing_phase`, choose the air or ground network, map the action, and
-publish `RlCommand`. An unapproved hash should exit with code 2. There is
-no random-init path in the image, by design.
+`rl_service` is in the tree and loads the hashed baseline artifact (or an
+approved PPO once the observation adapter exists). A learned air/ground
+pair that switches on a published `landing_phase` is still planned. An
+unapproved hash exits with code 2. There is no random-init path in the
+image, by design.
 
 ### 3.5 Acceptance gate (planned, before a policy may fly in merge CI)
 
@@ -554,24 +560,24 @@ These are the plan's CPU-only figures. Treat them as a planning range:
 | Item | Status |
 |---|---|
 | Mission state machine, `rl_gate`, Offboard stream, failsafes, fake RL, e2e grader | In the repo and used in CI |
-| `rl_landing_interfaces` (`RlObservation`, `RlCommand` with `pitch_rad`, handshake) | In the repo. Missing planned fields: `throttle`, `landing_phase`, height AGL, land-detector flags, reference path |
+| `rl_landing_interfaces` (`RlObservation`, `RlCommand` with `pitch_rad` / `throttle`, handshake) | In the repo. Missing planned fields: `landing_phase`, height AGL, land-detector flags, reference path |
 | `LandingEnv` / `GymnasiumLandingEnv` (C1–C3, C5) and `TouchdownEnv` (C4) | In `src/rl_agent`, covered by `scripts/ci_rl_unit.sh` |
-| Pitch boxes and rate limit, shared by the gate and the envs | In `pitch_limits.py` |
+| Pitch boxes and rate limit, shared by the gate and the envs | In `pitch_limits.py`; mission passes inferred phase into the gate |
 | Faster-than-realtime SITL at 4× with sim time | In the repo (v1.18 includes the gravity fix) |
-| SITL spike and `rl_land` Offboard-until-stop grader check | In the repo. The mission does not yet satisfy `rl_land` |
+| SITL spike and `rl_land` Offboard-until-stop grader check | In the repo; `e2e-rl` flies `rl_service` + `final_mode: rl_land` |
+| Mission `rl_land`, `RL_ROLLOUT`, stop-and-disarm, `gps_only_fw_rl_land.params` (`COM_DISARM_LAND -1`) | In the repo |
+| Deterministic baseline policy artifact + `rl_service` load/hash guard | In the repo (`src/rl_service`, `baseline_v1`). No learned `APPROVED.json` yet |
+| Forward `throttle_direct` with pitch from `RlCommand.throttle` | In the repo (`rl_gate` / `px4_bridge`) |
 | `src/rl_training`, air/ground dynamics, `sysid.py` | **Not present** (`tests/support/kinematic_mock.py` is only a contract-test stub) |
 | `train.py`, `evaluate.py`, `Px4SitlBackend` | **Not present** |
-| `rl_service` with a real policy, `APPROVED.json`, policy-hash guard | **Not present** |
-| Deterministic full-landing baseline (flare law, taxi PI, no throttle past the target) | **Not present**. `fake_rl.brain.guidance` is only a lookahead to the approach gate |
-| Mission `rl_land` phases, `RL_ROLLOUT`, per-phase gate, `safety_landing.py` | **Not present**. `final_mode: rl_full` only keeps Offboard until `landed` |
-| Forward `throttle_direct` from an `RlCommand.throttle` | **Not present** (`px4_bridge` always sends NaN) |
-| `COM_DISARM_LAND=-1` (mission disarms after a stop) | **Not done**. The param file has `COM_DISARM_LAND 2.0` |
+| Learned PPO in `APPROVED.json` flying merge-gating CI | **Not present** (baseline only) |
+| `safety_landing.py` / published `landing_phase` on `RlObservation` | **Not present** |
 | Simulated downward rangefinder (EKF stays GPS-only) | **Not present** |
 | Wheel brakes in the Gazebo model | Rejected unless you approve a sim-only override |
 
 Suggested next PR, when you want it: the training backend, sysid from
-existing ulogs, then `train.py` / `evaluate.py`. A parallel mission PR
-would add `rl_land` phases and the interface fields above.
+existing ulogs, then `train.py` / `evaluate.py`, then an approved learned
+policy. Interface work still owed: publish `landing_phase` on observations.
 
 ---
 

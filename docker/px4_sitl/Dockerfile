@@ -5,10 +5,9 @@
 # No OpenCV, no camera/GStreamer stack, no gz-harmonic metapackage: that
 # metapackage is every Gazebo -dev package plus Python bindings.
 # Pinned versions: Ubuntu 24.04 (noble), PX4 v1.18.0, Gazebo Harmonic
-# (gz-sim 8). For fully reproducible builds replace the base tag with its
-# digest (ubuntu:24.04@sha256:...).
+# (gz-sim 8). Base tag includes the multi-arch index digest.
 
-ARG UBUNTU_TAG=24.04
+ARG UBUNTU_TAG=24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ubuntu:${UBUNTU_TAG} AS build
 ARG PX4_TAG=v1.18.0
 ENV DEBIAN_FRONTEND=noninteractive

@@ -222,11 +222,28 @@ class LandingPPOAgent:
     def load(
         self,
         model_path: str | Path,
+        *,
+        approvals: str | Path | None = None,
+        allow_unapproved: bool = False,
     ) -> None:
+        """Load SB3 weights. Pickle inside the zip requires approval by default.
+
+        Looks for ``APPROVED.json`` next to the weight file unless ``approvals``
+        points elsewhere. Pass ``allow_unapproved=True`` only for trusted local
+        training save/load on the same machine that just wrote the zip.
+        """
+        try:
+            from .weight_guard import ensure_weights_approved, resolve_approvals_path
+        except ImportError:  # direct execution
+            from weight_guard import ensure_weights_approved, resolve_approvals_path
+
         model_path = Path(model_path)
 
         if not model_path.exists() and not Path(str(model_path) + ".zip").exists():
             raise FileNotFoundError(f"PPO model not found: {model_path}")
+
+        if not allow_unapproved:
+            ensure_weights_approved(model_path, resolve_approvals_path(model_path, approvals))
 
         self.model = PPO.load(
             str(model_path),

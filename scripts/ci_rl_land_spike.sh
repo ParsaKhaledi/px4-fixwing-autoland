@@ -44,8 +44,8 @@ prepare_run() {
   RUN_DIR="artifacts/${RUN_ID}"
   mkdir -p "${RUN_DIR}"
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    # px4_sitl is uid 1000. The runner is 1001. Open the directory for the ulog copy.
-    chmod 0777 "${RUN_DIR}"
+    # Owner-writable: spike builds with APP_UID=HOST_UID so px4 matches the runner.
+    chmod 0755 "${RUN_DIR}"
   fi
   local params="${RUN_DIR}/spike_disarm_off.params"
   cp includes/px4_params/gps_only_fw.params "${params}"

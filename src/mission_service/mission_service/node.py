@@ -13,6 +13,7 @@ import socket
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,7 @@ from .model import (
 )
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
+from .reset_outcome import actions_for_reset_failure
 from .sim_time import replayed_sim_tick, sim_time_overrides
 from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
@@ -126,6 +128,7 @@ RESET_SPEED_MPS = 1.0
 # The short pattern and the observation frame stay on the home used at arm.
 HOME_JUMP_M = 50.0
 SIM_RESET_ADDR = "SIM_RESET_ADDR"
+SIM_RESET_TOKEN = "SIM_RESET_TOKEN"
 
 
 def pad_latlon() -> tuple[float, float]:
@@ -152,20 +155,28 @@ def logged_metres_from_pad(lat_deg: float, lon_deg: float) -> float | None:
     return round(metres, 1)
 
 
-def call_sim_reset(addr: str, timeout_s: float = 25.0) -> tuple[bool, str]:
+def call_sim_reset(
+    addr: str,
+    timeout_s: float = 25.0,
+    *,
+    token: str | None = None,
+) -> tuple[bool, str]:
     """Ask the px4_sitl reset listener to shut PX4 down and delete the model.
 
-    One line in, one line out: ``RESET`` → ``OK``, ``BUSY``, or ``FAILED ...``.
-    The listener then releases the entrypoint, which spawns a new cessna.
+    One line in, one line out: ``RESET`` or ``RESET <token>`` → ``OK``,
+    ``BUSY``, or ``FAILED ...``. The listener then releases the entrypoint,
+    which spawns a new cessna. ``token`` defaults to ``SIM_RESET_TOKEN``.
     """
     host, sep, port_s = addr.rpartition(":")
     if not sep:
         return False, "FAILED bad address"
+    secret = os.environ.get(SIM_RESET_TOKEN, "") if token is None else token
+    request = f"RESET {secret}\n" if secret else "RESET\n"
     try:
         port = int(port_s)
         with socket.create_connection((host, port), timeout=timeout_s) as sock:
             sock.settimeout(timeout_s)
-            sock.sendall(b"RESET\n")
+            sock.sendall(request.encode("utf-8"))
             data = b""
             while b"\n" not in data:
                 chunk = sock.recv(256)
@@ -221,22 +232,42 @@ class MissionNode(Node):  # type: ignore[misc]
         sub(VehicleStatus, topics.VEHICLE_STATUS, self._on_status, PX4_QOS)
         sub(VehicleLocalPosition, topics.VEHICLE_LOCAL_POSITION, self._on_local, PX4_QOS)
         sub(VehicleGlobalPosition, topics.VEHICLE_GLOBAL_POSITION, self._on_global, PX4_QOS)
-        sub(VehicleAttitude, topics.VEHICLE_ATTITUDE, lambda m: bridge.apply_attitude(self.snap, m), PX4_QOS)
-        sub(VehicleOdometry, topics.VEHICLE_ODOMETRY, lambda m: bridge.apply_odometry(self.snap, m), PX4_QOS)
+        sub(
+            VehicleAttitude,
+            topics.VEHICLE_ATTITUDE,
+            lambda m: self._apply_locked(bridge.apply_attitude, m),
+            PX4_QOS,
+        )
+        sub(
+            VehicleOdometry,
+            topics.VEHICLE_ODOMETRY,
+            lambda m: self._apply_locked(bridge.apply_odometry, m),
+            PX4_QOS,
+        )
         sub(
             VehicleLandDetected,
             topics.VEHICLE_LAND_DETECTED,
-            lambda m: bridge.apply_land_detected(self.snap, m),
+            lambda m: self._apply_locked(bridge.apply_land_detected, m),
             PX4_QOS,
         )
         sub(HomePosition, topics.HOME_POSITION, self._on_home, PX4_QOS)
-        sub(AirspeedValidated, topics.AIRSPEED_VALIDATED, lambda m: bridge.apply_airspeed(self.snap, m), PX4_QOS)
-        sub(Wind, topics.WIND, lambda m: bridge.apply_wind(self.snap, m), PX4_QOS)
-        sub(MissionResult, topics.MISSION_RESULT, lambda m: bridge.apply_mission_result(self.snap, m), PX4_QOS)
+        sub(
+            AirspeedValidated,
+            topics.AIRSPEED_VALIDATED,
+            lambda m: self._apply_locked(bridge.apply_airspeed, m),
+            PX4_QOS,
+        )
+        sub(Wind, topics.WIND, lambda m: self._apply_locked(bridge.apply_wind, m), PX4_QOS)
+        sub(
+            MissionResult,
+            topics.MISSION_RESULT,
+            lambda m: self._apply_locked(bridge.apply_mission_result, m),
+            PX4_QOS,
+        )
         sub(
             PositionControllerStatus,
             topics.POSITION_CONTROLLER_STATUS,
-            lambda m: bridge.apply_position_controller_status(self.snap, m),
+            lambda m: self._apply_locked(bridge.apply_position_controller_status, m),
             PX4_QOS,
         )
         sub(VehicleCommandAck, topics.VEHICLE_COMMAND_ACK, self._on_ack, PX4_QOS)
@@ -269,26 +300,33 @@ class MissionNode(Node):  # type: ignore[misc]
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def _apply_locked(self, apply: Any, msg: Any) -> None:
+        """PX4 topic writers share the tick lock so ``step`` sees a stable snap."""
+        with self.lock:
+            apply(self.snap, msg)
+
     def _on_status(self, msg: Any) -> None:
         if self._reset_block_status:
             return
-        bridge.apply_vehicle_status(self.snap, msg)
-        self.last_status_rx = time.monotonic()
+        with self.lock:
+            bridge.apply_vehicle_status(self.snap, msg)
+            self.last_status_rx = time.monotonic()
 
     def _on_local(self, msg: Any) -> None:
         # A sample queued while PX4 is down is still the aircraft that just landed.
         if self._reset_block_status or self._require_mavlink_home:
             return
-        bridge.apply_local_position(self.snap, msg)
+        self._apply_locked(bridge.apply_local_position, msg)
 
     def _on_global(self, msg: Any) -> None:
         if self._reset_block_status or self._require_mavlink_home:
             return
-        if bool(getattr(msg, "lat_lon_valid", False)) and self._far_fix(float(msg.lat), float(msg.lon)):
-            # One sample from the aircraft that just landed, or a queued copy of it.
-            # A real flight moves a few metres per sample, so this does not clip the leg.
-            return
-        bridge.apply_global_position(self.snap, msg)
+        with self.lock:
+            if bool(getattr(msg, "lat_lon_valid", False)) and self._far_fix(float(msg.lat), float(msg.lon)):
+                # One sample from the aircraft that just landed, or a queued copy of it.
+                # A real flight moves a few metres per sample, so this does not clip the leg.
+                return
+            bridge.apply_global_position(self.snap, msg)
 
     def _far_fix(self, lat_deg: float, lon_deg: float) -> bool:
         """True when this fix is not a continuation of the pose we are tracking.
@@ -355,17 +393,18 @@ class MissionNode(Node):  # type: ignore[misc]
         if not (bool(msg.valid_hpos) and bool(msg.valid_alt)):
             return
         lat, lon, alt = float(msg.lat), float(msg.lon), float(msg.alt)
-        snap = self.snap
-        if (
-            snap.home_valid
-            and math.isfinite(snap.home_lat_deg)
-            and math.isfinite(snap.home_lon_deg)
-            and geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat, lon) > HOME_JUMP_M
-        ):
-            event(log, "home_update_ignored", lat_deg=lat, lon_deg=lon, jump_m=HOME_JUMP_M)
-            return
-        snap.home_valid = True
-        snap.home_lat_deg, snap.home_lon_deg, snap.home_alt_amsl_m = lat, lon, alt
+        with self.lock:
+            snap = self.snap
+            if (
+                snap.home_valid
+                and math.isfinite(snap.home_lat_deg)
+                and math.isfinite(snap.home_lon_deg)
+                and geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat, lon) > HOME_JUMP_M
+            ):
+                event(log, "home_update_ignored", lat_deg=lat, lon_deg=lon, jump_m=HOME_JUMP_M)
+                return
+            snap.home_valid = True
+            snap.home_lat_deg, snap.home_lon_deg, snap.home_alt_amsl_m = lat, lon, alt
 
     def _on_ack(self, msg: Any) -> None:
         event(px4_log, "px4_command_ack", command=int(msg.command), result=int(msg.result))
@@ -421,20 +460,24 @@ class MissionNode(Node):  # type: ignore[misc]
         now = self._now()
         self._forgive_tick_gap(now)
         self._forgive_peer_stall(now)
-        self.snap.now_s = now
-        if self._reset_block_status:
-            self.snap.link_ok = False
-        else:
-            self.snap.link_ok = (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
+        link_ok = (
+            False
+            if self._reset_block_status
+            else (time.monotonic() - self.last_status_rx) < self.cfg.timeouts.px4_link_s
+        )
         with self.lock:
+            self.snap.now_s = now
+            self.snap.link_ok = link_ok
             reqs, cmds = self.req_buf, self.cmd_buf
             self.req_buf, self.cmd_buf = [], []
             before_cmd = self.sm.last_valid_cmd_s
+            # Copy so PX4 callbacks holding the lock cannot mutate mid-step.
+            snap = replace(self.snap)
             try:
-                actions = self.sm.step(self.snap, reqs, cmds)
-            except Exception:  # never let a logic bug kill the node silently
+                actions = self.sm.step(snap, reqs, cmds)
+            except Exception:  # keep the timer; enter failsafe/ABORTED instead
                 log.exception("state machine step failed")
-                raise
+                actions = self.sm.recover_from_step_error(snap, now, "STEP_EXCEPTION")
             if self.sm.last_valid_cmd_s != before_cmd and math.isfinite(self.sm.last_valid_cmd_s):
                 self._last_cmd_wall = time.monotonic()
         for act in actions:
@@ -443,7 +486,7 @@ class MissionNode(Node):  # type: ignore[misc]
             self.last_state = self.sm.state
             self._publish_status()
         self._maybe_publish_target()
-        self.health.beat(self.snap.link_ok, self.sm.state.name)
+        self.health.beat(link_ok, self.sm.state.name)
 
     def _execute(self, act: object) -> None:
         stamp = bridge.px4_time_us(self)
@@ -470,7 +513,7 @@ class MissionNode(Node):  # type: ignore[misc]
             if self.ground_thread and self.ground_thread.is_alive():
                 # A reset during upload must not open a second MAVLink session.
                 # Leave the flag clear so preflight asks again when this one ends.
-                self.sm._ground_setup_requested = False
+                self.sm.clear_ground_setup_request()
             else:
                 self._start_ground_setup()
 
@@ -541,8 +584,7 @@ class MissionNode(Node):  # type: ignore[misc]
                 with self.lock:
                     # No new process. Drop the latch so a still-living PX4 is
                     # flown again instead of being treated as a fresh boot.
-                    self.sm._reset_latched = False
-                    self.sm.link_lost_since = None
+                    self.sm.cancel_reset()
                     self.last_status_rx = time.monotonic()
                     self.snap.link_ok = True
                     self.snap.ground_setup_ok = saved_setup
@@ -589,6 +631,13 @@ class MissionNode(Node):  # type: ignore[misc]
             resp.success = False
             resp.message = "TIMEOUT"
             with self.lock:
+                # Pad never became ready after shutdown. Clear the latch so a
+                # later reset is not stuck BUSY; keep defer_arm (see finally).
+                acts = actions_for_reset_failure("TIMEOUT")
+                if acts.clear_latch:
+                    self.sm.cancel_reset()
+                if acts.clear_require_mavlink_home:
+                    self._require_mavlink_home = False
                 event(
                     log,
                     "training_reset",
@@ -611,8 +660,10 @@ class MissionNode(Node):  # type: ignore[misc]
                 self._reset_inflight = False
                 self._reset_block_status = False
                 if not resp.success:
-                    self.sm.defer_arm = False
-                    self.sm._arm_release_ticks = 0
+                    acts = actions_for_reset_failure(resp.message or "FAILED")
+                    if acts.clear_defer_arm:
+                        self.sm.defer_arm = False
+                        self.sm._arm_release_ticks = 0
 
     def _pad_distances(self) -> tuple[float | None, float | None]:
         snap = self.snap
@@ -681,11 +732,14 @@ class MissionNode(Node):  # type: ignore[misc]
                         time.sleep(0.05)
                 if force_home or math.isnan(self.sm.touchdown_alt(self.snap)):
                     lat, lon, alt = link.read_home(timeout_s=20.0 if force_home else 1.5)
-                    self.snap.home_valid = True
-                    self.snap.home_lat_deg, self.snap.home_lon_deg = lat, lon
-                    self.snap.home_alt_amsl_m = alt
+                    with self.lock:
+                        self.snap.home_valid = True
+                        self.snap.home_lat_deg, self.snap.home_lon_deg = lat, lon
+                        self.snap.home_alt_amsl_m = alt
                     self._require_mavlink_home = False
-                td_alt = self.sm.touchdown_alt(self.snap)
+                with self.lock:
+                    home_lat, home_lon = self.snap.home_lat_deg, self.snap.home_lon_deg
+                    td_alt = self.sm.touchdown_alt(self.snap)
                 if math.isnan(td_alt):
                     raise MavlinkError("home altitude unknown, cannot build landing pattern")
                 lt = self.cfg.landing_target
@@ -693,8 +747,8 @@ class MissionNode(Node):  # type: ignore[misc]
                     items = build_short_mission(
                         self.cfg.short,
                         lt.glide_slope_deg,
-                        self.snap.home_lat_deg,
-                        self.snap.home_lon_deg,
+                        home_lat,
+                        home_lon,
                         td_alt,
                     )
                 elif self.cfg.profile == "demo":

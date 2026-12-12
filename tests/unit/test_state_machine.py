@@ -563,6 +563,30 @@ def _ground_cmd(sm, t, seq):
     )
 
 
+def test_rl_land_rollout_clamps_pitch_to_flare_floor(cfg):
+    """Production check_command must pass phase= so GLOBAL −15° cannot through rollout."""
+    land = _rl_land(cfg)
+    sm, snap = to_loiter(land)
+    snap = take_over(sm, snap)
+    t = snap.now_s + 0.05
+    sm.step(_near_touchdown(land, snap, t, landed=True), commands=[_ground_cmd(sm, t, 500)])
+    assert sm.state == S.RL_ROLLOUT
+    # −10° is legal under GLOBAL (−15…+30) and illegal under the ROLLOUT box (+2.5…+15).
+    # Rate limit is 0.5°/step, so hold the request until the box (not the rate) is the floor.
+    pitch = float("nan")
+    for k in range(1, 30):
+        tk = t + k * 0.05
+        nose_down = replace(_ground_cmd(sm, tk, 500 + k), pitch_rad=math.radians(-10.0))
+        acts = sm.step(
+            _near_touchdown(land, snap, tk, landed=True),
+            commands=[nose_down],
+        )
+        fwd = [a for a in acts if isinstance(a, ForwardSetpoint)]
+        assert fwd, "rollout must still forward a setpoint"
+        pitch = fwd[0].setpoint.pitch_rad
+    assert pitch >= math.radians(2.5) - 1e-9
+
+
 def test_rl_land_holds_offboard_through_rollout_then_disarms(cfg):
     land = _rl_land(cfg)
     sm, snap = to_loiter(land)
@@ -719,3 +743,47 @@ def test_reset_from_disarmed_is_not_a_refusal(cfg):
     sm.step(down)
     assert sm.state == S.DISARMED
     _reset_then_restore(sm, down, 5.0)
+
+
+def test_cancel_reset_allows_another_accepted_request(cfg):
+    """Wall-clock reset TIMEOUT must clear the latch or every later reset is BUSY."""
+    sm = sm_factory(cfg)
+    assert sm.request_reset() == "accepted"
+    assert sm.request_reset() == "BUSY"
+    sm.cancel_reset()
+    assert sm.request_reset() == "accepted"
+
+
+def test_cancel_reset_keeps_defer_arm(cfg):
+    """TIMEOUT cleanup must not release the arm lock while the pad is half-ready."""
+    sm = sm_factory(cfg)
+    sm.defer_arm = True
+    assert sm.request_reset() == "accepted"
+    sm.cancel_reset()
+    assert sm.defer_arm is True
+
+
+def test_clear_ground_setup_request_is_public(cfg):
+    sm = sm_factory(cfg)
+    sm._ground_setup_requested = True
+    sm.clear_ground_setup_request()
+    assert sm._ground_setup_requested is False
+
+
+def test_recover_from_step_error_aborts_on_ground(cfg):
+    sm = sm_factory(cfg)
+    snap = ground_snap(1.0, armed=False, landed=True)
+    acts = sm.recover_from_step_error(snap, 1.0, "STEP_EXCEPTION")
+    assert sm.state == S.ABORTED
+    assert sm.detail == "STEP_EXCEPTION"
+    assert SetOffboardStream(False) in acts
+
+
+def test_recover_from_step_error_loiters_when_airborne(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    air = replace(snap, now_s=snap.now_s + 0.1, landed=False, armed=True)
+    acts = sm.recover_from_step_error(air, air.now_s, "STEP_EXCEPTION")
+    assert sm.state == S.FAILSAFE_LOITER
+    assert sm.detail == "STEP_EXCEPTION"
+    assert SetOffboardStream(False) in acts

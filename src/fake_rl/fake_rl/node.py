@@ -6,8 +6,10 @@ Env: ``FAKE_RL_SCENARIO`` (see brain.py), ``FAKE_RL_RATE_HZ`` (default 20),
 
 from __future__ import annotations
 
+import math
 import os
 import sys
+import time
 from typing import Any
 
 import rclpy  # type: ignore[import-not-found]
@@ -15,7 +17,7 @@ from rclpy.executors import ExternalShutdownException  # type: ignore[import-not
 from rclpy.node import Node  # type: ignore[import-not-found]
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy  # type: ignore[import-not-found]
 
-from mission_service.sim_time import sim_time_overrides
+from mission_service.sim_time import replayed_sim_tick, sim_time_overrides
 from rl_landing_interfaces.msg import RlCommand, RlObservation, RlRequest, RlStatus  # type: ignore[import-not-found]
 
 from .brain import FakeRlBrain, ObsView, StatusView
@@ -43,7 +45,11 @@ class FakeRlNode(Node):  # type: ignore[misc]
         self.create_subscription(RlObservation, "/rl_landing/observation", self._on_obs, QOS)
         self.pub_cmd = self.create_publisher(RlCommand, "/rl_landing/command", QOS)
         self.pub_req = self.create_publisher(RlRequest, "/rl_landing/request", QOS)
-        self.create_timer(1.0 / float(os.environ.get("FAKE_RL_RATE_HZ", "20")), self._tick)
+        self._rate_hz = float(os.environ.get("FAKE_RL_RATE_HZ", "20"))
+        self._period_s = 1.0 / self._rate_hz
+        self._prev_sim = math.nan
+        self._prev_wall = math.nan
+        self.create_timer(self._period_s, self._tick)
         self.get_logger().info(f"fake RL started, scenario={scenario}")
 
     def _now(self) -> float:
@@ -67,7 +73,18 @@ class FakeRlNode(Node):  # type: ignore[misc]
         )
 
     def _tick(self) -> None:
-        req, cmd = self.brain.tick(self._now())
+        now = self._now()
+        wall = time.monotonic()
+        replayed = math.isfinite(self._prev_sim) and replayed_sim_tick(
+            self._prev_sim, now, self._prev_wall, wall, self._period_s
+        )
+        self._prev_sim = now
+        self._prev_wall = wall
+        # Same catch-up drop as rl_service: do not stamp past periods after a
+        # /clock jump (those age out as STALE in the mission gate).
+        if now <= 0.0 or replayed:
+            return
+        req, cmd = self.brain.tick(now)
         if req is not None:
             r = RlRequest()
             r.header.stamp = self.get_clock().now().to_msg()

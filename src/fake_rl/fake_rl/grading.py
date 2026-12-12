@@ -58,7 +58,9 @@ STOP_SPEED_MPS = 0.2
 # Flap window. Shorter than the stop: Offboard must already be held once the
 # aircraft has been under 0.5 m/s for 3 s, even if it has not yet stopped.
 OFFBOARD_HOLD_SPEED_MPS = 0.5
-STOP_HOLD_S = 3.0
+# Match mission RL_STOP_HOLD_S (5 s). A shorter grader window let Offboard
+# leave in (3 s, 5 s) while the mission still expected the hold.
+STOP_HOLD_S = 5.0
 # Short mission, arm-to-disarm, on each of the two graded flights. Sim time.
 SHORT_MAX_DURATION_S = 150.0
 SHORT_BAD_END = frozenset({"ABORTED", "FAILSAFE_HOLD", "FAILSAFE_RTL", "FAILSAFE_LOITER"})
@@ -69,7 +71,7 @@ SHORT_DONE = frozenset({"DISARMED", "ABORTED", "FAILSAFE_HOLD"})
 class Tolerances:
     loiter_radius_m: float = 30.0
     loiter_alt_m: float = 10.0
-    # Temporary (22 Nov 2026). The landing is known to stop short (about
+    # KNOWN DEBT (22 Nov 2026). The landing is known to stop short (about
     # 36 m to 55 m). Along-track is 60 m until that is fixed, then 30 m again.
     # Cross-track stays at the original 30 m acceptance.
     touchdown_along_m: float = 60.0
@@ -81,9 +83,10 @@ class Tolerances:
     waypoint_alt_m: float = 30.0
     # One late sample, not a stuck clock. At 4x the CI runner measured 0.504 s
     # on a short flight that otherwise passed, and 0.708 s on an rl_land flight
-    # that reached the stop. The spike's PX4 status gap is about 0.51 s and
-    # sits inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
-    max_obs_delay_s: float = 1.0
+    # that reached the stop. Local short@4× has seen ~1.08–1.14 s with a
+    # healthy path. The spike's PX4 status gap is about 0.51 s and sits
+    # inside COM_OF_LOSS_T (1 s). A dead clock is still tens of seconds.
+    max_obs_delay_s: float = 1.5
     min_loiter_samples: int = 100
 
     @classmethod
@@ -171,8 +174,8 @@ class NavSample:
     """One PX4 sample used to prove Offboard was held until the stop.
 
     ``nav_state`` is ``VehicleStatus.nav_state``. ``groundspeed_mps`` is the
-    horizontal speed from local position. ``armed`` and ``landed`` are optional
-    so a partial log still grades the fields it has.
+    horizontal speed from local position. ``armed``, ``landed`` and
+    ``failsafe`` are optional so a partial log still grades the fields it has.
     """
 
     t: float
@@ -180,6 +183,12 @@ class NavSample:
     armed: bool | None = None
     groundspeed_mps: float | None = None
     landed: bool | None = None
+    failsafe: bool | None = None
+
+
+def px4_failsafe_while_airborne(nav: list[NavSample] | None) -> bool:
+    """True when any nav sample shows PX4 failsafe before landed."""
+    return any(s.failsafe is True and s.landed is not True for s in (nav or []))
 
 
 @dataclass
@@ -315,10 +324,19 @@ def _grade_rl_pipeline(
 ) -> None:
     """rl_land checks that need rl_service: load, inference, outputs, touchdown."""
     c, m = res.checks, res.metrics
+    expected = (os.environ.get("E2E_EXPECTED_POLICY_LABEL") or "").strip()
     loaded = [n for n in rl.policy_names if "sha256:" in n]
-    c["policy_loaded"] = bool(loaded)
-    if loaded:
-        res.notes.append(f"policy: {loaded[-1]}")
+    if expected:
+        c["policy_loaded"] = expected in rl.policy_names
+        if c["policy_loaded"]:
+            res.notes.append(f"policy: {expected}")
+        else:
+            res.notes.append(f"expected policy {expected!r}, saw {rl.policy_names!r}")
+    else:
+        # Fallback when the runner did not pin a label: still require a hash form.
+        c["policy_loaded"] = bool(loaded)
+        if loaded:
+            res.notes.append(f"policy: {loaded[-1]}")
     # Inference rate over the Offboard window (takeover until stopped, or the end).
     if takeover_i is not None:
         t0 = nav[takeover_i].t
@@ -478,7 +496,7 @@ def grade(
         idx = [visited.index(s) if s in visited else -1 for s in order]
         c["short_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
         c["no_loiter"] = "LOITER_WAIT_RL" not in visited
-        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited)
+        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited) and not px4_failsafe_while_airborne(nav)
         c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited and not any(
             s.nav_state == NAV_STATE_OFFBOARD for s in (nav or [])
         )
@@ -490,15 +508,19 @@ def grade(
             c["flight_duration"] = 0.0 <= duration <= SHORT_MAX_DURATION_S
         else:
             c["flight_duration"] = False
-        landed = [o for o in obs if o.state in ("LANDED", "DISARMED")]
-        if landed:
-            last = landed[-1]
-            total = math.hypot(last.along, last.cross)
-            res.metrics["touchdown_along_m"] = last.along
-            res.metrics["touchdown_cross_m"] = last.cross
+        # Touchdown = first LANDED sample (contact). Stop = last LANDED/DISARMED.
+        first_landed = next((o for o in obs if o.state == "LANDED"), None)
+        stop = next((o for o in reversed(obs) if o.state in ("LANDED", "DISARMED")), None)
+        if first_landed is not None:
+            total = math.hypot(first_landed.along, first_landed.cross)
+            res.metrics["touchdown_along_m"] = first_landed.along
+            res.metrics["touchdown_cross_m"] = first_landed.cross
             res.metrics["touchdown_total_m"] = total
-            c["touchdown_along"] = abs(last.along) <= tol.touchdown_along_m
-            c["touchdown_cross"] = abs(last.cross) <= tol.touchdown_cross_m
+            if stop is not None:
+                res.metrics["stop_along_m"] = stop.along
+                res.metrics["stop_cross_m"] = stop.cross
+            c["touchdown_along"] = abs(first_landed.along) <= tol.touchdown_along_m
+            c["touchdown_cross"] = abs(first_landed.cross) <= tol.touchdown_cross_m
             c["touchdown_total"] = total <= tol.touchdown_total_m
         else:
             c["touchdown_along"] = c["touchdown_cross"] = c["touchdown_total"] = False
