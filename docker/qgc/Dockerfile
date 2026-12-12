@@ -4,6 +4,8 @@
 ARG UBUNTU_TAG=24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ubuntu:${UBUNTU_TAG} AS fetch
 ARG QGC_VERSION=v5.1.5
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
@@ -21,6 +23,7 @@ RUN curl -fsSL -o qgc.AppImage \
 
 FROM ubuntu:${UBUNTU_TAG} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # X11/OpenGL (Mesa software rendering), audio and GStreamer libs QGC links against.
 # Extra X11/Qt helpers mirror the working no-GPU sim image (libpulse-mainloop-glib0).
 # hadolint ignore=DL3008
