@@ -1,17 +1,10 @@
 {
   "scale": 5.0,
   "params_file": "s5.params",
-  "rate_gains_status": "interim_stock",
+  "rate_gains_status": "geometric_floor_pending_live",
   "source": {
-    "kind": "copied_from_s3_pre_tune",
-    "from_scale": 3.0,
-    "from_params": "s3.params",
-    "rationale": "S_max tree keeps the same interim stock rate gains as s3 until a live dual-speed Autotune (ACK-filtered) overwrites them. Soft CI currently bakes/flies S=3; promote soft jobs to S=5 after S=3 Autotune + short are green."
-  },
-  "live_s5_autotune": {
-    "required": true,
-    "job": "scale-bake",
-    "artifact": "artifacts/scale-bake/s5.params",
-    "note": "Not the soft CI working point yet; tooling and bake paths still support S=5."
+    "kind": "geometric_S1_x_S_floor",
+    "note": "Live Autotune @b19d1dc failed amp detection (max_seen=40%) with wait 12\u00b7\u221aS below trim. Interim geometric floor (P/I S=1\u00d7S, FF/TC/yaw S=1) until live bake succeeds after trim-relative airspeed wait + RMAX=10.",
+    "gains": "s5-gains-geometric.json"
   }
 }

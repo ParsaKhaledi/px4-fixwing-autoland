@@ -176,13 +176,19 @@ def apply_post_autotune_flight_gains(
 def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
     """Return (climb_alt_m, min_airspeed_mps, hold_settle_s) for MODEL_SCALE.
 
-    Airspeed must track √S (Froude): stock wait of 12 m/s is below S=3 trim
-    (~26 m/s) and Autotune then runs in a mushy regime → amp-detection timeout.
+    Airspeed must track √S (Froude) near stock trim 15 m/s: wait at 0.9·15·√S.
+    Soft bake @b19d1dc at S=5 still used 12·√S (~26.8) vs trim ~33.5 → mushy
+    amp detection (max_seen=40%). Settle longer for the heavier plant.
     """
     s = max(1.0, float(scale))
     climb_alt_m = 30.0 * math.sqrt(s)
-    min_airspeed_mps = 12.0 * math.sqrt(s)
-    hold_settle_s = 15.0 if s > 1.0 else 10.0
+    min_airspeed_mps = 0.9 * 15.0 * math.sqrt(s)
+    if s <= 1.0:
+        hold_settle_s = 10.0
+    elif s < 4.0:
+        hold_settle_s = 15.0
+    else:
+        hold_settle_s = 20.0
     return climb_alt_m, min_airspeed_mps, hold_settle_s
 
 
@@ -232,10 +238,16 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
     """
     s = float(scale)
     large = s > 1.0
-    rmax = 15.0 if large else 45.0
+    # S=5 @b19d1dc still axis-timed out at RMAX=15; ease further for S≥4.
+    if not large:
+        rmax, sysid_s = 45.0, 15.0
+    elif s < 4.0:
+        rmax, sysid_s = 15.0, 25.0
+    else:
+        rmax, sysid_s = 10.0, 30.0
     out: dict[str, float] = {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
-        "FW_AT_SYSID_TIME": 25.0 if large else 15.0,
+        "FW_AT_SYSID_TIME": sysid_s,
         "FW_AT_APPLY": 1.0,  # apply after disarm
         "FW_R_RMAX": rmax,
         "FW_P_RMAX_POS": rmax,

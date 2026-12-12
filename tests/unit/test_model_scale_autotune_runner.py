@@ -230,10 +230,13 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
 
     climb, aspd, settle = scaled_autotune_flight_targets(3.0)
     assert climb == pytest.approx(30.0 * (3.0**0.5))
-    assert aspd == pytest.approx(12.0 * (3.0**0.5))
+    assert aspd == pytest.approx(0.9 * 15.0 * (3.0**0.5))
     assert settle >= 15.0
+    c5, a5, s5 = scaled_autotune_flight_targets(5.0)
+    assert a5 == pytest.approx(0.9 * 15.0 * (5.0**0.5))
+    assert s5 >= 20.0
     c1, a1, s1 = scaled_autotune_flight_targets(1.0)
-    assert (c1, a1, s1) == (30.0, 12.0, 10.0)
+    assert (c1, a1, s1) == (30.0, 13.5, 10.0)
 
 
 def test_post_autotune_flight_gains_floor_soft_sysid_p():
@@ -272,6 +275,9 @@ def test_prepare_autotune_params_eases_sysid_targets():
     assert p3["FW_AT_SYSID_TIME"] >= 25.0
     assert p3["FW_R_RMAX"] <= 15.0
     assert p3["FW_AT_AXES"] == 3.0  # roll+pitch; yaw skip avoids zeroed-gain FAIL
+    p5 = prepare_autotune_params(scale=5.0)
+    assert p5["FW_R_RMAX"] <= 10.0
+    assert p5["FW_AT_SYSID_TIME"] >= 30.0
 
 
 def test_encode_param_set_int_uses_bytewise_float():
