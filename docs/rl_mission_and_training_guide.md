@@ -43,6 +43,9 @@ The shell is:
   `predict` a policy. It is wired only to the air Gymnasium adapter
   (`GymnasiumLandingEnv`). The ground adapter (`GymnasiumTouchdownEnv`)
   exists, but there is no matching PPO wrapper for it yet.
+  `PPO.load` deserializes pickle: pass `approvals=` (an `APPROVED.json`)
+  into `LandingPPOAgent.load` for any untrusted zip; omit it only for
+  trusted local training save/load.
 - That wrapper still needs a simulator `LandingBackend`. None is bundled.
   Running `agent.py` as a script only prints that training is not started.
 
