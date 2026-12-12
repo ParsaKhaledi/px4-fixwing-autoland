@@ -48,7 +48,7 @@ def test_compose_profiles_and_health(compose):
     assert svcs["fake_rl"]["profiles"] == ["test"]
     assert set(svcs["e2e_grader"]["profiles"]) == {"test", "e2e"}
     grader_env = svcs["e2e_grader"]["environment"]
-    # MODEL_SCALE≠1 sets 60·√S total via e2e_runner; compose must forward it.
+    # MODEL_SCALE≠1 sets 70·√S total via e2e_runner; compose must forward it.
     assert "E2E_TOUCHDOWN_TOTAL_M" in grader_env
     assert "E2E_TOUCHDOWN_ALONG_M" in grader_env
     assert svcs["fw_autotune"]["profiles"] == ["autotune"]

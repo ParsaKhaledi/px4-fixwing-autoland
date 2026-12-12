@@ -25,7 +25,7 @@ def test_scaled_short_uses_baked_params_and_sqrt_s_along_tol():
     env = {"MODEL_SCALE": "5.0"}
     apply_model_scale_flight_env(env, mode="short")
     assert env["PX4_PARAMS_NAME"] == "baked/s5.params"
-    expect = f"{60.0 * math.sqrt(5.0):.6g}"
+    expect = f"{70.0 * math.sqrt(5.0):.6g}"
     assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
     assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
     assert env["E2E_TOUCHDOWN_CROSS_M"] == "35"
@@ -87,6 +87,6 @@ def test_stock_temporary_sixty_is_replaced_when_scaled():
         "E2E_TOUCHDOWN_TOTAL_M": "60",
     }
     apply_model_scale_flight_env(env, mode="short", touchdown_from_caller=frozenset())
-    expect = f"{60.0 * math.sqrt(5.0):.6g}"
+    expect = f"{70.0 * math.sqrt(5.0):.6g}"
     assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
     assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
