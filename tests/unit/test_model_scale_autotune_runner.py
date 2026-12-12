@@ -10,6 +10,8 @@ from scripts.model_scale.autotune_runner import (
     AutotuneError,
     AutotuneProgress,
     FakeAutotuneLink,
+    decode_px4_custom_mode,
+    encode_hold_reposition_params,
     encode_px4_set_mode_params,
     interpret_command_ack,
     run_autotune_episode,
@@ -60,14 +62,14 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
         ],
         gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
     )
-    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=5.0)
+    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=10.0)
     assert link.actions == [
         "wait_heartbeat",
         "arm",
         "takeoff:30.0",
         "wait_airborne:21.0:12.0",
         "set_hold",
-        "settle_after_hold:5.0",
+        "settle_after_hold:10.0",
         "enable_autotune",
         "poll",
         "poll",
@@ -147,3 +149,21 @@ def test_encode_px4_set_mode_matches_mission_service_vehicle_command():
     # into param2 as float(int). PX4 VehicleCommand wants main/sub as param2/3.
     assert encode_px4_set_mode_params(main_mode=4, sub_mode=2) == (1.0, 4.0, 2.0)
     assert encode_px4_set_mode_params(main_mode=4, sub_mode=3) == (1.0, 4.0, 3.0)
+
+
+def test_encode_hold_reposition_matches_mission_service():
+    # mission_service Hold uses DO_REPOSITION + CHANGE_MODE, not only DO_SET_MODE.
+    import math
+
+    p = encode_hold_reposition_params(lat_deg=47.4, lon_deg=8.5, alt_amsl_m=490.0, radius_m=120.0)
+    assert p[0] == -1.0
+    assert p[1] == 1.0  # REPOSITION_FLAG_CHANGE_MODE
+    assert p[2] == 120.0
+    assert math.isnan(p[3])
+    assert p[4:] == (47.4, 8.5, 490.0)
+
+
+def test_decode_px4_custom_mode_auto_loiter():
+    # HEARTBEAT custom_mode: main << 16 | sub << 24
+    custom = (4 << 16) | (3 << 24)
+    assert decode_px4_custom_mode(custom) == (4, 3)

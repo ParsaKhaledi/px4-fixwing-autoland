@@ -6,6 +6,7 @@ Unit tests drive :class:`FakeAutotuneLink`. Live SITL uses
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,10 @@ from scripts.model_scale.gain_compare import compare_autotune_gains
 
 # PX4 VehicleCommand / MAVLink MAV_CMD_DO_AUTOTUNE_ENABLE
 MAV_CMD_DO_AUTOTUNE_ENABLE = 212
+MAV_CMD_DO_REPOSITION = 192
+MAV_CMD_DO_SET_MODE = 176
+MAV_CMD_NAV_TAKEOFF = 22
+MAV_CMD_COMPONENT_ARM_DISARM = 400
 
 # MAV_RESULT values used by PX4 Autotune progress ACKs.
 MAV_RESULT_ACCEPTED = 0
@@ -45,6 +50,8 @@ _MAV_MODE_FLAG_CUSTOM_MODE_ENABLED = 1.0
 _PX4_CUSTOM_MAIN_AUTO = 4
 _PX4_CUSTOM_SUB_TAKEOFF = 2
 _PX4_CUSTOM_SUB_LOITER = 3
+_REPOSITION_FLAG_CHANGE_MODE = 1.0
+_DEFAULT_LOITER_RADIUS_M = 120.0
 
 
 def encode_px4_set_mode_params(*, main_mode: int, sub_mode: int) -> tuple[float, float, float]:
@@ -54,6 +61,33 @@ def encode_px4_set_mode_params(*, main_mode: int, sub_mode: int) -> tuple[float,
         float(main_mode),
         float(sub_mode),
     )
+
+
+def encode_hold_reposition_params(
+    *,
+    lat_deg: float,
+    lon_deg: float,
+    alt_amsl_m: float,
+    radius_m: float = _DEFAULT_LOITER_RADIUS_M,
+) -> tuple[float, float, float, float, float, float, float]:
+    """Return DO_REPOSITION params matching mission_service Hold (CHANGE_MODE)."""
+    return (
+        -1.0,
+        _REPOSITION_FLAG_CHANGE_MODE,
+        float(radius_m),
+        math.nan,
+        float(lat_deg),
+        float(lon_deg),
+        float(alt_amsl_m),
+    )
+
+
+def decode_px4_custom_mode(custom_mode: int) -> tuple[int, int]:
+    """Decode HEARTBEAT custom_mode into (main_mode, sub_mode)."""
+    custom = int(custom_mode) & 0xFFFFFFFF
+    main_mode = (custom >> 16) & 0xFF
+    sub_mode = (custom >> 24) & 0xFF
+    return main_mode, sub_mode
 
 
 class AutotuneError(RuntimeError):
@@ -224,7 +258,7 @@ def run_autotune_episode(
     *,
     climb_alt_m: float = 30.0,
     min_airspeed_mps: float = 12.0,
-    hold_settle_s: float = 5.0,
+    hold_settle_s: float = 10.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
     gain_names: Sequence[str] = AUTOTUNE_GAIN_NAMES,
@@ -232,7 +266,8 @@ def run_autotune_episode(
     """Arm → takeoff → airborne → Hold → settle → Autotune → dump → disarm.
 
     PX4 FW Autotune must run while already flying in Hold (cruise airspeed).
-    Enabling immediately after a mode change aborts into STATE_FAIL (0%).
+    Hold is entered via DO_REPOSITION (mission_service path) and verified on
+    HEARTBEAT before settle. Enabling during a mode change aborts to STATE_FAIL.
     """
     link.wait_heartbeat()
     link.arm()
@@ -321,6 +356,9 @@ class PymavlinkAutotuneLink:
         self.target_system = target_system
         self.target_component = target_component
         self._conn: Any | None = None
+        self._last_lat_deg = math.nan
+        self._last_lon_deg = math.nan
+        self._last_alt_amsl_m = math.nan
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
         from pymavlink import mavutil
@@ -340,16 +378,16 @@ class PymavlinkAutotuneLink:
         raise AutotuneError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
 
     def arm(self) -> None:
-        self._command_long(400, 1.0)  # MAV_CMD_COMPONENT_ARM_DISARM
+        self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 1.0)
 
     def disarm(self) -> None:
-        self._command_long(400, 0.0)
+        self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 0.0)
 
     def takeoff(self, alt_m: float) -> None:
         self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_TAKEOFF)
         # NAV_TAKEOFF: param7 = altitude AMSL relative handling depends on frame;
         # PX4 SITL accepts relative alt via param7 when lat/lon are NaN/0.
-        self._command_long(22, 0, 0, 0, 0, 0, 0, float(alt_m))
+        self._command_long(MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, float(alt_m))
 
     def wait_airborne(
         self,
@@ -375,8 +413,11 @@ class PymavlinkAutotuneLink:
                 continue
             mtype = msg.get_type()
             if mtype == "GLOBAL_POSITION_INT":
-                # relative_alt is mm above home.
+                # relative_alt is mm above home; lat/lon degE7; alt mm AMSL.
                 last_alt = float(msg.relative_alt) / 1000.0
+                self._last_lat_deg = float(msg.lat) / 1e7
+                self._last_lon_deg = float(msg.lon) / 1e7
+                self._last_alt_amsl_m = float(msg.alt) / 1000.0
             elif mtype == "VFR_HUD":
                 last_aspd = float(msg.airspeed)
             if last_alt >= min_alt_m and last_aspd >= min_airspeed_mps:
@@ -388,7 +429,26 @@ class PymavlinkAutotuneLink:
         )
 
     def set_hold(self) -> None:
-        self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER)
+        """Enter FW Hold the same way mission_service does (DO_REPOSITION).
+
+        Also verify HEARTBEAT custom_mode is AUTO.LOITER before returning —
+        Autotune excitation only mixes when attitude control is active in Hold.
+        """
+        assert self._conn is not None
+        if not (math.isfinite(self._last_lat_deg) and math.isfinite(self._last_lon_deg) and math.isfinite(self._last_alt_amsl_m)):
+            raise AutotuneError("set_hold requires a GLOBAL_POSITION_INT fix from wait_airborne")
+        params = encode_hold_reposition_params(
+            lat_deg=self._last_lat_deg,
+            lon_deg=self._last_lon_deg,
+            alt_amsl_m=self._last_alt_amsl_m,
+        )
+        self._command_long(MAV_CMD_DO_REPOSITION, *params)
+        self._wait_custom_mode(
+            _PX4_CUSTOM_MAIN_AUTO,
+            _PX4_CUSTOM_SUB_LOITER,
+            timeout_s=30.0,
+            what="Hold (AUTO.LOITER)",
+        )
 
     def settle_after_hold(self, settle_s: float = 5.0) -> None:
         """Wait after Hold so Autotune does not abort on a fresh mode change."""
@@ -398,7 +458,14 @@ class PymavlinkAutotuneLink:
         deadline = time.monotonic() + settle_s
         while time.monotonic() < deadline:
             self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
-            self._conn.recv_match(blocking=True, timeout=0.5)
+            # Bail early if we left Hold (Autotune would abort on mode change).
+            msg = self._conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
+            if msg is not None and msg.get_srcSystem() == self.target_system:
+                main, sub = decode_px4_custom_mode(msg.custom_mode)
+                if (main, sub) != (_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER):
+                    raise AutotuneError(
+                        f"left Hold during settle (custom_mode main={main} sub={sub})"
+                    )
 
     def enable_autotune(self) -> None:
         self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
@@ -471,9 +538,34 @@ class PymavlinkAutotuneLink:
 
     def _set_px4_mode(self, main_mode: int, sub_mode: int) -> None:
         assert self._conn is not None
-        # MAV_CMD_DO_SET_MODE = 176 — match mission_service VehicleCommand layout.
+        # Match mission_service VehicleCommand layout (main/sub as plain floats).
         p1, p2, p3 = encode_px4_set_mode_params(main_mode=main_mode, sub_mode=sub_mode)
-        self._command_long(176, p1, p2, p3)
+        self._command_long(MAV_CMD_DO_SET_MODE, p1, p2, p3)
+
+    def _wait_custom_mode(
+        self,
+        main_mode: int,
+        sub_mode: int,
+        *,
+        timeout_s: float,
+        what: str,
+    ) -> None:
+        assert self._conn is not None
+        deadline = time.monotonic() + timeout_s
+        last_main, last_sub = -1, -1
+        while time.monotonic() < deadline:
+            self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = self._conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
+            if msg is None or msg.get_srcSystem() != self.target_system:
+                continue
+            last_main, last_sub = decode_px4_custom_mode(msg.custom_mode)
+            if (last_main, last_sub) == (main_mode, sub_mode):
+                return
+        raise AutotuneError(
+            f"{what} not engaged within {timeout_s:.0f} s "
+            f"(last custom_mode main={last_main} sub={last_sub}; "
+            f"want main={main_mode} sub={sub_mode})"
+        )
 
 
 def run_live_autotune(
@@ -481,7 +573,7 @@ def run_live_autotune(
     url: str = "udpout:127.0.0.1:14580",
     climb_alt_m: float = 30.0,
     min_airspeed_mps: float = 12.0,
-    hold_settle_s: float = 5.0,
+    hold_settle_s: float = 10.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
 ) -> dict[str, float]:

@@ -84,9 +84,10 @@ before accepting done — otherwise the bake fails instead of dumping stock
 `FW_*` gains.
 
 Live episodes wait for altitude and airspeed (GLOBAL_POSITION_INT +
-VFR_HUD) after takeoff, switch to Hold, then settle a few seconds before
-enabling Autotune — PX4 aborts to STATE_FAIL if Autotune starts during a
-mode change or while still on the runway.
+VFR_HUD) after takeoff, enter Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE,
+same as mission_service), verify AUTO.LOITER on HEARTBEAT, then settle
+before enabling Autotune. PX4 aborts to STATE_FAIL on a mode change or if
+axes never converge (axis timeout → verification fail → ACK progress 0%).
 
 ### GHCR deploy image
 
