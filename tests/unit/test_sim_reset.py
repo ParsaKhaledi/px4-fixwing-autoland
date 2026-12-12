@@ -28,6 +28,16 @@ def test_spawn_name_matches_px4_v118_gzsim():
     assert mod.gazebo_model_name("rc_cessna") == "rc_cessna_0"
 
 
+def test_authorize_reset_line_requires_token_when_configured():
+    """Unauthenticated RESET must not run when SIM_RESET_TOKEN is set."""
+    mod = _mod()
+    assert mod.authorize_reset_line("RESET", "") is True
+    assert mod.authorize_reset_line("RESET", "secret") is False
+    assert mod.authorize_reset_line("RESET secret", "secret") is True
+    assert mod.authorize_reset_line("RESET other", "secret") is False
+    assert mod.authorize_reset_line("SHUTDOWN", "secret") is False
+
+
 def test_explicit_model_name_is_not_rewritten():
     mod = _mod()
     assert mod.gazebo_model_name("gz_rc_cessna", explicit="kept_name") == "kept_name"

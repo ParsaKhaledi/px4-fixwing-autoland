@@ -25,6 +25,9 @@ x-common-env: &common-env
   # mission_service.sim_time. All nodes must agree, or rl_gate rejects every
   # RlCommand as stale. https://docs.px4.io/v1.18/en/ros2/user_guide.html
   USE_SIM_TIME: ${USE_SIM_TIME:-true}
+  # Shared secret for the px4_sitl training-reset TCP line (simnet only;
+  # port 4599 is not published to the host). Mission and px4_sitl must match.
+  SIM_RESET_TOKEN: ${SIM_RESET_TOKEN:-fwrl-sim-reset}
 
 x-ros-app: &ros-app
   image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"

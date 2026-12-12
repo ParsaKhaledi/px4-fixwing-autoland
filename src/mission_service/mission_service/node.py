@@ -127,6 +127,7 @@ RESET_SPEED_MPS = 1.0
 # The short pattern and the observation frame stay on the home used at arm.
 HOME_JUMP_M = 50.0
 SIM_RESET_ADDR = "SIM_RESET_ADDR"
+SIM_RESET_TOKEN = "SIM_RESET_TOKEN"
 
 
 def pad_latlon() -> tuple[float, float]:
@@ -153,20 +154,28 @@ def logged_metres_from_pad(lat_deg: float, lon_deg: float) -> float | None:
     return round(metres, 1)
 
 
-def call_sim_reset(addr: str, timeout_s: float = 25.0) -> tuple[bool, str]:
+def call_sim_reset(
+    addr: str,
+    timeout_s: float = 25.0,
+    *,
+    token: str | None = None,
+) -> tuple[bool, str]:
     """Ask the px4_sitl reset listener to shut PX4 down and delete the model.
 
-    One line in, one line out: ``RESET`` → ``OK``, ``BUSY``, or ``FAILED ...``.
-    The listener then releases the entrypoint, which spawns a new cessna.
+    One line in, one line out: ``RESET`` or ``RESET <token>`` → ``OK``,
+    ``BUSY``, or ``FAILED ...``. The listener then releases the entrypoint,
+    which spawns a new cessna. ``token`` defaults to ``SIM_RESET_TOKEN``.
     """
     host, sep, port_s = addr.rpartition(":")
     if not sep:
         return False, "FAILED bad address"
+    secret = os.environ.get(SIM_RESET_TOKEN, "") if token is None else token
+    request = f"RESET {secret}\n" if secret else "RESET\n"
     try:
         port = int(port_s)
         with socket.create_connection((host, port), timeout=timeout_s) as sock:
             sock.settimeout(timeout_s)
-            sock.sendall(b"RESET\n")
+            sock.sendall(request.encode("utf-8"))
             data = b""
             while b"\n" not in data:
                 chunk = sock.recv(256)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Training reset inside the px4_sitl container.
 
-Listens on 0.0.0.0:4599. One line ``RESET`` does, in order:
+Listens on 0.0.0.0:4599 (compose ``simnet`` only; not published to the
+host). One line ``RESET`` or ``RESET <token>`` does, in order:
 
 1. Hold the entrypoint so it will not spawn a second PX4 yet.
 2. Run the POSIX ``px4-shutdown`` command (not a vehicle reboot).
@@ -35,6 +36,9 @@ HOLD = Path(os.environ.get("FWRL_PX4_HOLD", "/tmp/fwrl_px4_hold"))
 # Read by entrypoint.sh on the next PX4 start and passed as FWRL_SPAWN_NAME.
 SPAWN_NAME_FILE = Path(os.environ.get("FWRL_SPAWN_NAME_FILE", "/tmp/fwrl_next_spawn"))
 PORT = 4599
+# Shared with mission_service (SIM_RESET_TOKEN). Empty keeps bare ``RESET``
+# working for a lone container; compose sets a non-empty default.
+TOKEN_ENV = "SIM_RESET_TOKEN"
 BUILD = Path("/px4/build/px4_sitl_default")
 ROOTFS = BUILD / "rootfs"
 SHUTDOWN = BUILD / "bin" / "px4-shutdown"
@@ -252,6 +256,19 @@ def _remove_spawned(world: str) -> None:
     raise RuntimeError(f"{expected} still present after delete ({last})")
 
 
+def authorize_reset_line(line: str, expected_token: str) -> bool:
+    """True when ``line`` is an authorized RESET request for ``expected_token``.
+
+    With an empty expected token, only the bare word ``RESET`` is accepted
+    (local/dev). With a non-empty token, the line must be ``RESET <token>``.
+    """
+    text = line.strip()
+    if not expected_token:
+        return text == "RESET"
+    prefix = "RESET "
+    return text.startswith(prefix) and text[len(prefix) :] == expected_token
+
+
 def reset_once() -> str:
     """Hold, shut PX4 down, delete the cessna, release. Return ``OK`` or raise."""
     started = time.monotonic()
@@ -271,12 +288,13 @@ def _handle(conn: socket.socket) -> None:
     conn.settimeout(5.0)
     try:
         data = b""
-        while b"\n" not in data and len(data) < 64:
+        while b"\n" not in data and len(data) < 256:
             chunk = conn.recv(64)
             if not chunk:
                 break
             data += chunk
-        if data.strip() != b"RESET":
+        expected = os.environ.get(TOKEN_ENV, "")
+        if not authorize_reset_line(data.decode("utf-8", errors="replace"), expected):
             conn.sendall(b"FAILED unknown\n")
             return
         try:
