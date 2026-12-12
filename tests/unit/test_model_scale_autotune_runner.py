@@ -236,6 +236,30 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
     assert (c1, a1, s1) == (30.0, 12.0, 10.0)
 
 
+def test_post_autotune_flight_gains_floor_soft_sysid_p():
+    from scripts.model_scale.autotune_runner import apply_post_autotune_flight_gains
+
+    soft = {
+        "FW_RR_P": 0.16,
+        "FW_RR_I": 0.19,
+        "FW_RR_FF": 1.02,
+        "FW_R_TC": 1.0,
+        "FW_PR_P": 0.19,
+        "FW_PR_I": 0.19,
+        "FW_PR_FF": 0.19,
+        "FW_P_TC": 0.40,
+        "FW_YR_P": 3.5,
+        "FW_YR_I": 6.3,
+        "FW_YR_FF": 0.3,
+    }
+    out = apply_post_autotune_flight_gains(soft, scale=3.0)
+    assert out["FW_RR_P"] == pytest.approx(0.158296376467 * 3.0)
+    assert out["FW_PR_P"] == pytest.approx(0.188714101911 * 3.0)
+    assert out["FW_RR_FF"] == pytest.approx(1.02)  # keep Autotune FF
+    assert out["FW_YR_P"] == pytest.approx(1.3)  # restore S=1 yaw
+    assert apply_post_autotune_flight_gains(soft, scale=1.0)["FW_RR_P"] == 0.16
+
+
 def test_prepare_autotune_params_eases_sysid_targets():
     # Lower rate caps + sine sweep so amp detection / sysid can finish in SITL.
     p = prepare_autotune_params()

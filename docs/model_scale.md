@@ -65,11 +65,11 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 ## CI
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
-`scale-bake` runs at **`MODEL_SCALE=3`**. For S>1 it waits for Froude airspeed
-(×√S), seeds roll/pitch P/I from live S=1 ×S² (yaw left at S=1; `FW_AT_AXES=3`),
-uses RMAX=15 / SYSID 25 s. Soft `e2e-scaled` at S=3 consumes the bake artifact
-when present; grader needs `E2E_TOUCHDOWN_TOTAL_M` in compose (60·√S). Live S=3
-gains are in `s3.params` (prefer 1×). Next: soft bake at S_max=5. Default gate
+`scale-bake` runs at **`MODEL_SCALE=3`**. For S>1: Froude airspeed wait, seed
+roll/pitch P/I ×S² for amp detect (`FW_AT_AXES=3`, RMAX=15), then **floor**
+baked roll/pitch P/I at S=1×S (soft low-RMAX sysid alone landed ~120 m short).
+Yaw stays S=1. Soft `e2e-scaled` uses `E2E_TOUCHDOWN_TOTAL_M` = 60·√S. Live
+floored S=3 gains are in `s3.params`. Next: soft bake at S_max=5. Default gate
 remains `e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)

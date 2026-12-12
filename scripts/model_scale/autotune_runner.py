@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import struct
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -133,6 +133,38 @@ def flyability_seed_multiplier(scale: float) -> float:
     """
     s = float(scale)
     return 1.0 if s <= 1.0 else s * s
+
+
+def flight_gain_floor_multiplier(scale: float) -> float:
+    """Post-Autotune roll/pitch P/I floor vs S=1 live (geometric ~×S, not ×S²).
+
+    Low-RMAX sysid at S>1 often identifies soft P (~0.16). Soft bake e2e at
+    S=3 then landed ~120 m short; interim P~0.4 / stockish gains landed ~60 m.
+    Floor at S=1×S so baked flight params stay flyable while Autotune still
+    contributes FF/TC.
+    """
+    s = float(scale)
+    return 1.0 if s <= 1.0 else s
+
+
+def apply_post_autotune_flight_gains(
+    gains: Mapping[str, float],
+    *,
+    scale: float,
+) -> dict[str, float]:
+    """Floor roll/pitch P/I and restore yaw after a live Autotune dump."""
+    out = {str(k): float(v) for k, v in gains.items()}
+    if float(scale) <= 1.0:
+        return out
+    floor_mult = flight_gain_floor_multiplier(scale)
+    for name, s1 in _S1_LIVE_RATE_GAINS.items():
+        if name.startswith("FW_YR_"):
+            out[name] = float(s1)
+            continue
+        if name.endswith("_P") or name.endswith("_I"):
+            floor = float(s1) * floor_mult
+            out[name] = max(float(out.get(name, 0.0)), floor)
+    return out
 
 
 def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
@@ -480,7 +512,7 @@ def run_autotune_episode(
             raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s (max_seen={max_seen}%)")
         if poll_interval_s > 0:
             time.sleep(poll_interval_s)
-    gains = link.dump_gains(gain_names)
+    gains = apply_post_autotune_flight_gains(link.dump_gains(gain_names), scale=scale)
     if not disarmed_for_apply:
         link.disarm()
     return gains

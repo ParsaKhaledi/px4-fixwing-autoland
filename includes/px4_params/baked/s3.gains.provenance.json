@@ -18,6 +18,7 @@
     },
     "gains_1x": "s3-gains-1x.json",
     "gains_4x": "s3-gains-4x.json",
-    "note": "prefer 1\u00d7 (FF/TC diverged >5%). Yaw kept from S=1 live (FW_AT_AXES=3)."
+    "note": "prefer 1\u00d7 (FF/TC diverged >5%). Post-floor roll/pitch P/I at S=1\u00d7S; yaw from S=1 (FW_AT_AXES=3). Soft sysid P alone landed ~120 m short.",
+    "flight_floor": "S1_live_x_S"
   }
 }
