@@ -279,6 +279,9 @@ services:
       E2E_LOITER_ALT_TOL_M: ${E2E_LOITER_ALT_TOL_M:-}
       E2E_TOUCHDOWN_ALONG_M: ${E2E_TOUCHDOWN_ALONG_M:-}
       E2E_TOUCHDOWN_CROSS_M: ${E2E_TOUCHDOWN_CROSS_M:-}
+      # Required for MODEL_SCALE≠1: e2e_runner sets 60·√S; without this the
+      # grader keeps the baked 60 m total and soft e2e-scaled fails at ~60.2 m.
+      E2E_TOUCHDOWN_TOTAL_M: ${E2E_TOUCHDOWN_TOTAL_M:-}
       E2E_MAX_OBS_DELAY_S: ${E2E_MAX_OBS_DELAY_S:-}
     restart: "no"
 

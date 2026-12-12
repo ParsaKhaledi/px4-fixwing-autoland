@@ -221,7 +221,7 @@ def test_flyability_seed_scales_rate_p_gains_for_large_s():
     )
     assert override["FW_RR_P"] == pytest.approx(3.5)  # capped
     assert override["FW_PR_P"] == pytest.approx(3.5)
-    assert override["FW_YR_P"] == pytest.approx(3.5)
+    assert override["FW_YR_P"] == pytest.approx(1.3)  # yaw not ×S² (axes skip)
     assert override["FW_RR_I"] == pytest.approx(6.3)
 
 

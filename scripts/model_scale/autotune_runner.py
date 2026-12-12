@@ -168,9 +168,14 @@ def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, 
         if name not in ref:
             continue
         value = float(ref[name])
+        # S>1 bake uses FW_AT_AXES=roll+pitch only; leave yaw at the S=1
+        # reference so PARAM_SET seeds are not dumped into baked/*.params.
+        if name.startswith("FW_YR_"):
+            out[name] = value
+            continue
         if name.endswith("_P"):
             # Stay under fw_autotune areGainsGood rate_k < 4 and avoid SITL
-            # oscillations from an oversized yaw/roll seed.
+            # oscillations from an oversized roll/pitch seed.
             out[name] = min(value * mult, 3.5)
         elif name.endswith("_I"):
             out[name] = min(value * mult, 9.0)
