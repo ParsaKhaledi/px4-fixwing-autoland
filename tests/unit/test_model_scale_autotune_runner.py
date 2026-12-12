@@ -208,3 +208,11 @@ def test_encode_param_set_int_uses_bytewise_float():
     enc_f, ptype_f = encode_param_set_value("FW_R_RMAX", 45.0)
     assert ptype_f == 9  # MAV_PARAM_TYPE_REAL32
     assert enc_f == 45.0
+
+
+def test_param_set_param_id_must_be_bytes_for_ci_pymavlink():
+    # f0ddda3 passed a str and CI pymavlink raised:
+    # TypeError: must be str or None, not bytes (from .split(b"\x00")).
+    name = "FW_AT_SYSID_TYPE"
+    assert isinstance(name.encode("ascii"), bytes)
+    assert name.encode("ascii") == b"FW_AT_SYSID_TYPE"

@@ -623,11 +623,12 @@ class PymavlinkAutotuneLink:
     def _param_set(self, name: str, value: float) -> None:
         assert self._conn is not None
         encoded, ptype = encode_param_set_value(name, value)
-        # pymavlink pads param_id to 16 bytes when given a str.
+        # CI pymavlink PARAM_SET __init__ calls param_id.split(b"\x00");
+        # a str raises TypeError (must be str or None, not bytes).
         self._conn.mav.param_set_send(
             self.target_system,
             self.target_component,
-            name,
+            name.encode("ascii"),
             float(encoded),
             int(ptype),
         )
