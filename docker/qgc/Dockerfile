@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # QGroundControl v5.1.5 (AppImage extracted, so no FUSE is needed in the container).
 # Only used by the `gui` / `gpu` profiles on a local Linux desktop via X11.
-ARG UBUNTU_TAG=24.04
+ARG UBUNTU_TAG=24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ubuntu:${UBUNTU_TAG} AS fetch
 ARG QGC_VERSION=v5.1.5
 # hadolint ignore=DL3008

@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from rl_agent.weight_guard import UnapprovedWeightsError, ensure_weights_approved, sha256_file
+from rl_agent.weight_guard import (
+    UnapprovedWeightsError,
+    ensure_weights_approved,
+    resolve_approvals_path,
+    sha256_file,
+)
 
 
 def test_ensure_weights_approved_accepts_listed_hash(tmp_path: Path) -> None:
@@ -26,3 +31,11 @@ def test_ensure_weights_approved_refuses_unlisted_hash(tmp_path: Path) -> None:
     approvals.write_text(json.dumps({"approved": [{"sha256": "0" * 64}]}), encoding="utf-8")
     with pytest.raises(UnapprovedWeightsError, match="not in"):
         ensure_weights_approved(model, approvals)
+
+
+def test_resolve_approvals_defaults_to_sibling_approved_json(tmp_path: Path) -> None:
+    model = tmp_path / "model.zip"
+    model.write_bytes(b"x")
+    assert resolve_approvals_path(model, None) == tmp_path / "APPROVED.json"
+    explicit = tmp_path / "other.json"
+    assert resolve_approvals_path(model, explicit) == explicit

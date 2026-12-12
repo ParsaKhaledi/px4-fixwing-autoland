@@ -377,6 +377,22 @@ class MissionStateMachine:
             out.append(self._hold_here(snap))
         self._go(S.FAILSAFE_LOITER, now, reason)
 
+    def recover_from_step_error(self, snap: VehicleSnapshot, now: float, reason: str) -> list[Action]:
+        """Safe path when ``step`` itself raises: keep the 20 Hz timer alive.
+
+        Airborne and armed → failsafe loiter (or hold if PX4 already failed).
+        On the ground → ABORTED so the operator/reset path can restart.
+        """
+        out: list[Action] = []
+        if snap.armed and not snap.landed:
+            self._enter_failsafe_loiter(snap, now, reason, out)
+        else:
+            out.append(SetOffboardStream(False))
+            self.rl_in_control = False
+            self.ready_for_rl = False
+            self._go(S.ABORTED, now, reason)
+        return out
+
     # ---------------------------------------------------------------- RL input
     def _handle_requests(
         self, reqs: Sequence[RlRequestIn], snap: VehicleSnapshot, now: float, out: list[Action]

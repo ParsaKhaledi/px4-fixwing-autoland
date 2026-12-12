@@ -58,7 +58,9 @@ STOP_SPEED_MPS = 0.2
 # Flap window. Shorter than the stop: Offboard must already be held once the
 # aircraft has been under 0.5 m/s for 3 s, even if it has not yet stopped.
 OFFBOARD_HOLD_SPEED_MPS = 0.5
-STOP_HOLD_S = 3.0
+# Match mission RL_STOP_HOLD_S (5 s). A shorter grader window let Offboard
+# leave in (3 s, 5 s) while the mission still expected the hold.
+STOP_HOLD_S = 5.0
 # Short mission, arm-to-disarm, on each of the two graded flights. Sim time.
 SHORT_MAX_DURATION_S = 150.0
 SHORT_BAD_END = frozenset({"ABORTED", "FAILSAFE_HOLD", "FAILSAFE_RTL", "FAILSAFE_LOITER"})
@@ -69,7 +71,7 @@ SHORT_DONE = frozenset({"DISARMED", "ABORTED", "FAILSAFE_HOLD"})
 class Tolerances:
     loiter_radius_m: float = 30.0
     loiter_alt_m: float = 10.0
-    # Temporary (22 Nov 2026). The landing is known to stop short (about
+    # KNOWN DEBT (22 Nov 2026). The landing is known to stop short (about
     # 36 m to 55 m). Along-track is 60 m until that is fixed, then 30 m again.
     # Cross-track stays at the original 30 m acceptance.
     touchdown_along_m: float = 60.0
@@ -322,10 +324,19 @@ def _grade_rl_pipeline(
 ) -> None:
     """rl_land checks that need rl_service: load, inference, outputs, touchdown."""
     c, m = res.checks, res.metrics
+    expected = (os.environ.get("E2E_EXPECTED_POLICY_LABEL") or "").strip()
     loaded = [n for n in rl.policy_names if "sha256:" in n]
-    c["policy_loaded"] = bool(loaded)
-    if loaded:
-        res.notes.append(f"policy: {loaded[-1]}")
+    if expected:
+        c["policy_loaded"] = expected in rl.policy_names
+        if c["policy_loaded"]:
+            res.notes.append(f"policy: {expected}")
+        else:
+            res.notes.append(f"expected policy {expected!r}, saw {rl.policy_names!r}")
+    else:
+        # Fallback when the runner did not pin a label: still require a hash form.
+        c["policy_loaded"] = bool(loaded)
+        if loaded:
+            res.notes.append(f"policy: {loaded[-1]}")
     # Inference rate over the Offboard window (takeover until stopped, or the end).
     if takeover_i is not None:
         t0 = nav[takeover_i].t

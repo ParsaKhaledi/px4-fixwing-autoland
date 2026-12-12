@@ -91,11 +91,18 @@ pattern, so return mode still has a landing to fly. The profile does not
 continue the mission into `NAV_LAND` itself.
 
 Cross-track and each waypoint's horizontal and altitude error stay at 30 m.
-On 22 November 2026 the along-track and straight-line touchdown limits were
-raised from 30 m to 60 m. That is temporary: the landing is known to stop
-short (about 36 m to 55 m), and both limits go back to 30 m once the landing
-is fixed. The accepted flight's stop is inside the temporary 60 m gate and
-was outside the original 30 m check.
+**KNOWN DEBT:** On 22 November 2026 the along-track and straight-line
+touchdown limits were raised from 30 m to 60 m. That is temporary: the
+landing is known to stop short (about 36 m to 55 m), and both limits go back
+to 30 m once the landing is fixed. The accepted flight's stop is inside the
+temporary 60 m gate and was outside the original 30 m check.
+
+**SITL post-land hygiene:** `gps_only_fw.params` sets `COM_DISARM_LAND 1.0`
+and `COM_LOW_BAT_ACT 0` so a dual short flight is less likely to sit armed
+on the pad long enough for a simulated battery path to escalate into Hold.
+Battery *warnings* in PX4 logs after a long dual flight can still appear;
+they are not a mission FAILSAFE and the short grader now also watches the
+PX4 `failsafe` flag while airborne.
 
 ## 3. GPS-only navigation (EKF2)
 

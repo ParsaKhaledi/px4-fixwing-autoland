@@ -48,6 +48,8 @@ def test_shipped_params_are_gps_only(root, name):
     assert specs["FW_LND_USETER"] == 0 and specs["FW_LND_ABORT"] == 0
     assert specs["COM_RC_IN_MODE"] == 4 and specs["NAV_DLL_ACT"] == 0
     assert specs["MAN_OVERRIDE_SPD"] == -1
+    assert specs["COM_DISARM_LAND"] == 1.0
+    assert specs["COM_LOW_BAT_ACT"] == 0.0
     assert "FW_AIRSPD_MIN" in specs and specs["FW_AIRSPD_MIN"] is None
 
 

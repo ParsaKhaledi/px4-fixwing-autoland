@@ -124,14 +124,14 @@ def test_explicit_host_uid_is_not_replaced(monkeypatch, tmp_path):
     assert up_env["HOST_UID"] == "7" and up_env["HOST_GID"] == "8"
 
 
-def test_actions_run_dir_is_group_writable_sticky(monkeypatch, tmp_path):
-    """CI needs the px4 image uid (1000) to write ulogs into a runner-owned dir."""
+def test_actions_run_dir_is_owner_writable_only(monkeypatch, tmp_path):
+    """CI artifact dirs must not be world-writable; HOST_UID matches the image."""
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
     monkeypatch.setattr(e2e_runner, "compose", FakeCompose(ps(e2e_grader=0)))
     attempt = e2e_runner.run_attempt("nominal", "nominal", 10, {})
-    mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o7777
-    assert mode == 0o1777
+    mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o777
+    assert mode == 0o755
 
 
 def test_rl_land_runs_rl_service_not_fake_rl(monkeypatch, tmp_path):
@@ -147,6 +147,7 @@ def test_rl_land_runs_rl_service_not_fake_rl(monkeypatch, tmp_path):
     assert up_env["MISSION_FINAL_MODE"] == "rl_land"
     assert up_env["PX4_PARAMS_NAME"] == "gps_only_fw_rl_land.params"
     assert up_env["E2E_MODE"] == "rl_land"
+    assert up_env["E2E_EXPECTED_POLICY_LABEL"] == e2e_runner.expected_baseline_policy_label()
 
 
 def test_compose_adds_rl_profile_only_for_rl_land(monkeypatch):

@@ -768,3 +768,22 @@ def test_clear_ground_setup_request_is_public(cfg):
     sm._ground_setup_requested = True
     sm.clear_ground_setup_request()
     assert sm._ground_setup_requested is False
+
+
+def test_recover_from_step_error_aborts_on_ground(cfg):
+    sm = sm_factory(cfg)
+    snap = ground_snap(1.0, armed=False, landed=True)
+    acts = sm.recover_from_step_error(snap, 1.0, "STEP_EXCEPTION")
+    assert sm.state == S.ABORTED
+    assert sm.detail == "STEP_EXCEPTION"
+    assert SetOffboardStream(False) in acts
+
+
+def test_recover_from_step_error_loiters_when_airborne(cfg):
+    sm, snap = to_loiter(cfg)
+    snap = take_over(sm, snap)
+    air = replace(snap, now_s=snap.now_s + 0.1, landed=False, armed=True)
+    acts = sm.recover_from_step_error(air, air.now_s, "STEP_EXCEPTION")
+    assert sm.state == S.FAILSAFE_LOITER
+    assert sm.detail == "STEP_EXCEPTION"
+    assert SetOffboardStream(False) in acts

@@ -3,7 +3,8 @@
 # fake_rl (fake RL + e2e grader) and rl_service (policy loader + inference loop).
 # One image, several compose services.
 # ros-base, not ros-desktop or the perception metapackage.
-ARG ROS_TAG=jazzy-ros-base-noble
+# Multi-arch index digest for ros:jazzy-ros-base-noble (Docker Hub, amd64/arm64).
+ARG ROS_TAG=jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
 FROM ros:${ROS_TAG} AS build
 ARG PX4_MSGS_TAG=v1.18.0
 ENV DEBIAN_FRONTEND=noninteractive

@@ -1,7 +1,5 @@
-# rl_land variant of gps_only_fw.params (e2e-rl job, MISSION_FINAL_MODE=rl_land).
-# Identical except COM_DISARM_LAND -1; tests/unit/test_px4_params.py enforces that.
 # PX4 v1.18 parameter overrides for the GPS-only fixed-wing (gz_rc_cessna, SYS_AUTOSTART 4003).
-#
+# Identical except COM_DISARM_LAND -1; tests/unit/test_px4_params.py enforces that.
 # Format: NAME VALUE   (one per line, '#' starts a comment)
 #   * VALUE "?" means "read back and log only" (no override, used for consistency checks).
 # How they are applied: docker/px4_sitl/entrypoint.sh exports each line as
@@ -65,8 +63,11 @@ COM_RC_IN_MODE 4
 # No GCS heartbeat in CI: do not trigger data-link-loss failsafe (airframe sets 2=RTL).
 NAV_DLL_ACT 0
 # rl_land: never auto-disarm after landing. The RL holds Offboard through the
-# ground roll and the mission disarms after the stop (spike: ci_rl_land_spike.sh).
+# ground roll and the mission disarms after the stop.
 COM_DISARM_LAND -1
+# SITL battery can warn after a long dual short; keep action at warning only
+# (firmware default) so a low SoC never Land/RTL/Hold-escalates the flight.
+COM_LOW_BAT_ACT 0
 
 # ------------------------------------------------------- read-back-only values
 # Used to check mission.yaml airspeed limits against the vehicle's envelope.

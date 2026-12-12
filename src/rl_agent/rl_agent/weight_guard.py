@@ -34,19 +34,31 @@ def approved_hashes(path: Path) -> set[str]:
     return {str(item["sha256"]).lower() for item in data.get("approved", [])}
 
 
+def resolve_model_file(model_path: Path | str) -> Path:
+    """Resolve ``model.zip`` when the caller omits the suffix (SB3 naming)."""
+    path = Path(model_path)
+    if path.is_file():
+        return path
+    zipped = Path(str(path) + ".zip")
+    if zipped.is_file():
+        return zipped
+    raise FileNotFoundError(f"PPO model not found: {model_path}")
+
+
+def resolve_approvals_path(model_path: Path | str, approvals: Path | str | None) -> Path:
+    """Explicit approvals file, or ``APPROVED.json`` next to the weight file."""
+    if approvals is not None:
+        return Path(approvals)
+    return resolve_model_file(model_path).parent / "APPROVED.json"
+
+
 def ensure_weights_approved(model_path: Path | str, approvals: Path | str) -> str:
     """Return the file digest if it is listed in ``approvals``, else raise.
 
     Resolves ``model.zip`` when the caller passes a path without the suffix,
     matching Stable-Baselines3's save/load naming.
     """
-    path = Path(model_path)
-    if not path.is_file():
-        zipped = Path(str(path) + ".zip")
-        if zipped.is_file():
-            path = zipped
-        else:
-            raise FileNotFoundError(f"PPO model not found: {model_path}")
+    path = resolve_model_file(model_path)
     digest = sha256_file(path)
     approved = approved_hashes(Path(approvals))
     if digest not in approved:

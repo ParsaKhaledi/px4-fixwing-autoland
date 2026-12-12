@@ -39,7 +39,7 @@ x-ros-app: &ros-app
     context: ..
     dockerfile: docker/ros_apps/Dockerfile
     args:
-      ROS_TAG: ${ROS_TAG:-jazzy-ros-base-noble}
+      ROS_TAG: ${ROS_TAG:-jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c}
       PX4_MSGS_TAG: ${PX4_MSGS_TAG:-v1.18.0}
       APP_UID: ${HOST_UID:-1000}
       APP_GID: ${HOST_GID:-1000}

@@ -229,9 +229,7 @@ class Grader(Node):  # type: ignore[misc]
         if self._seq is not None and not self._seq.recording():
             return
         speed = math.hypot(float(m.vx), float(m.vy))
-        self.nav.append(
-            NavSample(self._now(), self._nav_state, self._armed, speed, self._landed, self._failsafe)
-        )
+        self.nav.append(NavSample(self._now(), self._nav_state, self._armed, speed, self._landed, self._failsafe))
 
     def done(self) -> bool:
         if self._seq is not None:

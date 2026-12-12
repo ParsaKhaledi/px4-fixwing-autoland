@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Micro XRCE-DDS Agent v2.4.3 (PX4 v1.18 ROS 2 guide pin for Jazzy, default DDS v2 client).
-ARG UBUNTU_TAG=24.04
+ARG UBUNTU_TAG=24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 FROM ubuntu:${UBUNTU_TAG} AS build
 ARG XRCE_AGENT_TAG=v2.4.3
 ENV DEBIAN_FRONTEND=noninteractive

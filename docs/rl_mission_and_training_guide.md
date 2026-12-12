@@ -5,9 +5,9 @@ external RL client can take control, what the two landing policies see and
 command, how training is planned, what is not built yet, and what you can
 run now.
 
-It follows the code on `cursor/short-default-mission-aed7` (`1b71bc0`).
-Where the [integration plan](plans/rl_integration_plan.md) still differs from
-the code, this page says so and follows the code.
+It follows the code on `main` (refresh the pin when behaviour on this page
+changes). Where the [integration plan](plans/rl_integration_plan.md) still
+differs from the code, this page says so and follows the code.
 
 Related pages: the ROS contract in [rl_interface.md](rl_interface.md), the
 container diagram in [architecture.md](architecture.md), the plan in
@@ -43,9 +43,10 @@ The shell is:
   `predict` a policy. It is wired only to the air Gymnasium adapter
   (`GymnasiumLandingEnv`). The ground adapter (`GymnasiumTouchdownEnv`)
   exists, but there is no matching PPO wrapper for it yet.
-  `PPO.load` deserializes pickle: pass `approvals=` (an `APPROVED.json`)
-  into `LandingPPOAgent.load` for any untrusted zip; omit it only for
-  trusted local training save/load.
+  `PPO.load` deserializes pickle. `LandingPPOAgent.load` requires an
+  `APPROVED.json` next to the zip by default (or `approvals=`). Pass
+  `allow_unapproved=True` only for trusted local training save/load on the
+  machine that just wrote the weights.
 - That wrapper still needs a simulator `LandingBackend`. None is bundled.
   Running `agent.py` as a script only prints that training is not started.
 

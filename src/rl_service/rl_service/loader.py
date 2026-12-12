@@ -102,9 +102,7 @@ def load_policy(policy_dir: str | Path, approvals: str | Path | None = None) -> 
     root_resolved = root.resolve()
     artifact = (root / manifest["artifact"]).resolve()
     if not artifact.is_relative_to(root_resolved):
-        raise PolicyLoadError(
-            f"{manifest['artifact']!r}: artifact path escapes policy directory {root_resolved}"
-        )
+        raise PolicyLoadError(f"{manifest['artifact']!r}: artifact path escapes policy directory {root_resolved}")
     if not artifact.is_file():
         raise PolicyLoadError(f"artifact not found: {artifact}")
     digest = sha256_file(artifact)
