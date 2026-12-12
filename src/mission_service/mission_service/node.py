@@ -75,6 +75,7 @@ from .model import (
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
 from .sim_time import replayed_sim_tick, sim_time_overrides
+from .reset_outcome import actions_for_reset_failure
 from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 log = get_logger("node")
@@ -541,8 +542,7 @@ class MissionNode(Node):  # type: ignore[misc]
                 with self.lock:
                     # No new process. Drop the latch so a still-living PX4 is
                     # flown again instead of being treated as a fresh boot.
-                    self.sm._reset_latched = False
-                    self.sm.link_lost_since = None
+                    self.sm.cancel_reset()
                     self.last_status_rx = time.monotonic()
                     self.snap.link_ok = True
                     self.snap.ground_setup_ok = saved_setup
@@ -589,6 +589,13 @@ class MissionNode(Node):  # type: ignore[misc]
             resp.success = False
             resp.message = "TIMEOUT"
             with self.lock:
+                # Pad never became ready after shutdown. Clear the latch so a
+                # later reset is not stuck BUSY; keep defer_arm (see finally).
+                acts = actions_for_reset_failure("TIMEOUT")
+                if acts.clear_latch:
+                    self.sm.cancel_reset()
+                if acts.clear_require_mavlink_home:
+                    self._require_mavlink_home = False
                 event(
                     log,
                     "training_reset",
@@ -611,8 +618,10 @@ class MissionNode(Node):  # type: ignore[misc]
                 self._reset_inflight = False
                 self._reset_block_status = False
                 if not resp.success:
-                    self.sm.defer_arm = False
-                    self.sm._arm_release_ticks = 0
+                    acts = actions_for_reset_failure(resp.message or "FAILED")
+                    if acts.clear_defer_arm:
+                        self.sm.defer_arm = False
+                        self.sm._arm_release_ticks = 0
 
     def _pad_distances(self) -> tuple[float | None, float | None]:
         snap = self.snap

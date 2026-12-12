@@ -719,3 +719,21 @@ def test_reset_from_disarmed_is_not_a_refusal(cfg):
     sm.step(down)
     assert sm.state == S.DISARMED
     _reset_then_restore(sm, down, 5.0)
+
+
+def test_cancel_reset_allows_another_accepted_request(cfg):
+    """Wall-clock reset TIMEOUT must clear the latch or every later reset is BUSY."""
+    sm = sm_factory(cfg)
+    assert sm.request_reset() == "accepted"
+    assert sm.request_reset() == "BUSY"
+    sm.cancel_reset()
+    assert sm.request_reset() == "accepted"
+
+
+def test_cancel_reset_keeps_defer_arm(cfg):
+    """TIMEOUT cleanup must not release the arm lock while the pad is half-ready."""
+    sm = sm_factory(cfg)
+    sm.defer_arm = True
+    assert sm.request_reset() == "accepted"
+    sm.cancel_reset()
+    assert sm.defer_arm is True

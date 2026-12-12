@@ -248,6 +248,17 @@ class MissionStateMachine:
         self.rl_in_control = False
         return "accepted"
 
+    def cancel_reset(self) -> None:
+        """Drop the training-reset latch so a later ``request_reset`` can accept.
+
+        Used when a reset attempt ends without a live aircraft to treat as a
+        fresh boot (FAILED call, or wall-clock TIMEOUT waiting for ready).
+        Does not touch ``defer_arm``: TIMEOUT leaves the arm lock held so
+        preflight cannot arm a half-ready pad.
+        """
+        self._reset_latched = False
+        self.link_lost_since = None
+
     def runway_coords(self, snap: VehicleSnapshot) -> geo.RunwayCoordinates:
         lt = self.cfg.landing_target
         td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
