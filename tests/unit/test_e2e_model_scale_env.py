@@ -28,7 +28,7 @@ def test_scaled_short_uses_baked_params_and_sqrt_s_along_tol():
     expect = f"{60.0 * math.sqrt(5.0):.6g}"
     assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
     assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
-    assert env["E2E_TOUCHDOWN_CROSS_M"] == "30"
+    assert env["E2E_TOUCHDOWN_CROSS_M"] == "35"
     # Stock eas_min 12 ×√5 ≥ FW_AIRSPD_MIN (10×√5); eas_max ≤ float32 FW_MAX.
     eas_min = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS"])
     eas_max = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS"])

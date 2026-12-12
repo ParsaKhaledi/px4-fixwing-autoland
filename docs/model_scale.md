@@ -12,7 +12,7 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
 | Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
 | Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
-| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 60·√S |
+| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 60·√S; cross 35 m |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
 and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
