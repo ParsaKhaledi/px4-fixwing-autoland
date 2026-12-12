@@ -173,6 +173,19 @@ def apply_post_autotune_flight_gains(
     return out
 
 
+def geometric_flight_gains(*, scale: float) -> dict[str, float]:
+    """S=1 live ×S P/I with S=1 FF/TC/yaw — used when live Autotune cannot finish.
+
+    Soft bake @98f1d34 at S=5 still amp-timed out after trim-relative wait and
+    RMAX=10. Soft CI then falls back to this set and reports Autotune blocked
+    rather than widening touchdown grades.
+    """
+    return apply_post_autotune_flight_gains(
+        {name: 0.01 for name in _S1_LIVE_RATE_GAINS},
+        scale=scale,
+    )
+
+
 def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
     """Return (climb_alt_m, min_airspeed_mps, hold_settle_s) for MODEL_SCALE.
 

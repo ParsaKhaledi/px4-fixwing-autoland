@@ -239,6 +239,15 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
     assert (c1, a1, s1) == (30.0, 13.5, 10.0)
 
 
+def test_geometric_flight_gains_match_s1_x_s_floor():
+    from scripts.model_scale.autotune_runner import geometric_flight_gains
+
+    g = geometric_flight_gains(scale=5.0)
+    assert g["FW_RR_P"] == pytest.approx(0.158296376467 * 5.0)
+    assert g["FW_RR_FF"] == pytest.approx(0.654994606972)
+    assert g["FW_YR_P"] == pytest.approx(1.3)
+
+
 def test_post_autotune_flight_gains_floor_soft_sysid_p():
     from scripts.model_scale.autotune_runner import apply_post_autotune_flight_gains
 
