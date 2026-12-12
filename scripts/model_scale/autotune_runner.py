@@ -390,11 +390,7 @@ def run_autotune_episode(
             break
         # APPLY=1: identification done ("Autotune finished successfully") but
         # gains are not PARAM_SET until disarm → COMPLETE@100%.
-        if (
-            (not disarmed_for_apply)
-            and (not prog.done)
-            and prog.percent >= _AUTOTUNE_WAIT_FOR_DISARM_PERCENT
-        ):
+        if (not disarmed_for_apply) and (not prog.done) and prog.percent >= _AUTOTUNE_WAIT_FOR_DISARM_PERCENT:
             link.disarm()
             disarmed_for_apply = True
         if time.monotonic() >= deadline:
