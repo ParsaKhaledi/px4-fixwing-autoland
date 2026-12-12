@@ -435,7 +435,12 @@ class PymavlinkAutotuneLink:
         Autotune excitation only mixes when attitude control is active in Hold.
         """
         assert self._conn is not None
-        if not (math.isfinite(self._last_lat_deg) and math.isfinite(self._last_lon_deg) and math.isfinite(self._last_alt_amsl_m)):
+        have_fix = (
+            math.isfinite(self._last_lat_deg)
+            and math.isfinite(self._last_lon_deg)
+            and math.isfinite(self._last_alt_amsl_m)
+        )
+        if not have_fix:
             raise AutotuneError("set_hold requires a GLOBAL_POSITION_INT fix from wait_airborne")
         params = encode_hold_reposition_params(
             lat_deg=self._last_lat_deg,
