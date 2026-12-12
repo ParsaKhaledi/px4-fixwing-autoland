@@ -37,11 +37,23 @@ AUTOTUNE_GAIN_NAMES: tuple[str, ...] = (
     "FW_P_TC",
 )
 
-# PX4 custom mode encoding for set_mode (base_mode | custom_mode).
-# MAIN_MODE_AUTO=4, SUB_MODE_AUTO_TAKEOFF=2, SUB_MODE_AUTO_LOITER=3 (Hold).
+# PX4 VehicleCommand DO_SET_MODE (same layout as mission_service):
+# param1 = MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, param2 = main, param3 = sub.
+# Do NOT pack main/sub into a uint32 custom_mode float — that yields
+# "Unsupported main mode" on SITL (scale-bake CI).
+_MAV_MODE_FLAG_CUSTOM_MODE_ENABLED = 1.0
 _PX4_CUSTOM_MAIN_AUTO = 4
 _PX4_CUSTOM_SUB_TAKEOFF = 2
 _PX4_CUSTOM_SUB_LOITER = 3
+
+
+def encode_px4_set_mode_params(*, main_mode: int, sub_mode: int) -> tuple[float, float, float]:
+    """Return (param1, param2, param3) for MAV_CMD_DO_SET_MODE on PX4."""
+    return (
+        _MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+        float(main_mode),
+        float(sub_mode),
+    )
 
 
 class AutotuneError(RuntimeError):
@@ -459,9 +471,9 @@ class PymavlinkAutotuneLink:
 
     def _set_px4_mode(self, main_mode: int, sub_mode: int) -> None:
         assert self._conn is not None
-        custom = (main_mode << 16) | (sub_mode << 24)
-        # MAV_CMD_DO_SET_MODE = 176; base_mode 1 = CUSTOM_MODE_ENABLED
-        self._command_long(176, 1.0, float(custom))
+        # MAV_CMD_DO_SET_MODE = 176 — match mission_service VehicleCommand layout.
+        p1, p2, p3 = encode_px4_set_mode_params(main_mode=main_mode, sub_mode=sub_mode)
+        self._command_long(176, p1, p2, p3)
 
 
 def run_live_autotune(

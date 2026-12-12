@@ -10,6 +10,7 @@ from scripts.model_scale.autotune_runner import (
     AutotuneError,
     AutotuneProgress,
     FakeAutotuneLink,
+    encode_px4_set_mode_params,
     interpret_command_ack,
     run_autotune_episode,
     run_dual_speed_bake,
@@ -139,3 +140,10 @@ def test_dual_speed_bake_keeps_one_x_on_divergence():
 
 def test_autotune_command_constant_unchanged():
     assert MAV_CMD_DO_AUTOTUNE_ENABLE == 212
+
+
+def test_encode_px4_set_mode_matches_mission_service_vehicle_command():
+    # CI scale-bake logged "Unsupported main mode" when custom_mode was packed
+    # into param2 as float(int). PX4 VehicleCommand wants main/sub as param2/3.
+    assert encode_px4_set_mode_params(main_mode=4, sub_mode=2) == (1.0, 4.0, 2.0)
+    assert encode_px4_set_mode_params(main_mode=4, sub_mode=3) == (1.0, 4.0, 3.0)
