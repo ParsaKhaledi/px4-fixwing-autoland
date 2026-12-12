@@ -1954,9 +1954,9 @@
     "semantic_hash": ""
   },
   "scripts/model_scale/autotune_runner.py": {
-    "mtime": 1797106565.9467895,
-    "seen": 1797106571.4364533,
-    "ast_hash": "3f971adc6f1c4c69532c8ad09998307e",
+    "mtime": 1797107748.0201886,
+    "seen": 1797107751.6163127,
+    "ast_hash": "021c73f1f40e5940bfdbae59b518b6eb",
     "semantic_hash": ""
   },
   "scripts/model_scale/bake.py": {
@@ -2068,15 +2068,15 @@
     "semantic_hash": ""
   },
   "tests/unit/test_model_scale_autotune_runner.py": {
-    "mtime": 1797106565.7507799,
-    "seen": 1797106571.4365394,
-    "ast_hash": "9e5897ea35a4ff806ed001b786901131",
+    "mtime": 1797107748.0201886,
+    "seen": 1797107751.6164024,
+    "ast_hash": "fa74b1b412dfc614dc0f392959bb5a63",
     "semantic_hash": ""
   },
   "docs/model_scale.md": {
-    "mtime": 1797106561.7904968,
-    "seen": 1797106571.4366703,
-    "ast_hash": "d80122ab064ae49d1859b20d6e641452",
+    "mtime": 1797107744.6398647,
+    "seen": 1797107751.6165364,
+    "ast_hash": "49dd90c6464214d762cd03272a4b2b66",
     "semantic_hash": ""
   },
   "scripts/model_scale/service.py": {

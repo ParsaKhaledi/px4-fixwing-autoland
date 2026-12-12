@@ -89,14 +89,12 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
 
 
 def test_run_autotune_episode_disarms_at_wait_for_disarm_95():
-    # Soft bake @bbbcb60: FW_AT_APPLY=1 → STATE_WAIT_FOR_DISARM (95%) while
-    # still armed; PX4 logged "finished successfully" but runner timed out at
-    # max_seen=95% because it waited for 100% before disarming.
+    # Soft bake @bbbcb60/@c9feec2: FW_AT_APPLY=1 → WAIT_FOR_DISARM (95%).
+    # Force-disarm saves gains; do not ENABLE-poll for 100% (restarts Autotune).
     link = FakeAutotuneLink(
         progress_sequence=[
             AutotuneProgress(done=False, failed=False, percent=20),
             AutotuneProgress(done=False, failed=False, percent=95),
-            AutotuneProgress(done=True, failed=False, percent=100),
         ],
         gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
     )
@@ -113,8 +111,7 @@ def test_run_autotune_episode_disarms_at_wait_for_disarm_95():
         "enable_autotune",
         "poll",
         "poll",
-        "disarm",  # force disarm at 95% so PX4 can save + COMPLETE
-        "poll",
+        "disarm",
         "dump_gains",
     ]
     assert link.actions.count("disarm") == 1

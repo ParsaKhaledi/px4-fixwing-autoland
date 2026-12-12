@@ -355,7 +355,7 @@ def run_autotune_episode(
     For MODEL_SCALE>1, stock rate P/I are seeded ×S so Autotune can excite the
     heavier plant (otherwise axis timeout → verification FAIL at 0%).
     With FW_AT_APPLY=1, progress sticks at 95% (WAIT_FOR_DISARM) until a force
-    disarm; the episode disarms then, polls to ACCEPTED@100%, and dumps gains.
+    disarm; the episode disarms then and dumps gains (no further ENABLE polls).
     """
     link.wait_heartbeat()
     link.prepare_autotune_params()
@@ -381,6 +381,11 @@ def run_autotune_episode(
         if (not prog.done) and (not prog.failed) and prog.percent >= _AUTOTUNE_MIN_ACTIVE_PERCENT:
             saw_active = True
         if prog.failed:
+            # After APPLY=1 disarm, COMPLETE lasts ~2s then IDLE; further
+            # DO_AUTOTUNE_ENABLE polls restart Autotune on a falling airframe
+            # and ACK FAIL@0%. Gains were already saveGainsToParams()'d.
+            if disarmed_for_apply and max_seen >= _AUTOTUNE_WAIT_FOR_DISARM_PERCENT:
+                break
             raise AutotuneError(f"Autotune failed at {prog.percent}% (max_seen={max_seen}%)")
         if prog.done:
             if not saw_active:
@@ -389,10 +394,15 @@ def run_autotune_episode(
                 )
             break
         # APPLY=1: identification done ("Autotune finished successfully") but
-        # gains are not PARAM_SET until disarm → COMPLETE@100%.
+        # gains PARAM_SET only on disarm. Do not keep ENABLE-polling for 100%:
+        # COMPLETE→IDLE is a short window and the next poll restarts Autotune
+        # (soft bake @c9feec2 speed 4: finished → disarm → idle → restart → FAIL).
         if (not disarmed_for_apply) and (not prog.done) and prog.percent >= _AUTOTUNE_WAIT_FOR_DISARM_PERCENT:
             link.disarm()
             disarmed_for_apply = True
+            if poll_interval_s > 0:
+                time.sleep(max(poll_interval_s, 1.0))
+            break
         if time.monotonic() >= deadline:
             raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s (max_seen={max_seen}%)")
         if poll_interval_s > 0:

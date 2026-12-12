@@ -84,9 +84,11 @@ before accepting done — otherwise the bake fails instead of dumping stock
 
 Prep sets `FW_AT_APPLY=1` (apply after disarm) so SITL skips the in-air
 stability test. That parks Autotune in `STATE_WAIT_FOR_DISARM` at **95%**
-after “Autotune finished successfully”; PX4 only saves gains and reports
-`ACCEPTED`@100% once the vehicle is disarmed. The runner therefore
-**force-disarms at ≥95%**, keeps polling to 100%, then dumps `FW_*` params.
+after “Autotune finished successfully”; PX4 saves gains on disarm. The
+runner **force-disarms at ≥95%** and dumps `FW_*` immediately — it does
+**not** keep ENABLE-polling for `ACCEPTED`@100%, because COMPLETE→IDLE is
+only ~2 s and the next poll would restart Autotune on a falling airframe
+(axis timeout → FAIL@0%).
 
 Live episodes seed rate P/I ×`S` when `S>1` (stock 4003 gains are too soft
 on an S³-mass / S⁵-inertia plant), wait for altitude and airspeed after
