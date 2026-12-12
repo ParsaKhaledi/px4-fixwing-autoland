@@ -120,6 +120,22 @@ def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, 
     return out
 
 
+def prepare_autotune_params() -> dict[str, float]:
+    """PX4 params that make FW Autotune sysid more likely to finish in SITL.
+
+    Lower rate caps ease amplitude detection; linear sine sweep is the
+    recommended excitation; apply-after-disarm skips the in-air gain test.
+    """
+    return {
+        "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
+        "FW_AT_SYSID_TIME": 15.0,
+        "FW_AT_APPLY": 1.0,  # apply after disarm
+        "FW_R_RMAX": 45.0,
+        "FW_P_RMAX_POS": 45.0,
+        "FW_P_RMAX_NEG": 45.0,
+    }
+
+
 class AutotuneError(RuntimeError):
     """Autotune sequence failed or timed out."""
 
@@ -152,6 +168,8 @@ class AutotuneLink(Protocol):
     """Public seam for one Autotune episode (fake or live pymavlink)."""
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None: ...
+
+    def prepare_autotune_params(self) -> None: ...
 
     def seed_flyability_gains(self, scale: float) -> None: ...
 
@@ -191,6 +209,9 @@ class FakeAutotuneLink:
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
         self.actions.append("wait_heartbeat")
+
+    def prepare_autotune_params(self) -> None:
+        self.actions.append("prepare_autotune_params")
 
     def seed_flyability_gains(self, scale: float) -> None:
         self.actions.append(f"seed_flyability_gains:{float(scale)}")
@@ -308,6 +329,7 @@ def run_autotune_episode(
     heavier plant (otherwise axis timeout → verification FAIL at 0%).
     """
     link.wait_heartbeat()
+    link.prepare_autotune_params()
     link.seed_flyability_gains(scale)
     link.arm()
     link.takeoff(climb_alt_m)
@@ -322,12 +344,14 @@ def run_autotune_episode(
     link.enable_autotune()
     deadline = time.monotonic() + timeout_s
     saw_active = False
+    max_seen = 0
     while True:
         prog = link.poll_autotune_progress()
+        max_seen = max(max_seen, int(prog.percent))
         if (not prog.done) and (not prog.failed) and prog.percent >= _AUTOTUNE_MIN_ACTIVE_PERCENT:
             saw_active = True
         if prog.failed:
-            raise AutotuneError(f"Autotune failed at {prog.percent}%")
+            raise AutotuneError(f"Autotune failed at {prog.percent}% (max_seen={max_seen}%)")
         if prog.done:
             if not saw_active:
                 raise AutotuneError(
@@ -335,7 +359,7 @@ def run_autotune_episode(
                 )
             break
         if time.monotonic() >= deadline:
-            raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s")
+            raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s (max_seen={max_seen}%)")
         if poll_interval_s > 0:
             time.sleep(poll_interval_s)
     gains = link.dump_gains(gain_names)
@@ -415,6 +439,11 @@ class PymavlinkAutotuneLink:
             if msg is not None and msg.get_srcSystem() == self.target_system:
                 return
         raise AutotuneError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
+
+    def prepare_autotune_params(self) -> None:
+        """Write sysid-friendly Autotune / rate-cap params before takeoff."""
+        for name, value in prepare_autotune_params().items():
+            self._param_set(name, value)
 
     def seed_flyability_gains(self, scale: float) -> None:
         """Boost stock rate P/I ×S before takeoff so Autotune can excite S>1 plants."""
@@ -537,8 +566,6 @@ class PymavlinkAutotuneLink:
                 progress=int(msg.progress),
             )
             if selected is not None:
-                if selected.failed:
-                    raise AutotuneError(f"Autotune ACK failed result={int(msg.result)} progress={int(msg.progress)}%")
                 return selected
         return AutotuneProgress(done=False, failed=False, percent=0)
 

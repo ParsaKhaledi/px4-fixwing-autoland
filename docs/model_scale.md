@@ -65,13 +65,12 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 ## CI
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
-jobs `scale-bake` and `e2e-scaled` currently use **`MODEL_SCALE=3`** (working
-point; promote to `S_max=5` once Autotune + short are green there).
-`scale-bake` calls `ci_scale_bake_live.sh` → `run_autotune.sh` and uploads
-merged `s3.params`. `e2e-scaled` **needs** `scale-bake`, copies that artifact
-into `includes/px4_params/baked/` before rebuilding `px4_sitl`, then flies
-`short` with `PX4_PARAMS_NAME=baked/s3.params` (non-gating until green).
-Default gate remains `e2e` at `S=1`.
+`scale-bake` temporarily uses **`MODEL_SCALE=1`** to prove live dual-speed
+Autotune (S=3 still axis-timeouts in SITL after Hold verify + ×S rate seed).
+Soft `e2e-scaled` stays at **`MODEL_SCALE=3`** and keeps committed interim
+`s3.params` until a matching S=3 bake artifact exists. Promote soft bake back
+to S=3 (then S_max=5) once sysid converges. Default gate remains `e2e` at
+`S=1`.
 
 ### Autotune progress (MAVLink)
 

@@ -16,6 +16,7 @@ from scripts.model_scale.autotune_runner import (
     flyability_seed_gains,
     flyability_seed_multiplier,
     interpret_command_ack,
+    prepare_autotune_params,
     run_autotune_episode,
     run_dual_speed_bake,
     select_autotune_ack,
@@ -67,6 +68,7 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
     gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=10.0, scale=3.0)
     assert link.actions == [
         "wait_heartbeat",
+        "prepare_autotune_params",
         "seed_flyability_gains:3.0",
         "arm",
         "takeoff:30.0",
@@ -184,3 +186,12 @@ def test_flyability_seed_scales_rate_p_gains_for_large_s():
     assert seeded["FW_PR_P"] == pytest.approx(2.7)
     assert seeded["FW_YR_P"] == pytest.approx(3.9)
     assert seeded["FW_RR_I"] == pytest.approx(2.1)
+
+
+def test_prepare_autotune_params_eases_sysid_targets():
+    # Lower rate caps + sine sweep so amp detection / sysid can finish in SITL.
+    p = prepare_autotune_params()
+    assert p["FW_AT_SYSID_TYPE"] == 1.0
+    assert p["FW_AT_SYSID_TIME"] >= 15.0
+    assert p["FW_R_RMAX"] <= 45.0
+    assert p["FW_AT_APPLY"] == 1.0  # after disarm; skip in-air test flake

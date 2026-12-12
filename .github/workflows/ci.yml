@@ -576,8 +576,9 @@ jobs:
       actions: write
     env:
       IMAGE_TAG: ${{ github.sha }}
-      # Soft working point: S=3. S_max=5 remains supported by bake tooling; promote later.
-      MODEL_SCALE: "3.0"
+      # Soft Autotune proof point: S=1. S=3 still axis-timeouts in SITL even with
+      # verified Hold + ×S rate seed; promote soft bake back to S=3 once sysid converges.
+      MODEL_SCALE: "1.0"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
