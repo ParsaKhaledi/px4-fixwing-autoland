@@ -65,12 +65,11 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 ## CI
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
-`scale-bake` at **`MODEL_SCALE=1`** proved live dual-speed Autotune on
-`12fef33` (`prefer_four_x`, no divergence); committed `s1.params` holds the
-preferred 4× gains. Soft `e2e-scaled` stays at **`MODEL_SCALE=3`** on interim
-`s3.params` until a matching S=3 live bake exists (S=3 still axis-timeouts
-after Hold verify + ×S seed). Promote soft bake to S=3 (then S_max=5) next.
-Default gate remains `e2e` at `S=1`.
+`scale-bake` runs at **`MODEL_SCALE=3`** and seeds rate P/I from proven live
+S=1 gains ×S (plus longer SYSID / lower RMAX). Soft `e2e-scaled` at S=3
+consumes the bake artifact when present. S=1 live gains remain committed in
+`s1.params`. Next after S=3: soft bake at S_max=5. Default gate remains
+`e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)
 

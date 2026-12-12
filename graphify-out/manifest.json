@@ -1,8 +1,8 @@
 {
   ".github/workflows/ci.yml": {
-    "mtime": 1797102710.5176535,
-    "seen": 1797106571.4363978,
-    "ast_hash": "0d98e4d2155b556a17eb413b676536a1",
+    "mtime": 1797110103.330929,
+    "seen": 1797110110.7454612,
+    "ast_hash": "9bd83ffd7a0a057c7d49be01e8627572",
     "semantic_hash": ""
   },
   ".hadolint.yaml": {
@@ -1954,9 +1954,9 @@
     "semantic_hash": ""
   },
   "scripts/model_scale/autotune_runner.py": {
-    "mtime": 1797107748.0201886,
-    "seen": 1797107751.6163127,
-    "ast_hash": "021c73f1f40e5940bfdbae59b518b6eb",
+    "mtime": 1797110099.1946588,
+    "seen": 1797110110.74552,
+    "ast_hash": "2cc20f0c216ec2aebbb6431e32a61fa1",
     "semantic_hash": ""
   },
   "scripts/model_scale/bake.py": {
@@ -2068,15 +2068,15 @@
     "semantic_hash": ""
   },
   "tests/unit/test_model_scale_autotune_runner.py": {
-    "mtime": 1797107748.0201886,
-    "seen": 1797107751.6164024,
-    "ast_hash": "fa74b1b412dfc614dc0f392959bb5a63",
+    "mtime": 1797110108.0269616,
+    "seen": 1797110110.7456071,
+    "ast_hash": "152dbaec8864a4362df8162d48a50a61",
     "semantic_hash": ""
   },
   "docs/model_scale.md": {
-    "mtime": 1797107744.6398647,
-    "seen": 1797107751.6165364,
-    "ast_hash": "49dd90c6464214d762cd03272a4b2b66",
+    "mtime": 1797110104.2349558,
+    "seen": 1797110110.7457383,
+    "ast_hash": "9e3360e6fea315fdfb60aa99bff4841a",
     "semantic_hash": ""
   },
   "scripts/model_scale/service.py": {
@@ -2086,9 +2086,9 @@
     "semantic_hash": ""
   },
   "scripts/run_autotune.sh": {
-    "mtime": 1797098136.1005957,
-    "seen": 1797098148.4957333,
-    "ast_hash": "e699ca5db979c5f5b57d2c600819f491",
+    "mtime": 1797110105.862978,
+    "seen": 1797110110.7455332,
+    "ast_hash": "cc35b770324aaa81c31b71096d8aadf2",
     "semantic_hash": ""
   },
   "tests/unit/test_model_scale_autotune_service.py": {
@@ -2137,6 +2137,24 @@
     "mtime": 1797096956.9037437,
     "seen": 1797096973.028967,
     "ast_hash": "b5b4ad3fc8f3c249fec17306a387c5ec",
+    "semantic_hash": ""
+  },
+  "includes/px4_params/baked/s1-gains-1x.json": {
+    "mtime": 1797108766.6211314,
+    "seen": 1797110110.7454855,
+    "ast_hash": "8aa822e1c19f90b587760c3609176504",
+    "semantic_hash": ""
+  },
+  "includes/px4_params/baked/s1-gains-4x.json": {
+    "mtime": 1797108766.6211314,
+    "seen": 1797110110.7454872,
+    "ast_hash": "de2b47319c77eb6828ab0e73418b7905",
+    "semantic_hash": ""
+  },
+  "includes/px4_params/baked/s1.gains.provenance.json": {
+    "mtime": 1797108766.62513,
+    "seen": 1797110110.7454882,
+    "ast_hash": "dcd21c1cbd573288bfa700ee65ddbe5c",
     "semantic_hash": ""
   }
 }

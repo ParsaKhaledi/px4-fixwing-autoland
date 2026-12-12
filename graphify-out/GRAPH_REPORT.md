@@ -1,17 +1,17 @@
 # Graph Report - px4-fixwing-autoland  (2026-12-12)
 
 ## Corpus Check
-- 186 files · ~190,261 words
+- 189 files · ~190,615 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 48 file(s) not represented in the graph (top: (none) 9, .sdf 8, .params 7)
 
 ## Summary
-- 2567 nodes · 5425 edges · 176 communities (150 shown, 26 thin omitted)
+- 2567 nodes · 5424 edges · 176 communities (150 shown, 26 thin omitted)
 - Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 414 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c9feec29`
+- Built from commit: `d080ee63`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -190,8 +190,8 @@
 3. `run_closed_loop()` - 40 edges
 4. `LandingEnv` - 37 edges
 5. `event()` - 37 edges
-6. `MissionNode` - 31 edges
-7. `with` - 31 edges
+6. `with` - 31 edges
+7. `MissionNode` - 31 edges
 8. `to_loiter()` - 30 edges
 9. `grade()` - 27 edges
 10. `environment` - 26 edges
@@ -814,7 +814,7 @@ Cohesion: 0.50
 Nodes (3): fit_circle(), loiter_checks(), test_fit_circle()
 
 ## Knowledge Gaps
-- **13 isolated node(s):** `px4_fw_rl_landing_sim`, `MODEL_SCALE`, `PX4_SIM_SPEED_FACTOR`, `MODEL_SCALE`, `PATH` (+8 more)
+- **13 isolated node(s):** `MODEL_SCALE`, `PX4_PARAM_UXRCE_DDS_AG_IP`, `PATH`, `PX4_GZ_STANDALONE`, `GZ_SIM_RESOURCE_PATH` (+8 more)
   These have ≤1 connection - possible missing edges. (Counts symbols only; 1109 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **26 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -822,15 +822,15 @@ Nodes (3): fit_circle(), loiter_checks(), test_fit_circle()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `jobs` to `ci.yml`, `e2e`, `test_e2e_sitl.py`, `e2e-scaled`, `px4_sitl`, `lint`?**
-  _High betweenness centrality (0.054) - this node is a cross-community bridge._
+  _High betweenness centrality (0.057) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `VehicleSnapshot` (e.g. with `apply_airspeed()` and `apply_attitude()`) actually correct?**
   _`VehicleSnapshot` has 13 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `px4_fw_rl_landing_sim`, `MODEL_SCALE`, `PX4_SIM_SPEED_FACTOR` to the rest of the system?**
+- **What connects `MODEL_SCALE`, `PX4_PARAM_UXRCE_DDS_AG_IP`, `PATH` to the rest of the system?**
   _13 weakly-connected nodes found - possible missing edges._
 - **Should `rl_land_spike.py` be split into smaller, more focused modules?**
   _Cohesion score 0.05945945945945946 - nodes in this community are weakly interconnected._
-- **Why does `with` connect `args` to `lint`, `e2e_mode`?**
-  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **Why does `LandingEnv` connect `LandingEnv` to `test_rl_agent_core.py`, `agent.py`, `e2e_runner.py`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `MissionStateMachine` (e.g. with `run_closed_loop()` and `RunResult`) actually correct?**
   _`MissionStateMachine` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `math` be split into smaller, more focused modules?**

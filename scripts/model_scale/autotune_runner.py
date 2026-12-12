@@ -91,49 +91,93 @@ def decode_px4_custom_mode(custom_mode: int) -> tuple[int, int]:
     return main_mode, sub_mode
 
 
-# Rate loop P/I terms to boost before Autotune on S>1 (stock airframe gains on an
-# S³-mass / S⁵-inertia plant are too soft → axis timeout → STATE_FAIL).
+# Rate loop terms to seed before Autotune on S>1 (stock airframe gains on an
+# S³-mass / S⁵-inertia plant are too soft → amplitude detection timeout).
 _FLYABILITY_SEED_GAIN_NAMES: tuple[str, ...] = (
     "FW_RR_P",
     "FW_RR_I",
+    "FW_RR_FF",
     "FW_PR_P",
     "FW_PR_I",
+    "FW_PR_FF",
     "FW_YR_P",
     "FW_YR_I",
+    "FW_YR_FF",
+    "FW_R_TC",
+    "FW_P_TC",
 )
+
+# Proven live S=1 Autotune (CI prefer_four_x @12fef33 / d080ee6). Used as the
+# absolute seed base for S>1 so we do not depend on interim stock in s3/s5.
+_S1_LIVE_RATE_GAINS: dict[str, float] = {
+    "FW_PR_FF": 0.486003160477,
+    "FW_PR_I": 0.191314741969,
+    "FW_PR_P": 0.188714101911,
+    "FW_P_TC": 0.70656222105,
+    "FW_RR_FF": 0.654994606972,
+    "FW_RR_I": 0.18614500761,
+    "FW_RR_P": 0.158296376467,
+    "FW_R_TC": 0.851676285267,
+    "FW_YR_FF": 0.300000011921,
+    "FW_YR_I": 0.699999988079,
+    "FW_YR_P": 1.29999995232,
+}
 
 
 def flyability_seed_multiplier(scale: float) -> float:
-    """Return how much to boost stock rate P/I before Autotune at MODEL_SCALE."""
+    """Return how much to boost S=1 live rate P/I before Autotune at MODEL_SCALE.
+
+    Geometric scale softens angular accel ~1/S (M~S^4 with Froude V, I~S^5), so
+    rate P/I need about ×S for the same closed-loop bandwidth.
+    """
     s = float(scale)
     return 1.0 if s <= 1.0 else s
 
 
 def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, float]:
-    """Scale selected rate gains for flyability; leave others unchanged."""
+    """Build pre-Autotune rate gains for flyability at MODEL_SCALE.
+
+    For S>1, start from proven S=1 live gains (not whatever is on the vehicle /
+    interim bake): P/I ×S, FF/TC copied from S=1. ``base`` is kept for tests that
+    pass an explicit dict; when empty, ``_S1_LIVE_RATE_GAINS`` is used.
+    """
     mult = flyability_seed_multiplier(scale)
     if mult == 1.0:
         return dict(base)
-    out = dict(base)
+    ref = dict(_S1_LIVE_RATE_GAINS)
+    if base:
+        # Tests may pass a partial dict; fill missing keys from live S=1.
+        for name, value in base.items():
+            ref[name] = float(value)
+    out: dict[str, float] = {}
     for name in _FLYABILITY_SEED_GAIN_NAMES:
-        if name in out:
-            out[name] = float(out[name]) * mult
+        if name not in ref:
+            continue
+        value = float(ref[name])
+        if name.endswith("_P") or name.endswith("_I"):
+            out[name] = value * mult
+        else:
+            out[name] = value
     return out
 
 
-def prepare_autotune_params() -> dict[str, float]:
+def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
     """PX4 params that make FW Autotune sysid more likely to finish in SITL.
 
     Lower rate caps ease amplitude detection; linear sine sweep is the
     recommended excitation; apply-after-disarm skips the in-air gain test.
+    S>1 gets a longer sweep and a lower RMAX so 75%-of-RMAX is reachable.
     """
+    s = float(scale)
+    large = s > 1.0
+    rmax = 30.0 if large else 45.0
     return {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
-        "FW_AT_SYSID_TIME": 15.0,
+        "FW_AT_SYSID_TIME": 20.0 if large else 15.0,
         "FW_AT_APPLY": 1.0,  # apply after disarm
-        "FW_R_RMAX": 45.0,
-        "FW_P_RMAX_POS": 45.0,
-        "FW_P_RMAX_NEG": 45.0,
+        "FW_R_RMAX": rmax,
+        "FW_P_RMAX_POS": rmax,
+        "FW_P_RMAX_NEG": rmax,
     }
 
 
@@ -191,7 +235,7 @@ class AutotuneLink(Protocol):
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None: ...
 
-    def prepare_autotune_params(self) -> None: ...
+    def prepare_autotune_params(self, scale: float = 1.0) -> None: ...
 
     def seed_flyability_gains(self, scale: float) -> None: ...
 
@@ -232,8 +276,8 @@ class FakeAutotuneLink:
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
         self.actions.append("wait_heartbeat")
 
-    def prepare_autotune_params(self) -> None:
-        self.actions.append("prepare_autotune_params")
+    def prepare_autotune_params(self, scale: float = 1.0) -> None:
+        self.actions.append(f"prepare_autotune_params:{float(scale)}")
 
     def seed_flyability_gains(self, scale: float) -> None:
         self.actions.append(f"seed_flyability_gains:{float(scale)}")
@@ -358,7 +402,7 @@ def run_autotune_episode(
     disarm; the episode disarms then and dumps gains (no further ENABLE polls).
     """
     link.wait_heartbeat()
-    link.prepare_autotune_params()
+    link.prepare_autotune_params(scale=scale)
     link.seed_flyability_gains(scale)
     link.arm()
     link.takeoff(climb_alt_m)
@@ -486,18 +530,17 @@ class PymavlinkAutotuneLink:
                 return
         raise AutotuneError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
 
-    def prepare_autotune_params(self) -> None:
+    def prepare_autotune_params(self, scale: float = 1.0) -> None:
         """Write sysid-friendly Autotune / rate-cap params before takeoff."""
-        for name, value in prepare_autotune_params().items():
+        for name, value in prepare_autotune_params(scale=scale).items():
             self._param_set(name, value)
 
     def seed_flyability_gains(self, scale: float) -> None:
-        """Boost stock rate P/I ×S before takeoff so Autotune can excite S>1 plants."""
+        """Seed rate gains from live S=1 ×S before takeoff so Autotune can excite S>1 plants."""
         mult = flyability_seed_multiplier(scale)
         if mult == 1.0:
             return
-        current = self.dump_gains(_FLYABILITY_SEED_GAIN_NAMES)
-        seeded = flyability_seed_gains(current, scale=scale)
+        seeded = flyability_seed_gains({}, scale=scale)
         for name, value in seeded.items():
             self._param_set(name, value)
 
