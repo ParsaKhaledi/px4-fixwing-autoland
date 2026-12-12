@@ -48,6 +48,20 @@ def test_px4_crash_is_detected(monkeypatch, tmp_path):
     assert a.crashed == ["px4_sitl"]
 
 
+def test_rl_land_treats_rl_service_crash_as_infra(monkeypatch, tmp_path):
+    """e2e-rl must retry when rl_service exits uncleanly, not wait on the grader."""
+    monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        e2e_runner,
+        "compose",
+        FakeCompose(ps(e2e_grader=1, rl_service=2, px4_sitl=137), up_rc=1),
+    )
+    a = e2e_runner.run_attempt("rl_land", "rl_service", 10, {"E2E_MODE": "rl_land"})
+    assert "rl_service" in a.crashed
+    assert "rl_service" not in e2e_runner.core_services("short")
+    assert "rl_service" in e2e_runner.core_services("rl_land")
+
+
 def test_timeout_and_world_reset(monkeypatch, tmp_path):
     fake = FakeCompose("", up_timeout=True)
     monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)

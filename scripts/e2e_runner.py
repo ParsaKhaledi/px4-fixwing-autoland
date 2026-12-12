@@ -57,6 +57,18 @@ RL_LAND_PARAMS_NAME = "gps_only_fw_rl_land.params"
 NOMINAL_TAKEOVER_DELAY_S = 80.0
 
 
+def core_services(mode: str) -> tuple[str, ...]:
+    """Services whose unclean exit is an infrastructure retry, not a soft grade fail.
+
+    ``rl_land`` also watches ``rl_service`` (policy load exit 2, mid-flight
+    crash). Other modes leave it out so a scaled-to-zero or absent container
+    is not treated as a crash.
+    """
+    if mode == "rl_land":
+        return CORE + ("rl_service",)
+    return CORE
+
+
 @dataclass
 class Attempt:
     run_id: str
@@ -186,7 +198,7 @@ def run_attempt(mode: str, scenario: str, timeout_s: float, base_env: dict[str, 
     (run_dir / "compose.log").write_text(logs, encoding="utf-8")
     (run_dir / "exit_codes.json").write_text(json.dumps(codes, indent=2), encoding="utf-8")
     compose("down", "-v", "--remove-orphans", env=env)
-    crashed = [s for s in CORE if codes.get(s, 0) not in (0, 137, 143)]  # 137/143 = stopped by compose
+    crashed = [s for s in core_services(mode) if codes.get(s, 0) not in (0, 137, 143)]  # 137/143 = stopped by compose
     if "e2e_grader" not in codes and not timed_out:
         crashed.append("e2e_grader_missing")
     log("attempt_end", run_id=run_id, grader_rc=grader_rc, crashed=crashed, timed_out=timed_out)
