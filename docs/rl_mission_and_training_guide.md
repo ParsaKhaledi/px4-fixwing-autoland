@@ -517,10 +517,11 @@ python3 evaluate.py --backend kinematic
 python3 evaluate.py --backend sitl
 ```
 
-`rl_service` (also not built) would load an approved policy pair and, from
-`landing_phase`, choose the air or ground network, map the action, and
-publish `RlCommand`. An unapproved hash should exit with code 2. There is
-no random-init path in the image, by design.
+`rl_service` is in the tree and loads the hashed baseline artifact (or an
+approved PPO once the observation adapter exists). A learned air/ground
+pair that switches on a published `landing_phase` is still planned. An
+unapproved hash exits with code 2. There is no random-init path in the
+image, by design.
 
 ### 3.5 Acceptance gate (planned, before a policy may fly in merge CI)
 
@@ -558,24 +559,24 @@ These are the plan's CPU-only figures. Treat them as a planning range:
 | Item | Status |
 |---|---|
 | Mission state machine, `rl_gate`, Offboard stream, failsafes, fake RL, e2e grader | In the repo and used in CI |
-| `rl_landing_interfaces` (`RlObservation`, `RlCommand` with `pitch_rad`, handshake) | In the repo. Missing planned fields: `throttle`, `landing_phase`, height AGL, land-detector flags, reference path |
+| `rl_landing_interfaces` (`RlObservation`, `RlCommand` with `pitch_rad` / `throttle`, handshake) | In the repo. Missing planned fields: `landing_phase`, height AGL, land-detector flags, reference path |
 | `LandingEnv` / `GymnasiumLandingEnv` (C1–C3, C5) and `TouchdownEnv` (C4) | In `src/rl_agent`, covered by `scripts/ci_rl_unit.sh` |
-| Pitch boxes and rate limit, shared by the gate and the envs | In `pitch_limits.py` |
+| Pitch boxes and rate limit, shared by the gate and the envs | In `pitch_limits.py`; mission passes inferred phase into the gate |
 | Faster-than-realtime SITL at 4× with sim time | In the repo (v1.18 includes the gravity fix) |
-| SITL spike and `rl_land` Offboard-until-stop grader check | In the repo. The mission does not yet satisfy `rl_land` |
+| SITL spike and `rl_land` Offboard-until-stop grader check | In the repo; `e2e-rl` flies `rl_service` + `final_mode: rl_land` |
+| Mission `rl_land`, `RL_ROLLOUT`, stop-and-disarm, `gps_only_fw_rl_land.params` (`COM_DISARM_LAND -1`) | In the repo |
+| Deterministic baseline policy artifact + `rl_service` load/hash guard | In the repo (`src/rl_service`, `baseline_v1`). No learned `APPROVED.json` yet |
+| Forward `throttle_direct` with pitch from `RlCommand.throttle` | In the repo (`rl_gate` / `px4_bridge`) |
 | `src/rl_training`, air/ground dynamics, `sysid.py` | **Not present** (`tests/support/kinematic_mock.py` is only a contract-test stub) |
 | `train.py`, `evaluate.py`, `Px4SitlBackend` | **Not present** |
-| `rl_service` with a real policy, `APPROVED.json`, policy-hash guard | **Not present** |
-| Deterministic full-landing baseline (flare law, taxi PI, no throttle past the target) | **Not present**. `fake_rl.brain.guidance` is only a lookahead to the approach gate |
-| Mission `rl_land` phases, `RL_ROLLOUT`, per-phase gate, `safety_landing.py` | **Not present**. `final_mode: rl_full` only keeps Offboard until `landed` |
-| Forward `throttle_direct` from an `RlCommand.throttle` | **Not present** (`px4_bridge` always sends NaN) |
-| `COM_DISARM_LAND=-1` (mission disarms after a stop) | **Not done**. The param file has `COM_DISARM_LAND 2.0` |
+| Learned PPO in `APPROVED.json` flying merge-gating CI | **Not present** (baseline only) |
+| `safety_landing.py` / published `landing_phase` on `RlObservation` | **Not present** |
 | Simulated downward rangefinder (EKF stays GPS-only) | **Not present** |
 | Wheel brakes in the Gazebo model | Rejected unless you approve a sim-only override |
 
 Suggested next PR, when you want it: the training backend, sysid from
-existing ulogs, then `train.py` / `evaluate.py`. A parallel mission PR
-would add `rl_land` phases and the interface fields above.
+existing ulogs, then `train.py` / `evaluate.py`, then an approved learned
+policy. Interface work still owed: publish `landing_phase` on observations.
 
 ---
 

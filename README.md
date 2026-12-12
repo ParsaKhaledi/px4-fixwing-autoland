@@ -197,7 +197,7 @@ to `main`, and from `workflow_dispatch`.
 | `lint` | `scripts/ci_lint.sh` |
 | `unit` | `scripts/ci_unit.sh` |
 | `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
-| `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `e2e` | headless `short` dual-flight with one mid-run `/rl_landing/reset` (cpu + test). Other modes (`px4_land`, …) via `workflow_dispatch` |
 | `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 

@@ -264,6 +264,10 @@ class MissionStateMachine:
         self._reset_latched = False
         self.link_lost_since = None
 
+    def clear_ground_setup_request(self) -> None:
+        """Allow preflight to request ground setup again after a cancelled upload."""
+        self._ground_setup_requested = False
+
     def runway_coords(self, snap: VehicleSnapshot) -> geo.RunwayCoordinates:
         lt = self.cfg.landing_target
         td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
@@ -810,9 +814,8 @@ class MissionStateMachine:
             reason = f"RL_LOST:{self.last_reject_reason or 'SILENT'}"
             self._enter_failsafe_loiter(snap, now, reason, out)
             return
-        n, e = geo.global_to_local_ned(
-            snap.lat_deg, snap.lon_deg, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg
-        )
+        td_lat, td_lon = touchdown_latlon(cfg, snap.home_lat_deg, snap.home_lon_deg)
+        n, e = geo.global_to_local_ned(snap.lat_deg, snap.lon_deg, td_lat, td_lon)
         if math.hypot(n, e) > cfg.rl_interface.limits.geofence_radius_m:
             self._enter_failsafe_loiter(snap, now, "GEOFENCE", out)
             return
@@ -822,7 +825,7 @@ class MissionStateMachine:
                 out.append(
                     Px4Command(
                         CMD_DO_LAND_START,
-                        (0, 0, 0, 0, cfg.landing_target.lat_deg, cfg.landing_target.lon_deg, 0),
+                        (0, 0, 0, 0, td_lat, td_lon, 0),
                         "land_start",
                     )
                 )
@@ -1004,10 +1007,11 @@ class MissionStateMachine:
             and self._elapsed(now) > self.cfg.timeouts.offboard_switch_s
             and self._retry_due(now)
         ):
+            td_lat, td_lon = touchdown_latlon(self.cfg, snap.home_lat_deg, snap.home_lon_deg)
             out.append(
                 Px4Command(
                     CMD_DO_LAND_START,
-                    (0, 0, 0, 0, self.cfg.landing_target.lat_deg, self.cfg.landing_target.lon_deg, 0),
+                    (0, 0, 0, 0, td_lat, td_lon, 0),
                     "land_start_retry",
                 )
             )

@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from rl_service.baseline_policy import FINAL, FLARE, LEG, ROLLOUT, BaselineParams, BaselinePolicy
 from rl_service.client import HELLO, TAKEOVER, RlClient, StatusView
 from rl_service.loader import (
@@ -88,9 +87,7 @@ def test_artifact_path_outside_policy_dir_is_refused(tmp_path):
     outside.write_text((d / "params.json").read_text(encoding="utf-8"), encoding="utf-8")
     digest = sha256_file(outside)
     m = json.loads((d / "MANIFEST.json").read_text())
-    (d / "MANIFEST.json").write_text(
-        json.dumps(m | {"artifact": "../escaped_params.json", "sha256": digest})
-    )
+    (d / "MANIFEST.json").write_text(json.dumps(m | {"artifact": "../escaped_params.json", "sha256": digest}))
     with pytest.raises(PolicyLoadError, match="escapes policy directory"):
         load_policy(d)
 

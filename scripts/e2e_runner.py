@@ -65,7 +65,7 @@ def core_services(mode: str) -> tuple[str, ...]:
     is not treated as a crash.
     """
     if mode == "rl_land":
-        return CORE + ("rl_service",)
+        return (*CORE, "rl_service")
     return CORE
 
 
@@ -110,8 +110,11 @@ def prepare_run_dir(run_dir: Path) -> None:
     """
     run_dir.mkdir(parents=True, exist_ok=True)
     # GITHUB_ACTIONS is set by the runner itself. Local runs keep the umask.
+    # Sticky + world-writable: px4_sitl stays image uid 1000 while the runner
+    # is often 1001, so it still needs other-write; the sticky bit keeps
+    # strangers from renaming/deleting files they do not own.
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        run_dir.chmod(0o777)
+        run_dir.chmod(0o1777)
 
 
 def log(msg: str, **fields: object) -> None:

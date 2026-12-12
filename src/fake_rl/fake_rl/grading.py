@@ -485,9 +485,7 @@ def grade(
         idx = [visited.index(s) if s in visited else -1 for s in order]
         c["short_sequence"] = all(i >= 0 for i in idx) and idx == sorted(idx)
         c["no_loiter"] = "LOITER_WAIT_RL" not in visited
-        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited) and not px4_failsafe_while_airborne(
-            nav
-        )
+        c["no_failsafe"] = not any(s.startswith("FAILSAFE") for s in visited) and not px4_failsafe_while_airborne(nav)
         c["no_offboard"] = "RL_GUIDED_APPROACH" not in visited and not any(
             s.nav_state == NAV_STATE_OFFBOARD for s in (nav or [])
         )

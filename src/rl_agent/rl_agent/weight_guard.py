@@ -51,7 +51,6 @@ def ensure_weights_approved(model_path: Path | str, approvals: Path | str) -> st
     approved = approved_hashes(Path(approvals))
     if digest not in approved:
         raise UnapprovedWeightsError(
-            f"{path}: sha256 {digest[:12]} is not in {approvals}. "
-            "Refuse pickle load of unapproved weights."
+            f"{path}: sha256 {digest[:12]} is not in {approvals}. Refuse pickle load of unapproved weights."
         )
     return digest

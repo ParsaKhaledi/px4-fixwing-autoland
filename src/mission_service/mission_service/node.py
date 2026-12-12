@@ -74,8 +74,8 @@ from .model import (
 )
 from .observation import build_observation
 from .px4_params import compare_readback, consistency_problems, load_params_file
-from .sim_time import replayed_sim_tick, sim_time_overrides
 from .reset_outcome import actions_for_reset_failure
+from .sim_time import replayed_sim_tick, sim_time_overrides
 from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
 log = get_logger("node")
@@ -480,7 +480,7 @@ class MissionNode(Node):  # type: ignore[misc]
             if self.ground_thread and self.ground_thread.is_alive():
                 # A reset during upload must not open a second MAVLink session.
                 # Leave the flag clear so preflight asks again when this one ends.
-                self.sm._ground_setup_requested = False
+                self.sm.clear_ground_setup_request()
             else:
                 self._start_ground_setup()
 

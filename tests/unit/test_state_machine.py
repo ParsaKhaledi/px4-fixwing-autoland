@@ -761,3 +761,10 @@ def test_cancel_reset_keeps_defer_arm(cfg):
     assert sm.request_reset() == "accepted"
     sm.cancel_reset()
     assert sm.defer_arm is True
+
+
+def test_clear_ground_setup_request_is_public(cfg):
+    sm = sm_factory(cfg)
+    sm._ground_setup_requested = True
+    sm.clear_ground_setup_request()
+    assert sm._ground_setup_requested is False

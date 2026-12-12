@@ -10,8 +10,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /opt
 # AppImage squashfs dirs are mode 0700; widen them so a non-root runtime user can
 # traverse usr/bin (otherwise AppRun prints "No executable found in .../usr/bin/").
+# SHA-256 of QGroundControl-x86_64.AppImage for v5.1.5 (GitHub release asset).
+ARG QGC_SHA256=9a47e4cf269d9e4f897f582f6b19aa7ebf1e9e67c9d68a532a45b541354bc344
 RUN curl -fsSL -o qgc.AppImage \
         "https://github.com/mavlink/qgroundcontrol/releases/download/${QGC_VERSION}/QGroundControl-x86_64.AppImage" \
+    && echo "${QGC_SHA256}  qgc.AppImage" | sha256sum -c - \
     && chmod +x qgc.AppImage && ./qgc.AppImage --appimage-extract >/dev/null && mv squashfs-root qgc \
     && chmod -R a+rX qgc \
     && rm qgc.AppImage

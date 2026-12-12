@@ -124,13 +124,14 @@ def test_explicit_host_uid_is_not_replaced(monkeypatch, tmp_path):
     assert up_env["HOST_UID"] == "7" and up_env["HOST_GID"] == "8"
 
 
-def test_actions_run_dir_is_world_writable(monkeypatch, tmp_path):
+def test_actions_run_dir_is_group_writable_sticky(monkeypatch, tmp_path):
+    """CI needs the px4 image uid (1000) to write ulogs into a runner-owned dir."""
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setattr(e2e_runner, "ROOT", tmp_path)
     monkeypatch.setattr(e2e_runner, "compose", FakeCompose(ps(e2e_grader=0)))
     attempt = e2e_runner.run_attempt("nominal", "nominal", 10, {})
-    mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o777
-    assert mode == 0o777
+    mode = (tmp_path / "artifacts" / attempt.run_id).stat().st_mode & 0o7777
+    assert mode == 0o1777
 
 
 def test_rl_land_runs_rl_service_not_fake_rl(monkeypatch, tmp_path):
