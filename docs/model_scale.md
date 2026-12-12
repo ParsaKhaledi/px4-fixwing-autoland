@@ -68,8 +68,10 @@ Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
 `scale-bake` runs at **`MODEL_SCALE=3`**. For S>1: Froude airspeed wait, seed
 roll/pitch P/I ×S² for amp detect (`FW_AT_AXES=3`, RMAX=15), then **floor**
 baked roll/pitch P/I at S=1×S (soft low-RMAX sysid alone landed ~120 m short).
-Yaw stays S=1. Soft `e2e-scaled` grades along/total at 70·√S (cross 35 m). Live
-floored S=3 gains are in `s3.params`. Next: soft bake at S_max=5. Default gate
+Yaw/FF/TC stay S=1 after dump; roll/pitch P/I floored at S=1×S. Soft
+`e2e-scaled` grades along/total at 70·√S (cross 35 m) — see PR soft-limit
+table; do not widen further. Soft `scale-bake` / `e2e-scaled` now target
+**S_max=5**. Live floored S=3 gains remain in `s3.params`. Default gate
 remains `e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)

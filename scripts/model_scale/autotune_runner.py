@@ -152,13 +152,19 @@ def apply_post_autotune_flight_gains(
     *,
     scale: float,
 ) -> dict[str, float]:
-    """Floor roll/pitch P/I and restore yaw after a live Autotune dump."""
+    """Floor roll/pitch P/I and restore yaw/FF/TC after a live Autotune dump.
+
+    Low-RMAX sysid often returns soft P plus high FF / slow TC. Soft e2e at
+    S=3 with floored P/I alone still landed ~90–105 m short; interim stockish
+    FF≈0.5 and TC≈0.4 landed ~60 m. Keep Autotune only where it does not
+    regress approach tracking: P/I floored at S=1×S, FF/TC/yaw from S=1 live.
+    """
     out = {str(k): float(v) for k, v in gains.items()}
     if float(scale) <= 1.0:
         return out
     floor_mult = flight_gain_floor_multiplier(scale)
     for name, s1 in _S1_LIVE_RATE_GAINS.items():
-        if name.startswith("FW_YR_"):
+        if name.startswith("FW_YR_") or name.endswith("_FF") or name.endswith("_TC"):
             out[name] = float(s1)
             continue
         if name.endswith("_P") or name.endswith("_I"):

@@ -18,7 +18,7 @@
     },
     "gains_1x": "s3-gains-1x.json",
     "gains_4x": "s3-gains-4x.json",
-    "note": "prefer 1\u00d7 (FF/TC diverged >5%). Post-floor roll/pitch P/I at S=1\u00d7S; yaw from S=1 (FW_AT_AXES=3). Soft sysid P alone landed ~120 m short.",
+    "note": "prefer 1\u00d7. Post-process: roll/pitch P/I floor S=1\u00d7S; FF/TC/yaw from S=1 (soft-sysid FF/TC regressed approach; no further soft-grade widening).",
     "flight_floor": "S1_live_x_S"
   }
 }

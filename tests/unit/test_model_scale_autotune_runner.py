@@ -255,7 +255,8 @@ def test_post_autotune_flight_gains_floor_soft_sysid_p():
     out = apply_post_autotune_flight_gains(soft, scale=3.0)
     assert out["FW_RR_P"] == pytest.approx(0.158296376467 * 3.0)
     assert out["FW_PR_P"] == pytest.approx(0.188714101911 * 3.0)
-    assert out["FW_RR_FF"] == pytest.approx(1.02)  # keep Autotune FF
+    assert out["FW_RR_FF"] == pytest.approx(0.654994606972)  # S=1 FF, not soft-sysid
+    assert out["FW_R_TC"] == pytest.approx(0.851676285267)
     assert out["FW_YR_P"] == pytest.approx(1.3)  # restore S=1 yaw
     assert apply_post_autotune_flight_gains(soft, scale=1.0)["FW_RR_P"] == 0.16
 

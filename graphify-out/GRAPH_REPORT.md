@@ -1,7 +1,7 @@
 # Graph Report - px4-fixwing-autoland  (2026-12-12)
 
 ## Corpus Check
-- 191 files · ~191,146 words
+- 191 files · ~191,267 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 48 file(s) not represented in the graph (top: (none) 9, .sdf 8, .params 7)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9795fcff`
+- Built from commit: `3824119f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -188,8 +188,8 @@
 3. `run_closed_loop()` - 40 edges
 4. `LandingEnv` - 37 edges
 5. `event()` - 37 edges
-6. `MissionNode` - 31 edges
-7. `with` - 31 edges
+6. `with` - 31 edges
+7. `MissionNode` - 31 edges
 8. `to_loiter()` - 30 edges
 9. `grade()` - 27 edges
 10. `environment` - 26 edges
@@ -199,11 +199,11 @@
   tests/unit/test_model_scale_autotune_runner.py → scripts/model_scale/autotune_runner.py
 - `test_run_autotune_episode_rejects_done_without_seen_progress()` --uses--> `AutotuneError`  [INFERRED]
   tests/unit/test_model_scale_autotune_runner.py → scripts/model_scale/autotune_runner.py
-- `_rl_land_nav()` --uses--> `NavSample`  [INFERRED]
-  tests/unit/test_health_and_grading.py → src/fake_rl/fake_rl/grading.py
-- `test_grade_rl_land_fails_when_nav_state_leaves_offboard()` --uses--> `NavSample`  [INFERRED]
-  tests/unit/test_health_and_grading.py → src/fake_rl/fake_rl/grading.py
 - `_short_flight()` --uses--> `ObsSample`  [INFERRED]
+  tests/unit/test_health_and_grading.py → src/fake_rl/fake_rl/grading.py
+- `test_short_reset_failure_does_not_pass_on_one_flight()` --uses--> `Tolerances`  [INFERRED]
+  tests/unit/test_health_and_grading.py → src/fake_rl/fake_rl/grading.py
+- `test_short_reset_waits_for_disarm_then_records_the_second_flight()` --uses--> `Tolerances`  [INFERRED]
   tests/unit/test_health_and_grading.py → src/fake_rl/fake_rl/grading.py
 
 ## Import Cycles
@@ -796,15 +796,15 @@ Nodes (3): flyability_seed_gains(), flyability_seed_multiplier(), test_flyabilit
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `jobs` to `ci.yml`, `e2e`, `test_e2e_sitl.py`, `e2e-scaled`, `px4_sitl`, `lint`?**
-  _High betweenness centrality (0.061) - this node is a cross-community bridge._
+  _High betweenness centrality (0.055) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `VehicleSnapshot` (e.g. with `apply_airspeed()` and `apply_attitude()`) actually correct?**
   _`VehicleSnapshot` has 13 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `px4_fw_rl_landing_sim`, `MODEL_SCALE`, `PX4_SIM_SPEED_FACTOR` to the rest of the system?**
   _13 weakly-connected nodes found - possible missing edges._
 - **Should `rl_land_spike.py` be split into smaller, more focused modules?**
   _Cohesion score 0.05824561403508772 - nodes in this community are weakly interconnected._
-- **Why does `LandingPPOAgent` connect `LandingPPOAgent` to `agent.py`, `e2e_runner.py`?**
-  _High betweenness centrality (0.018) - this node is a cross-community bridge._
+- **Why does `FakeAutotuneLink` connect `FakeAutotuneLink` to `autotune_runner.py`, `PymavlinkAutotuneLink`, `test_model_scale_autotune_runner.py`?**
+  _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `MissionStateMachine` (e.g. with `run_closed_loop()` and `RunResult`) actually correct?**
   _`MissionStateMachine` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `math` be split into smaller, more focused modules?**
