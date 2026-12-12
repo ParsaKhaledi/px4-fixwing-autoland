@@ -13,6 +13,8 @@ from scripts.model_scale.autotune_runner import (
     decode_px4_custom_mode,
     encode_hold_reposition_params,
     encode_px4_set_mode_params,
+    flyability_seed_gains,
+    flyability_seed_multiplier,
     interpret_command_ack,
     run_autotune_episode,
     run_dual_speed_bake,
@@ -62,9 +64,10 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
         ],
         gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
     )
-    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=10.0)
+    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=10.0, scale=3.0)
     assert link.actions == [
         "wait_heartbeat",
+        "seed_flyability_gains:3.0",
         "arm",
         "takeoff:30.0",
         "wait_airborne:21.0:12.0",
@@ -167,3 +170,17 @@ def test_decode_px4_custom_mode_auto_loiter():
     # HEARTBEAT custom_mode: main << 16 | sub << 24
     custom = (4 << 16) | (3 << 24)
     assert decode_px4_custom_mode(custom) == (4, 3)
+
+
+def test_flyability_seed_scales_rate_p_gains_for_large_s():
+    # S=3 stock gains are too soft (S⁵ inertia); Autotune axis-timeouts without a seed.
+    assert flyability_seed_multiplier(1.0) == 1.0
+    assert flyability_seed_multiplier(3.0) == 3.0
+    seeded = flyability_seed_gains(
+        {"FW_RR_P": 0.4, "FW_PR_P": 0.9, "FW_YR_P": 1.3, "FW_RR_I": 0.7},
+        scale=3.0,
+    )
+    assert seeded["FW_RR_P"] == pytest.approx(1.2)
+    assert seeded["FW_PR_P"] == pytest.approx(2.7)
+    assert seeded["FW_YR_P"] == pytest.approx(3.9)
+    assert seeded["FW_RR_I"] == pytest.approx(2.1)

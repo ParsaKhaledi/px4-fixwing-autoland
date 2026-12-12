@@ -90,6 +90,36 @@ def decode_px4_custom_mode(custom_mode: int) -> tuple[int, int]:
     return main_mode, sub_mode
 
 
+# Rate loop P/I terms to boost before Autotune on S>1 (stock airframe gains on an
+# S³-mass / S⁵-inertia plant are too soft → axis timeout → STATE_FAIL).
+_FLYABILITY_SEED_GAIN_NAMES: tuple[str, ...] = (
+    "FW_RR_P",
+    "FW_RR_I",
+    "FW_PR_P",
+    "FW_PR_I",
+    "FW_YR_P",
+    "FW_YR_I",
+)
+
+
+def flyability_seed_multiplier(scale: float) -> float:
+    """Return how much to boost stock rate P/I before Autotune at MODEL_SCALE."""
+    s = float(scale)
+    return 1.0 if s <= 1.0 else s
+
+
+def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, float]:
+    """Scale selected rate gains for flyability; leave others unchanged."""
+    mult = flyability_seed_multiplier(scale)
+    if mult == 1.0:
+        return dict(base)
+    out = dict(base)
+    for name in _FLYABILITY_SEED_GAIN_NAMES:
+        if name in out:
+            out[name] = float(out[name]) * mult
+    return out
+
+
 class AutotuneError(RuntimeError):
     """Autotune sequence failed or timed out."""
 
@@ -122,6 +152,8 @@ class AutotuneLink(Protocol):
     """Public seam for one Autotune episode (fake or live pymavlink)."""
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None: ...
+
+    def seed_flyability_gains(self, scale: float) -> None: ...
 
     def arm(self) -> None: ...
 
@@ -159,6 +191,9 @@ class FakeAutotuneLink:
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
         self.actions.append("wait_heartbeat")
+
+    def seed_flyability_gains(self, scale: float) -> None:
+        self.actions.append(f"seed_flyability_gains:{float(scale)}")
 
     def arm(self) -> None:
         self.actions.append("arm")
@@ -261,6 +296,7 @@ def run_autotune_episode(
     hold_settle_s: float = 10.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
+    scale: float = 1.0,
     gain_names: Sequence[str] = AUTOTUNE_GAIN_NAMES,
 ) -> dict[str, float]:
     """Arm → takeoff → airborne → Hold → settle → Autotune → dump → disarm.
@@ -268,8 +304,11 @@ def run_autotune_episode(
     PX4 FW Autotune must run while already flying in Hold (cruise airspeed).
     Hold is entered via DO_REPOSITION (mission_service path) and verified on
     HEARTBEAT before settle. Enabling during a mode change aborts to STATE_FAIL.
+    For MODEL_SCALE>1, stock rate P/I are seeded ×S so Autotune can excite the
+    heavier plant (otherwise axis timeout → verification FAIL at 0%).
     """
     link.wait_heartbeat()
+    link.seed_flyability_gains(scale)
     link.arm()
     link.takeoff(climb_alt_m)
     # Require ~70% of climb altitude and cruise-ish airspeed before Hold.
@@ -376,6 +415,16 @@ class PymavlinkAutotuneLink:
             if msg is not None and msg.get_srcSystem() == self.target_system:
                 return
         raise AutotuneError(f"no PX4 heartbeat on {self.url} within {timeout_s:.0f} s")
+
+    def seed_flyability_gains(self, scale: float) -> None:
+        """Boost stock rate P/I ×S before takeoff so Autotune can excite S>1 plants."""
+        mult = flyability_seed_multiplier(scale)
+        if mult == 1.0:
+            return
+        current = self.dump_gains(_FLYABILITY_SEED_GAIN_NAMES)
+        seeded = flyability_seed_gains(current, scale=scale)
+        for name, value in seeded.items():
+            self._param_set(name, value)
 
     def arm(self) -> None:
         self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 1.0)
@@ -522,6 +571,28 @@ class PymavlinkAutotuneLink:
             raise AutotuneError(f"missing Autotune gains: {sorted(need)}")
         return out
 
+    def _param_set(self, name: str, value: float) -> None:
+        assert self._conn is not None
+        from pymavlink import mavutil
+
+        self._conn.mav.param_set_send(
+            self.target_system,
+            self.target_component,
+            name.encode("ascii"),
+            float(value),
+            mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
+        )
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = self._conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
+            if msg is None:
+                continue
+            pid = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode()
+            if pid.rstrip("\x00") == name:
+                return
+        raise AutotuneError(f"PARAM_SET timeout for {name}")
+
     def _command_long(self, command: int, *params: float) -> None:
         assert self._conn is not None
         padded = list(params) + [0.0] * (7 - len(params))
@@ -579,6 +650,7 @@ def run_live_autotune(
     hold_settle_s: float = 10.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
+    scale: float = 1.0,
 ) -> dict[str, float]:
     """Run one live Autotune episode against a reachable PX4 SITL."""
     link = PymavlinkAutotuneLink(url=url)
@@ -589,6 +661,7 @@ def run_live_autotune(
         hold_settle_s=hold_settle_s,
         poll_interval_s=poll_interval_s,
         timeout_s=timeout_s,
+        scale=scale,
     )
 
 

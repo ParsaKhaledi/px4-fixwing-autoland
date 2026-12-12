@@ -83,11 +83,13 @@ episode). Completion also requires having seen ≥20% progress (roll stage)
 before accepting done — otherwise the bake fails instead of dumping stock
 `FW_*` gains.
 
-Live episodes wait for altitude and airspeed (GLOBAL_POSITION_INT +
-VFR_HUD) after takeoff, enter Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE,
-same as mission_service), verify AUTO.LOITER on HEARTBEAT, then settle
-before enabling Autotune. PX4 aborts to STATE_FAIL on a mode change or if
-axes never converge (axis timeout → verification fail → ACK progress 0%).
+Live episodes seed rate P/I ×`S` when `S>1` (stock 4003 gains are too soft
+on an S³-mass / S⁵-inertia plant), wait for altitude and airspeed after
+takeoff, enter Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE, same as
+mission_service), verify AUTO.LOITER on HEARTBEAT, then settle before
+enabling Autotune. PX4 aborts to STATE_FAIL on a mode change or if axes
+never converge (axis timeout → verification fail → ACK progress 0%).
+Autotune still overwrites the seeded `FW_*R_*` / TCs in the bake.
 
 ### GHCR deploy image
 

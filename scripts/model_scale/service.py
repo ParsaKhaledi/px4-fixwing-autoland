@@ -115,6 +115,7 @@ def run_service(cfg: ServiceConfig) -> dict[str, float]:
         url=cfg.url,
         climb_alt_m=cfg.climb_alt_m,
         timeout_s=cfg.timeout_s,
+        scale=cfg.scale,
     )
     write_gains_json(cfg.out_path, gains)
     if cfg.merge_into is not None:
