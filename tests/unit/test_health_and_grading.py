@@ -340,10 +340,12 @@ def test_short_reset_waits_for_disarm_then_records_the_second_flight():
     assert res.metrics["flight2_flight_duration_s"] == pytest.approx(22.0)
 
 
-def test_short_duration_allows_post_landing_failsafe_hold_margin():
-    # CI @80e8875: flight2 was 150.144 s (PX4 failsafe Hold ~5 s near touchdown)
-    # against the old 150 s cap. Keep margin above that observed sim duration.
-    assert SHORT_MAX_DURATION_S >= 180.0
+def test_short_duration_allows_small_margin_above_habitual_ci_flights():
+    # Green @323fdcc: 148.5 / 146.8 s. Fail @80e8875: 150.144 s. Landing Hold
+    # warn is normal (also on green); not a branch regression — keep a small
+    # margin above the observed tick-over, not a large bump.
+    assert SHORT_MAX_DURATION_S >= 165.0
+    assert SHORT_MAX_DURATION_S < 180.0
     t0 = 0.0
     duration_s = 150.144
     st = [

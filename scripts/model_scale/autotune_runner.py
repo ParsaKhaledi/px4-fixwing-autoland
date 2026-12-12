@@ -81,7 +81,17 @@ class AutotuneLink(Protocol):
 
     def takeoff(self, alt_m: float) -> None: ...
 
+    def wait_airborne(
+        self,
+        *,
+        min_alt_m: float,
+        min_airspeed_mps: float,
+        timeout_s: float = 90.0,
+    ) -> None: ...
+
     def set_hold(self) -> None: ...
+
+    def settle_after_hold(self, settle_s: float = 5.0) -> None: ...
 
     def enable_autotune(self) -> None: ...
 
@@ -110,8 +120,20 @@ class FakeAutotuneLink:
     def takeoff(self, alt_m: float) -> None:
         self.actions.append(f"takeoff:{alt_m}")
 
+    def wait_airborne(
+        self,
+        *,
+        min_alt_m: float,
+        min_airspeed_mps: float,
+        timeout_s: float = 90.0,
+    ) -> None:
+        self.actions.append(f"wait_airborne:{min_alt_m}:{min_airspeed_mps}")
+
     def set_hold(self) -> None:
         self.actions.append("set_hold")
+
+    def settle_after_hold(self, settle_s: float = 5.0) -> None:
+        self.actions.append(f"settle_after_hold:{settle_s}")
 
     def enable_autotune(self) -> None:
         self.actions.append("enable_autotune")
@@ -189,18 +211,28 @@ def run_autotune_episode(
     link: AutotuneLink,
     *,
     climb_alt_m: float = 30.0,
-    climb_settle_s: float = 0.0,
+    min_airspeed_mps: float = 12.0,
+    hold_settle_s: float = 5.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
     gain_names: Sequence[str] = AUTOTUNE_GAIN_NAMES,
 ) -> dict[str, float]:
-    """Arm → takeoff → Hold → Autotune → dump gains → disarm."""
+    """Arm → takeoff → airborne → Hold → settle → Autotune → dump → disarm.
+
+    PX4 FW Autotune must run while already flying in Hold (cruise airspeed).
+    Enabling immediately after a mode change aborts into STATE_FAIL (0%).
+    """
     link.wait_heartbeat()
     link.arm()
     link.takeoff(climb_alt_m)
-    if climb_settle_s > 0:
-        time.sleep(climb_settle_s)
+    # Require ~70% of climb altitude and cruise-ish airspeed before Hold.
+    link.wait_airborne(
+        min_alt_m=max(5.0, 0.7 * climb_alt_m),
+        min_airspeed_mps=min_airspeed_mps,
+        timeout_s=min(timeout_s, 120.0),
+    )
     link.set_hold()
+    link.settle_after_hold(hold_settle_s)
     link.enable_autotune()
     deadline = time.monotonic() + timeout_s
     saw_active = False
@@ -307,8 +339,54 @@ class PymavlinkAutotuneLink:
         # PX4 SITL accepts relative alt via param7 when lat/lon are NaN/0.
         self._command_long(22, 0, 0, 0, 0, 0, 0, float(alt_m))
 
+    def wait_airborne(
+        self,
+        *,
+        min_alt_m: float,
+        min_airspeed_mps: float,
+        timeout_s: float = 90.0,
+    ) -> None:
+        """Block until GLOBAL_POSITION_INT + VFR_HUD show climb and airspeed."""
+        assert self._conn is not None
+        deadline = time.monotonic() + timeout_s
+        last_alt = 0.0
+        last_aspd = 0.0
+        while time.monotonic() < deadline:
+            # Keep GCS heartbeat alive so PX4 does not drop the link.
+            self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = self._conn.recv_match(
+                type=["GLOBAL_POSITION_INT", "VFR_HUD"],
+                blocking=True,
+                timeout=0.5,
+            )
+            if msg is None:
+                continue
+            mtype = msg.get_type()
+            if mtype == "GLOBAL_POSITION_INT":
+                # relative_alt is mm above home.
+                last_alt = float(msg.relative_alt) / 1000.0
+            elif mtype == "VFR_HUD":
+                last_aspd = float(msg.airspeed)
+            if last_alt >= min_alt_m and last_aspd >= min_airspeed_mps:
+                return
+        raise AutotuneError(
+            f"not airborne within {timeout_s:.0f} s "
+            f"(alt={last_alt:.1f} m need>={min_alt_m:.1f}, "
+            f"airspeed={last_aspd:.1f} m/s need>={min_airspeed_mps:.1f})"
+        )
+
     def set_hold(self) -> None:
         self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER)
+
+    def settle_after_hold(self, settle_s: float = 5.0) -> None:
+        """Wait after Hold so Autotune does not abort on a fresh mode change."""
+        if settle_s <= 0:
+            return
+        assert self._conn is not None
+        deadline = time.monotonic() + settle_s
+        while time.monotonic() < deadline:
+            self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            self._conn.recv_match(blocking=True, timeout=0.5)
 
     def enable_autotune(self) -> None:
         self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)
@@ -328,6 +406,8 @@ class PymavlinkAutotuneLink:
                 progress=int(msg.progress),
             )
             if selected is not None:
+                if selected.failed:
+                    raise AutotuneError(f"Autotune ACK failed result={int(msg.result)} progress={int(msg.progress)}%")
                 return selected
         return AutotuneProgress(done=False, failed=False, percent=0)
 
@@ -388,7 +468,8 @@ def run_live_autotune(
     *,
     url: str = "udpout:127.0.0.1:14580",
     climb_alt_m: float = 30.0,
-    climb_settle_s: float = 45.0,
+    min_airspeed_mps: float = 12.0,
+    hold_settle_s: float = 5.0,
     poll_interval_s: float = 1.0,
     timeout_s: float = 300.0,
 ) -> dict[str, float]:
@@ -397,7 +478,8 @@ def run_live_autotune(
     return run_autotune_episode(
         link,
         climb_alt_m=climb_alt_m,
-        climb_settle_s=climb_settle_s,
+        min_airspeed_mps=min_airspeed_mps,
+        hold_settle_s=hold_settle_s,
         poll_interval_s=poll_interval_s,
         timeout_s=timeout_s,
     )

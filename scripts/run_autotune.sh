@@ -102,17 +102,22 @@ EOF
 
   local out_container
   out_container="/artifacts/scale-bake/$(basename "${out_host}")"
-  compose -f compose.yaml -f "${OVERRIDE}" run --rm --no-deps \
+  if ! compose -f compose.yaml -f "${OVERRIDE}" run --rm --no-deps \
     -e "MODEL_SCALE=${SCALE}" \
     -e "AUTOTUNE_MAVLINK_URL=${AUTOTUNE_MAVLINK_URL:-udpout:127.0.0.1:14580}" \
     -e "AUTOTUNE_ALT_M=${AUTOTUNE_ALT_M:-30}" \
     -e "AUTOTUNE_TIMEOUT_S=${AUTOTUNE_TIMEOUT_S:-420}" \
     -e "AUTOTUNE_OUT=${out_container}" \
     -e "AUTOTUNE_MERGE_INTO=" \
-    fw_autotune
+    fw_autotune; then
+    echo "fw_autotune failed at speed ${factor}; dumping px4_sitl tail" >&2
+    compose -f compose.yaml -f "${OVERRIDE}" logs --tail 200 px4_sitl >&2 || true
+    return 1
+  fi
 
   if [[ ! -f "${out_host}" ]]; then
     echo "missing Autotune output ${out_host}" >&2
+    compose -f compose.yaml -f "${OVERRIDE}" logs --tail 200 px4_sitl >&2 || true
     return 1
   fi
 }

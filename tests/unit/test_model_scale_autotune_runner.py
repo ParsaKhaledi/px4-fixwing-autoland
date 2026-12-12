@@ -59,12 +59,14 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
         ],
         gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
     )
-    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0)
+    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=5.0)
     assert link.actions == [
         "wait_heartbeat",
         "arm",
         "takeoff:30.0",
+        "wait_airborne:21.0:12.0",
         "set_hold",
+        "settle_after_hold:5.0",
         "enable_autotune",
         "poll",
         "poll",

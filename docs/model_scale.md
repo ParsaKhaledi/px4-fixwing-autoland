@@ -83,8 +83,10 @@ episode). Completion also requires having seen ≥20% progress (roll stage)
 before accepting done — otherwise the bake fails instead of dumping stock
 `FW_*` gains.
 
-Live episodes settle ~25 s after takeoff before Hold so Autotune is not
-armed on the runway.
+Live episodes wait for altitude and airspeed (GLOBAL_POSITION_INT +
+VFR_HUD) after takeoff, switch to Hold, then settle a few seconds before
+enabling Autotune — PX4 aborts to STATE_FAIL if Autotune starts during a
+mode change or while still on the runway.
 
 ### GHCR deploy image
 
