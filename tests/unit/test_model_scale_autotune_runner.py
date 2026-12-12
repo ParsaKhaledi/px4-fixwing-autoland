@@ -58,6 +58,7 @@ def test_run_autotune_episode_rejects_done_without_seen_progress():
 
 
 def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
+    # APPLY=2 / complete@100 without WAIT_FOR_DISARM: disarm after dump.
     link = FakeAutotuneLink(
         progress_sequence=[
             AutotuneProgress(done=False, failed=False, percent=20),
@@ -85,6 +86,39 @@ def test_run_autotune_episode_takeoff_hold_enable_dump_disarm():
     ]
     assert gains["FW_RR_P"] == 1.0
     assert set(gains) == set(AUTOTUNE_GAIN_NAMES)
+
+
+def test_run_autotune_episode_disarms_at_wait_for_disarm_95():
+    # Soft bake @bbbcb60: FW_AT_APPLY=1 → STATE_WAIT_FOR_DISARM (95%) while
+    # still armed; PX4 logged "finished successfully" but runner timed out at
+    # max_seen=95% because it waited for 100% before disarming.
+    link = FakeAutotuneLink(
+        progress_sequence=[
+            AutotuneProgress(done=False, failed=False, percent=20),
+            AutotuneProgress(done=False, failed=False, percent=95),
+            AutotuneProgress(done=True, failed=False, percent=100),
+        ],
+        gains={name: float(i + 1) for i, name in enumerate(AUTOTUNE_GAIN_NAMES)},
+    )
+    gains = run_autotune_episode(link, climb_alt_m=30.0, poll_interval_s=0.0, hold_settle_s=5.0)
+    assert link.actions == [
+        "wait_heartbeat",
+        "prepare_autotune_params",
+        "seed_flyability_gains:1.0",
+        "arm",
+        "takeoff:30.0",
+        "wait_airborne:21.0:12.0",
+        "set_hold",
+        "settle_after_hold:5.0",
+        "enable_autotune",
+        "poll",
+        "poll",
+        "disarm",  # force disarm at 95% so PX4 can save + COMPLETE
+        "poll",
+        "dump_gains",
+    ]
+    assert link.actions.count("disarm") == 1
+    assert gains["FW_RR_P"] == 1.0
 
 
 def test_run_autotune_episode_raises_on_fail_ack():

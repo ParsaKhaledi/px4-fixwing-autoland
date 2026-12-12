@@ -82,6 +82,12 @@ episode). Completion also requires having seen ≥20% progress (roll stage)
 before accepting done — otherwise the bake fails instead of dumping stock
 `FW_*` gains.
 
+Prep sets `FW_AT_APPLY=1` (apply after disarm) so SITL skips the in-air
+stability test. That parks Autotune in `STATE_WAIT_FOR_DISARM` at **95%**
+after “Autotune finished successfully”; PX4 only saves gains and reports
+`ACCEPTED`@100% once the vehicle is disarmed. The runner therefore
+**force-disarms at ≥95%**, keeps polling to 100%, then dumps `FW_*` params.
+
 Live episodes seed rate P/I ×`S` when `S>1` (stock 4003 gains are too soft
 on an S³-mass / S⁵-inertia plant), wait for altitude and airspeed after
 takeoff, enter Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE, same as

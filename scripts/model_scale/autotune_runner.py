@@ -309,6 +309,11 @@ def select_autotune_ack(*, command: int, result: int, progress: int) -> Autotune
 
 # Must observe at least roll-stage progress before accepting completion.
 _AUTOTUNE_MIN_ACTIVE_PERCENT = 20
+# FW_AT_APPLY=1 parks in STATE_WAIT_FOR_DISARM at 95% until the vehicle
+# disarms; only then does PX4 save gains and report ACCEPTED@100%.
+_AUTOTUNE_WAIT_FOR_DISARM_PERCENT = 95
+# MAV_CMD_COMPONENT_ARM_DISARM param2 magic to force disarm while airborne.
+_MAV_FORCE_DISARM = 21196.0
 
 
 def build_bake_plan(scale: float = 1.0) -> AutotuneBakePlan:
@@ -349,6 +354,8 @@ def run_autotune_episode(
     HEARTBEAT before settle. Enabling during a mode change aborts to STATE_FAIL.
     For MODEL_SCALE>1, stock rate P/I are seeded ×S so Autotune can excite the
     heavier plant (otherwise axis timeout → verification FAIL at 0%).
+    With FW_AT_APPLY=1, progress sticks at 95% (WAIT_FOR_DISARM) until a force
+    disarm; the episode disarms then, polls to ACCEPTED@100%, and dumps gains.
     """
     link.wait_heartbeat()
     link.prepare_autotune_params()
@@ -367,6 +374,7 @@ def run_autotune_episode(
     deadline = time.monotonic() + timeout_s
     saw_active = False
     max_seen = 0
+    disarmed_for_apply = False
     while True:
         prog = link.poll_autotune_progress()
         max_seen = max(max_seen, int(prog.percent))
@@ -380,12 +388,22 @@ def run_autotune_episode(
                     f"Autotune completed without progress (never reached {_AUTOTUNE_MIN_ACTIVE_PERCENT}%)"
                 )
             break
+        # APPLY=1: identification done ("Autotune finished successfully") but
+        # gains are not PARAM_SET until disarm → COMPLETE@100%.
+        if (
+            (not disarmed_for_apply)
+            and (not prog.done)
+            and prog.percent >= _AUTOTUNE_WAIT_FOR_DISARM_PERCENT
+        ):
+            link.disarm()
+            disarmed_for_apply = True
         if time.monotonic() >= deadline:
             raise AutotuneError(f"Autotune timed out after {timeout_s:.0f} s (max_seen={max_seen}%)")
         if poll_interval_s > 0:
             time.sleep(poll_interval_s)
     gains = link.dump_gains(gain_names)
-    link.disarm()
+    if not disarmed_for_apply:
+        link.disarm()
     return gains
 
 
@@ -481,7 +499,9 @@ class PymavlinkAutotuneLink:
         self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 1.0)
 
     def disarm(self) -> None:
-        self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 0.0)
+        # Force: Autotune APPLY=1 reaches WAIT_FOR_DISARM while still airborne
+        # in Hold; a normal disarm is rejected until landed.
+        self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 0.0, _MAV_FORCE_DISARM)
 
     def takeoff(self, alt_m: float) -> None:
         self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_TAKEOFF)
