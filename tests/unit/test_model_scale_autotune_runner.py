@@ -12,6 +12,7 @@ from scripts.model_scale.autotune_runner import (
     FakeAutotuneLink,
     decode_px4_custom_mode,
     encode_hold_reposition_params,
+    encode_param_set_value,
     encode_px4_set_mode_params,
     flyability_seed_gains,
     flyability_seed_multiplier,
@@ -195,3 +196,15 @@ def test_prepare_autotune_params_eases_sysid_targets():
     assert p["FW_AT_SYSID_TIME"] >= 15.0
     assert p["FW_R_RMAX"] <= 45.0
     assert p["FW_AT_APPLY"] == 1.0  # after disarm; skip in-air test flake
+
+
+def test_encode_param_set_int_uses_bytewise_float():
+    # Soft bake @4d4ba5d: PARAM_SET timeout on FW_AT_SYSID_TYPE sent as REAL32.
+    import struct
+
+    encoded, ptype = encode_param_set_value("FW_AT_SYSID_TYPE", 1.0)
+    assert ptype == 6  # MAV_PARAM_TYPE_INT32
+    assert struct.unpack("<i", struct.pack("<f", encoded))[0] == 1
+    enc_f, ptype_f = encode_param_set_value("FW_R_RMAX", 45.0)
+    assert ptype_f == 9  # MAV_PARAM_TYPE_REAL32
+    assert enc_f == 45.0

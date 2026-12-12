@@ -7,6 +7,7 @@ Unit tests drive :class:`FakeAutotuneLink`. Live SITL uses
 from __future__ import annotations
 
 import math
+import struct
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -134,6 +135,27 @@ def prepare_autotune_params() -> dict[str, float]:
         "FW_P_RMAX_POS": 45.0,
         "FW_P_RMAX_NEG": 45.0,
     }
+
+
+# PX4 PARAM_ENCODE_BYTEWISE integer types (MAVLink MAV_PARAM_TYPE_*).
+_MAV_PARAM_TYPE_INT32 = 6
+_MAV_PARAM_TYPE_REAL32 = 9
+_PX4_INT_PARAM_NAMES = frozenset(
+    {
+        "FW_AT_SYSID_TYPE",
+        "FW_AT_APPLY",
+        "FW_AT_AXES",
+        "FW_AT_MAN_AUX",
+    }
+)
+
+
+def encode_param_set_value(name: str, value: float) -> tuple[float, int]:
+    """Return (mavlink_float_payload, MAV_PARAM_TYPE) for PARAM_SET."""
+    if name in _PX4_INT_PARAM_NAMES:
+        encoded = struct.unpack("<f", struct.pack("<i", int(value)))[0]
+        return encoded, _MAV_PARAM_TYPE_INT32
+    return float(value), _MAV_PARAM_TYPE_REAL32
 
 
 class AutotuneError(RuntimeError):
@@ -600,16 +622,16 @@ class PymavlinkAutotuneLink:
 
     def _param_set(self, name: str, value: float) -> None:
         assert self._conn is not None
-        from pymavlink import mavutil
-
+        encoded, ptype = encode_param_set_value(name, value)
+        # pymavlink pads param_id to 16 bytes when given a str.
         self._conn.mav.param_set_send(
             self.target_system,
             self.target_component,
-            name.encode("ascii"),
-            float(value),
-            mavutil.mavlink.MAV_PARAM_TYPE_REAL32,
+            name,
+            float(encoded),
+            int(ptype),
         )
-        deadline = time.monotonic() + 3.0
+        deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
             msg = self._conn.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.5)
