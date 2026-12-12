@@ -65,12 +65,12 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 ## CI
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
-`scale-bake` temporarily uses **`MODEL_SCALE=1`** to prove live dual-speed
-Autotune (S=3 still axis-timeouts in SITL after Hold verify + ×S rate seed).
-Soft `e2e-scaled` stays at **`MODEL_SCALE=3`** and keeps committed interim
-`s3.params` until a matching S=3 bake artifact exists. Promote soft bake back
-to S=3 (then S_max=5) once sysid converges. Default gate remains `e2e` at
-`S=1`.
+`scale-bake` at **`MODEL_SCALE=1`** proved live dual-speed Autotune on
+`12fef33` (`prefer_four_x`, no divergence); committed `s1.params` holds the
+preferred 4× gains. Soft `e2e-scaled` stays at **`MODEL_SCALE=3`** on interim
+`s3.params` until a matching S=3 live bake exists (S=3 still axis-timeouts
+after Hold verify + ×S seed). Promote soft bake to S=3 (then S_max=5) next.
+Default gate remains `e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)
 
@@ -106,9 +106,10 @@ Gating `build` / `retain` on `main` still push **`MODEL_SCALE=1`**
 `e2e-scaled` rebuild. A separate GHCR tag for S≠1 is not retained yet; keep
 `S=1` `latest` as the default flight image.
 
-Committed baked rate gains under `includes/px4_params/baked/` are **interim**
-until a live dual-speed Autotune (with the ACK filter above) overwrites them.
-Provenance: `s3.gains.provenance.json`, `s5.gains.provenance.json`.
+`s1.params` rate gains are from a live dual-speed Autotune
+(`s1.gains.provenance.json`). `s3` / `s5` remain interim stock-scaled until
+matching live bakes. Provenance: `s1.gains.provenance.json`,
+`s3.gains.provenance.json`, `s5.gains.provenance.json`.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
 `clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
