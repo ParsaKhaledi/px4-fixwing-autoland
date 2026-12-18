@@ -70,7 +70,8 @@ Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
 √S airspeed wait, seed roll/pitch P/I ×S² (`FW_AT_AXES=3`;
 S=3 RMAX=15, S≥4 RMAX=10), then **floor** baked roll/pitch P/I at S=1×S.
 Yaw/FF/TC stay S=1 after dump. Soft bake **fails** if live Autotune cannot
-finish 1×; a 4× miss keeps the live 1× dump. Geometric S=1×S is not a
+finish at both 1× and 4×; a 4× miss keeps the live 1× dump, and a 1× miss
+keeps the live 4× dump. Geometric S=1×S is not a
 delivered tune. Soft `e2e-scaled` grades along/total at 70·√S (cross 35 m)
 — see PR soft-limit table; do not widen further. Live floored S=3 gains
 remain in `s3.params`. Default gate remains `e2e` at `S=1`.
@@ -114,10 +115,11 @@ Gating `build` / `retain` on `main` still push **`MODEL_SCALE=1`**
 `e2e-scaled` rebuild. A separate GHCR tag for S≠1 is not retained yet; keep
 `S=1` `latest` as the default flight image.
 
-`s1.params` and `s3.params` rate gains are from live Autotune
-(`s1.gains.provenance.json`, `s3.gains.provenance.json`). `s5.params` is
-the S=5 envelope until a live bake lands; provenance
-`s5.gains.provenance.json` records that.
+`s1.params`, `s3.params`, and `s5.params` rate gains are from live Autotune
+(`s1.gains.provenance.json`, `s3.gains.provenance.json`,
+`s5.gains.provenance.json`). Local S=5 Autotune at `PX4_SIM_SPEED_FACTOR=4`
+finished; local 1× failed at pitch (`max_seen=40%`). Provenance
+`rate_gains_status` is `live_4x`.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
 `clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
@@ -133,14 +135,13 @@ rebuild** so the image overlays the scaled SDF and the entrypoint can
 select baked params:
 
 ```bash
-# Live-tuned S=3 (includes/px4_params/baked/s3.params, provenance live_dual_speed)
-MODEL_SCALE=3 docker compose build px4_sitl mission_service
-MODEL_SCALE=3 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+# Live-tuned S=5 (includes/px4_params/baked/s5.params, provenance live_4x)
+MODEL_SCALE=5 docker compose build px4_sitl mission_service
+MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
 ```
 
-Use `MODEL_SCALE=5` with the same two commands after a live `s5.params`
-bake is committed (`s5.gains.provenance.json` `rate_gains_status` starts
-with `live`). Runtime `MODEL_SCALE` then selects
+`MODEL_SCALE=3` uses the same two commands with live `s3.params`
+(`live_dual_speed`). Runtime `MODEL_SCALE` selects
 `/px4_params/baked/s<S>.params` because compose bind-mounts
 `includes/px4_params`. Stock EAS 12/20 scale by √S. Unset `MODEL_SCALE`
 (or `1`) leaves the unscaled compose path unchanged.

@@ -446,9 +446,9 @@
     "semantic_hash": ""
   },
   "tests/unit/test_repo_hygiene.py": {
-    "mtime": 1797626154.729388,
-    "seen": 1797626208.4226568,
-    "ast_hash": "a510928a86ec0583cc212ccb108cbe2c",
+    "mtime": 1797628567.6560383,
+    "seen": 1797630265.486314,
+    "ast_hash": "d14c0ced64d6670d7bfd7b980994d87f",
     "semantic_hash": ""
   },
   "tests/unit/test_rl_contract.py": {
@@ -494,9 +494,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/README.md": {
-    "mtime": 1797624802.6817467,
-    "seen": 1797624871.391756,
-    "ast_hash": "96aadab60c9c2b9b43fafba9d1d6f6d6",
+    "mtime": 1797628568.4480357,
+    "seen": 1797630265.4864075,
+    "ast_hash": "b97d522ef746524d76ea5c63969c5d3f",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -2074,9 +2074,9 @@
     "semantic_hash": ""
   },
   "docs/model_scale.md": {
-    "mtime": 1797626154.5493886,
-    "seen": 1797626208.4227774,
-    "ast_hash": "21a3ea361df94c971461301d8ff12983",
+    "mtime": 1797630217.4257686,
+    "seen": 1797630265.4864361,
+    "ast_hash": "6f7b534f091c33e3d44c38b92c4e886e",
     "semantic_hash": ""
   },
   "scripts/model_scale/service.py": {
@@ -2086,9 +2086,9 @@
     "semantic_hash": ""
   },
   "scripts/run_autotune.sh": {
-    "mtime": 1797626095.150829,
-    "seen": 1797626208.4225721,
-    "ast_hash": "44d3f53adf676e96c014d778429f4fbd",
+    "mtime": 1797628574.5320153,
+    "seen": 1797630265.4862297,
+    "ast_hash": "238c019f5268160d07b275612d5ec9b7",
     "semantic_hash": ""
   },
   "tests/unit/test_model_scale_autotune_service.py": {
@@ -2110,15 +2110,15 @@
     "semantic_hash": ""
   },
   "includes/gz/models/rc_cessna_scaled/s5/README.md": {
-    "mtime": 1797626201.5651329,
-    "seen": 1797626208.4228053,
+    "mtime": 1797628572.5680218,
+    "seen": 1797630265.4864638,
     "ast_hash": "e6dfea96143d664c0dd0f7e3b606bc37",
     "semantic_hash": ""
   },
   "includes/px4_params/baked/s5.gains.provenance.json": {
-    "mtime": 1797624683.1044574,
-    "seen": 1797624871.3915286,
-    "ast_hash": "6c14aeb34d6bc58112482740f475cf85",
+    "mtime": 1797628572.6080217,
+    "seen": 1797630265.4861858,
+    "ast_hash": "358c32099ff913a641b0bcdba3242bae",
     "semantic_hash": ""
   },
   "scripts/model_scale/tw_check.py": {

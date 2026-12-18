@@ -32,8 +32,8 @@ in first (`docker login ghcr.io`).
 
 `MODEL_SCALE` (default `1.0`) is a `px4_sitl` build arg and a runtime env
 on `px4_sitl` and `mission_service`. Non-1 selects `baked/s<S>.params` and
-needs a local rebuild. Live-tuned compose: `MODEL_SCALE=3` (S=5 after a
-live `s5.params` bake). See [../docs/model_scale.md](../docs/model_scale.md).
+needs a local rebuild. Live-tuned compose: `MODEL_SCALE=5` (also
+`MODEL_SCALE=3`). See [../docs/model_scale.md](../docs/model_scale.md).
 
 `mission_service`, `fake_rl` and `e2e_grader` run as `${HOST_UID}:${HOST_GID}`
 so they can write `./artifacts`. `px4_sitl` keeps the uid baked into the image.

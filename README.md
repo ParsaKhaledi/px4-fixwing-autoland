@@ -172,11 +172,11 @@ docker compose --profile gui up
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 # or: scripts/ci_e2e.sh short
 
-# Live-tuned scaled vehicle (S=3). Rebuild for the scaled SDF + baked params.
+# Live-tuned scaled vehicle (S=5). Rebuild for the scaled SDF + baked params.
 # Default .env MODEL_SCALE=1.0 stays the unscaled short flight.
-MODEL_SCALE=3 docker compose build px4_sitl mission_service
-MODEL_SCALE=3 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
-# S=5: same commands with MODEL_SCALE=5 once live s5.params is committed.
+MODEL_SCALE=5 docker compose build px4_sitl mission_service
+MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+# S=3: same commands with MODEL_SCALE=3 (live s3.params).
 # Details: docs/model_scale.md
 
 # the accepted baseline flight, one run

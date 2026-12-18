@@ -58,6 +58,8 @@ def test_compose_profiles_and_health(compose, root):
     bake = (root / "scripts/run_autotune.sh").read_text()
     assert "geometric floor" not in bake
     assert "live 1x gains" in bake
+    assert "trying live 4x" in bake
+    assert "live-4x-one_x_failed" in bake
     assert "dump_autotune_logs" in bake
     s3_prov = (root / "includes/px4_params/baked/s3.gains.provenance.json").read_text()
     assert '"rate_gains_status": "live_dual_speed"' in s3_prov

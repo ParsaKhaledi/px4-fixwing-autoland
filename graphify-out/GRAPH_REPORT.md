@@ -1,7 +1,7 @@
 # Graph Report - px4-fixwing-autoland  (2026-12-18)
 
 ## Corpus Check
-- 191 files · ~192,878 words
+- 191 files · ~193,006 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 48 file(s) not represented in the graph (top: (none) 9, .sdf 8, .params 7)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `94588419`
+- Built from commit: `258b5b5a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -197,16 +197,16 @@
 10. `environment` - 27 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `test_run_autotune_episode_raises_on_fail_ack()` --uses--> `AutotuneError`  [INFERRED]
-  tests/unit/test_model_scale_autotune_runner.py → scripts/model_scale/autotune_runner.py
-- `test_run_autotune_episode_rejects_done_without_seen_progress()` --uses--> `AutotuneError`  [INFERRED]
-  tests/unit/test_model_scale_autotune_runner.py → scripts/model_scale/autotune_runner.py
-- `test_merge_autotune_gains_appends_or_replaces()` --calls--> `merge_autotune_gains()`  [EXTRACTED]
-  tests/unit/test_model_scale_autotune_runner.py → scripts/model_scale/param_bake.py
 - `test_gym_wrapper_uses_the_given_config()` --uses--> `RLConfig`  [INFERRED]
   tests/unit/test_rl_agent_core.py → src/rl_agent/rl_agent/config.py
 - `test_path_end_terminal_reaches_the_path_and_still_fails_past_touchdown()` --uses--> `RLConfig`  [INFERRED]
   tests/unit/test_rl_agent_core.py → src/rl_agent/rl_agent/config.py
+- `run_closed_loop()` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/support/harness.py → src/fake_rl/fake_rl/brain.py
+- `RunResult` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/support/harness.py → src/fake_rl/fake_rl/brain.py
+- `test_nothing_before_status()` --uses--> `FakeRlBrain`  [INFERRED]
+  tests/unit/test_fake_rl_brain.py → src/fake_rl/fake_rl/brain.py
 
 ## Import Cycles
 - None detected.
@@ -830,15 +830,15 @@ Nodes (6): command, image, networks, profiles, restart, micro_xrce_agent
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `jobs` connect `jobs` to `ci.yml`, `e2e`, `test_e2e_sitl.py`, `e2e-scaled`, `px4_sitl`, `lint`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
 - **Are the 13 inferred relationships involving `VehicleSnapshot` (e.g. with `apply_airspeed()` and `apply_attitude()`) actually correct?**
   _`VehicleSnapshot` has 13 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `MODEL_SCALE`, `PX4_PARAM_UXRCE_DDS_AG_IP`, `PATH` to the rest of the system?**
   _13 weakly-connected nodes found - possible missing edges._
 - **Should `test_sim_time.py` be split into smaller, more focused modules?**
   _Cohesion score 0.11462450592885376 - nodes in this community are weakly interconnected._
-- **Why does `MissionStateMachine` connect `MissionStateMachine` to `test_rl_land_closed_loop.py`, `mission_service/node.py`, `run_closed_loop`, `px4_params.py`?**
-  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **Why does `with` connect `args` to `lint`, `e2e_mode`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `MissionStateMachine` (e.g. with `run_closed_loop()` and `RunResult`) actually correct?**
   _`MissionStateMachine` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `rl_land_spike.py` be split into smaller, more focused modules?**

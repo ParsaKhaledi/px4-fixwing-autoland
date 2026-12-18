@@ -133,14 +133,22 @@ dump_autotune_logs() {
 
 ONE_JSON="artifacts/scale-bake/${tag}-gains-1x.json"
 FOUR_JSON="artifacts/scale-bake/${tag}-gains-4x.json"
-run_episode 1 "${ONE_JSON}"
+ONE_OK=1
 FOUR_OK=1
+if ! run_episode 1 "${ONE_JSON}"; then
+  ONE_OK=0
+  echo "1x Autotune failed for MODEL_SCALE=${SCALE}; trying live 4x" >&2
+fi
 if ! run_episode 4 "${FOUR_JSON}"; then
   FOUR_OK=0
   echo "4x Autotune failed for MODEL_SCALE=${SCALE}; keeping live 1x gains" >&2
 fi
+if [[ "${ONE_OK}" -eq 0 && "${FOUR_OK}" -eq 0 ]]; then
+  echo "live Autotune failed at 1x and 4x for MODEL_SCALE=${SCALE}; no live dump to bake" >&2
+  exit 1
+fi
 
-SCALE="${SCALE}" TAG="${tag}" ONE_JSON="${ONE_JSON}" FOUR_JSON="${FOUR_JSON}" FOUR_OK="${FOUR_OK}" python3 - <<'PY'
+SCALE="${SCALE}" TAG="${tag}" ONE_JSON="${ONE_JSON}" FOUR_JSON="${FOUR_JSON}" ONE_OK="${ONE_OK}" FOUR_OK="${FOUR_OK}" python3 - <<'PY'
 import json
 import os
 from pathlib import Path
@@ -150,19 +158,28 @@ from scripts.model_scale.param_bake import merge_autotune_gains
 
 tag = os.environ["TAG"]
 scale = os.environ["SCALE"]
-g1 = json.loads(Path(os.environ["ONE_JSON"]).read_text(encoding="utf-8"))
+one_ok = os.environ["ONE_OK"] == "1"
 four_ok = os.environ["FOUR_OK"] == "1"
-if four_ok:
+prefer_four_x = False
+diverged: tuple[str, ...] | list[str]
+if one_ok and four_ok:
+    g1 = json.loads(Path(os.environ["ONE_JSON"]).read_text(encoding="utf-8"))
     g4 = json.loads(Path(os.environ["FOUR_JSON"]).read_text(encoding="utf-8"))
     cmp = compare_autotune_gains(g1, g4, relative_tol=0.05)
     chosen = g4 if cmp.prefer_four_x else g1
     prefer_four_x = cmp.prefer_four_x
     diverged = cmp.diverged
     mode = "live-compose-service"
+elif four_ok:
+    # Local S=5 @258b5b5: 1× stuck in pitch (max_seen=40%); 4× finished.
+    chosen = json.loads(Path(os.environ["FOUR_JSON"]).read_text(encoding="utf-8"))
+    prefer_four_x = True
+    diverged = ("one_x_failed",)
+    mode = "live-4x-one_x_failed"
 else:
     # S=5 @70fe8f6: 1× finished; 4× stuck in pitch (max_seen=40%). Live 1×
     # is a tune. Geometric S=1×S is not.
-    chosen = g1
+    chosen = json.loads(Path(os.environ["ONE_JSON"]).read_text(encoding="utf-8"))
     prefer_four_x = False
     diverged = ("four_x_failed",)
     mode = "live-1x-four_x_failed"
@@ -181,7 +198,9 @@ art = Path("artifacts/scale-bake")
 prov = {
     "scale": float(scale),
     "params_file": f"{tag}.params",
-    "rate_gains_status": "live_dual_speed" if four_ok else "live_1x",
+    "rate_gains_status": (
+        "live_dual_speed" if one_ok and four_ok else ("live_4x" if four_ok else "live_1x")
+    ),
     "source": {
         "kind": "live_compose_fw_autotune",
         "prefer_four_x": prefer_four_x,

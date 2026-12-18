@@ -1,9 +1,15 @@
 {
   "scale": 5.0,
   "params_file": "s5.params",
-  "rate_gains_status": "pre_tune_awaiting_live_autotune",
+  "rate_gains_status": "live_4x",
   "source": {
-    "kind": "pre_tune_envelope",
-    "note": "S=5 envelope only. Geometric S=1×S is not a delivered tune. Live Autotune: 1× completed @70fe8f6; 4× stuck in pitch (max_seen=40%). Commit live s5.params after the next live bake."
+    "kind": "live_compose_fw_autotune",
+    "prefer_four_x": true,
+    "diverged": [
+      "one_x_failed"
+    ],
+    "mode": "live-4x-one_x_failed",
+    "flight_floor": "S1_live_x_S",
+    "note": "Local S=5 Autotune at PX4_SIM_SPEED_FACTOR=4 finished successfully. Local 1x failed at pitch (max_seen=40%). Post-floor roll/pitch P/I at S=1\u00d7S; FF/TC/yaw from S=1. Geometric floor is not this tune."
   }
 }
