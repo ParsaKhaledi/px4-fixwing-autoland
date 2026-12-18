@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import os
+import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -535,4 +536,42 @@ def load_config(path: str | os.PathLike[str], env: Mapping[str, str] | None = No
         raise ConfigError("mission config must be a YAML mapping")
     source: Mapping[str, str] = os.environ if env is None else env
     apply_env_overrides(data, _apply_profile_alias(data, source))
-    return config_from_dict(data)
+    cfg = config_from_dict(data)
+    return _scale_eas_for_model_scale(cfg, source)
+
+
+def _as_f32(value: float) -> float:
+    """Match PX4 float32 param storage (MAVLink read-back)."""
+    return float(struct.unpack("f", struct.pack("f", float(value)))[0])
+
+
+def _scale_eas_for_model_scale(cfg: MissionConfig, env: Mapping[str, str]) -> MissionConfig:
+    """When MODEL_SCALE≠1 and EAS is still the stock 12–20 box, track ×√S.
+
+    ``e2e_runner`` already exports scaled EAS; those values are left alone.
+    """
+    raw = _env_lookup(env, "MODEL_SCALE")
+    if raw is None or raw.strip() == "":
+        return cfg
+    try:
+        scale = float(raw)
+    except ValueError:
+        return cfg
+    if abs(scale - 1.0) <= 1e-12:
+        return cfg
+    lim = cfg.rl_interface.limits
+    if abs(lim.eas_min_mps - 12.0) > 1e-9 or abs(lim.eas_max_mps - 20.0) > 1e-9:
+        return cfg
+    speed = math.sqrt(scale)
+    # Match PX4 float32 FW_AIRSPD_* so eas_max is not above the read-back max.
+    fw_min = _as_f32(10.0 * speed)
+    fw_max = _as_f32(20.0 * speed)
+    eas_min = max(_as_f32(12.0 * speed), fw_min)
+    eas_max = min(_as_f32(20.0 * speed), fw_max)
+    new_lim = dataclasses.replace(
+        lim,
+        eas_min_mps=eas_min,
+        eas_max_mps=eas_max,
+    )
+    new_rl = dataclasses.replace(cfg.rl_interface, limits=new_lim)
+    return dataclasses.replace(cfg, rl_interface=new_rl)

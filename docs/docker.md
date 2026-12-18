@@ -42,6 +42,17 @@ and exits with the grader code. Stack without the grader:
 `docker compose --profile cpu --profile test up --exit-code-from e2e_grader`
 via `scripts/ci_e2e.sh` / `scripts/e2e_runner.py`.
 
+Scaled vehicle (`MODEL_SCALE≠1`): rebuild `px4_sitl` and `mission_service`,
+then the same compose up. Live-tuned S=3:
+
+```bash
+MODEL_SCALE=3 docker compose build px4_sitl mission_service
+MODEL_SCALE=3 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+Default `.env` `MODEL_SCALE=1.0` keeps the stock airframe. See
+[model_scale.md](model_scale.md).
+
 Health checks start the agent, then PX4, then the mission service. The test
 and e2e services start after the mission service is healthy. One network,
 `fwrl_simnet`.

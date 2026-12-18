@@ -136,6 +136,27 @@ def test_absolute_loiter_center_accepted(raw):
     assert config_from_dict(raw).loiter.center_lat_deg == 47.40
 
 
+def test_model_scale_scales_stock_eas_box(root):
+    path = root / "src/mission_service/config/mission.yaml"
+    stock = load_config(path, env={})
+    assert stock.rl_interface.limits.eas_min_mps == 12.0
+    scaled = load_config(path, env={"MODEL_SCALE": "5"})
+    speed = 5.0**0.5
+    assert scaled.rl_interface.limits.eas_min_mps == pytest.approx(12.0 * speed, rel=1e-6)
+    assert scaled.rl_interface.limits.eas_max_mps <= 20.0 * speed
+    # Already-scaled e2e_runner values are left alone.
+    already = load_config(
+        path,
+        env={
+            "MODEL_SCALE": "5",
+            "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS": "26.8",
+            "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS": "44.7",
+        },
+    )
+    assert already.rl_interface.limits.eas_min_mps == pytest.approx(26.8)
+    assert already.rl_interface.limits.eas_max_mps == pytest.approx(44.7)
+
+
 def test_half_set_loiter_center_is_an_error_not_a_crash(raw):
     d = copy.deepcopy(raw)
     d["loiter"]["center_lat_deg"] = 47.4

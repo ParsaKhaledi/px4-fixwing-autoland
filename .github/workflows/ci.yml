@@ -701,7 +701,7 @@ jobs:
 
   e2e-scaled:
     # Short mission on a MODEL_SCALE≠1 image; pad/mission stay standard-runway sized.
-    # Consumes Autotune-merged baked params from scale-bake when present.
+    # Consumes live Autotune-merged baked params from scale-bake.
     # Non-gating until the scaled image flight is reliably green.
     needs: [build, scale-bake]
     if: ${{ always() && needs.build.result == 'success' }}
@@ -737,12 +737,22 @@ jobs:
           )"
           src="artifacts/scale-bake/${tag}.params"
           dst="includes/px4_params/baked/${tag}.params"
-          if [[ -f "${src}" ]]; then
-            cp -f "${src}" "${dst}"
-            echo "applied Autotune-merged ${src} -> ${dst}"
-          else
-            echo "no scale-bake ${tag}.params; keeping committed bake"
+          report="artifacts/scale-bake/dual_speed_report.txt"
+          if [[ ! -f "${src}" ]]; then
+            echo "live scale-bake did not produce ${src}; geometric floor is not a tune" >&2
+            exit 1
           fi
+          if [[ ! -f "${report}" ]] || ! grep -q '^mode=live' "${report}"; then
+            echo "scale-bake report is not a live Autotune: ${report}" >&2
+            [[ -f "${report}" ]] && cat "${report}" >&2
+            exit 1
+          fi
+          cp -f "${src}" "${dst}"
+          if [[ -f "artifacts/scale-bake/${tag}.gains.provenance.json" ]]; then
+            cp -f "artifacts/scale-bake/${tag}.gains.provenance.json" \
+              "includes/px4_params/baked/${tag}.gains.provenance.json"
+          fi
+          echo "applied live Autotune-merged ${src} -> ${dst}"
           # e2e_runner selects baked/s<S>.params via MODEL_SCALE; assert it exists.
           test -f "${dst}"
       - name: Free disk for a cold image rebuild
@@ -825,7 +835,7 @@ jobs:
             docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
           done
           # MODEL_SCALE makes e2e_runner set PX4_PARAMS_NAME=baked/s<S>.params
-          # (bind mount) and 60·√S along/total tolerances.
+          # (bind mount) and 70·√S along/total tolerances. Soft grades stay frozen.
           scripts/ci_e2e.sh short
       - name: Upload scaled flight logs
         if: always()

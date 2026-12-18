@@ -8,11 +8,12 @@ later via the autotune bake job.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from scripts.model_scale.contract import S_MAX, factors_for, scale_tag, validate_scale
-from scripts.model_scale.param_bake import bake_pre_tune_params
+from scripts.model_scale.param_bake import bake_pre_tune_params, merge_autotune_gains
 from scripts.model_scale.sdf import scale_sdf_text
 from scripts.model_scale.tw_check import TwCheckError, assert_tw_ok
 
@@ -69,11 +70,57 @@ def main(argv: list[str] | None = None) -> int:
 
     args.params_out_dir.mkdir(parents=True, exist_ok=True)
     params_path = args.params_out_dir / f"{tag}.params"
+    if params_path.is_file() and _live_provenance(args.params_out_dir / f"{tag}.gains.provenance.json"):
+        kept = _existing_rate_gains(params_path.read_text(encoding="utf-8"))
+        if kept:
+            params_text = merge_autotune_gains(params_text, kept)
     params_path.write_text(params_text, encoding="utf-8")
 
     print(f"wrote {model_path} (span={factors.span_m:g} m)")
     print(f"wrote {params_path}")
     return 0
+
+
+_RATE_GAIN_NAMES = (
+    "FW_RR_P",
+    "FW_RR_I",
+    "FW_RR_FF",
+    "FW_PR_P",
+    "FW_PR_I",
+    "FW_PR_FF",
+    "FW_YR_P",
+    "FW_YR_I",
+    "FW_YR_FF",
+    "FW_R_TC",
+    "FW_P_TC",
+)
+
+
+def _live_provenance(path: Path) -> bool:
+    """True when the sibling provenance file records a live Autotune dump."""
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    status = str(data.get("rate_gains_status", ""))
+    return status.startswith("live")
+
+
+def _existing_rate_gains(params_text: str) -> dict[str, float]:
+    """Keep live Autotune rate lines when a later bake rewrites the envelope."""
+    found: dict[str, float] = {}
+    for raw in params_text.splitlines():
+        stripped = raw.split("#", 1)[0].strip()
+        parts = stripped.split()
+        if len(parts) != 2 or parts[0] not in _RATE_GAIN_NAMES:
+            continue
+        try:
+            found[parts[0]] = float(parts[1])
+        except ValueError:
+            continue
+    return found
 
 
 def _model_config(scale: float, span_m: float) -> str:

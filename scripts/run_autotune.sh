@@ -124,15 +124,14 @@ EOF
 
 ONE_JSON="artifacts/scale-bake/${tag}-gains-1x.json"
 FOUR_JSON="artifacts/scale-bake/${tag}-gains-4x.json"
-LIVE_OK=1
-if ! run_episode 1 "${ONE_JSON}"; then
-  LIVE_OK=0
-elif ! run_episode 4 "${FOUR_JSON}"; then
-  LIVE_OK=0
+run_episode 1 "${ONE_JSON}"
+FOUR_OK=1
+if ! run_episode 4 "${FOUR_JSON}"; then
+  FOUR_OK=0
+  echo "4x Autotune failed for MODEL_SCALE=${SCALE}; keeping live 1x gains" >&2
 fi
 
-if [[ "${LIVE_OK}" -eq 1 ]]; then
-  SCALE="${SCALE}" TAG="${tag}" ONE_JSON="${ONE_JSON}" FOUR_JSON="${FOUR_JSON}" python3 - <<'PY'
+SCALE="${SCALE}" TAG="${tag}" ONE_JSON="${ONE_JSON}" FOUR_JSON="${FOUR_JSON}" FOUR_OK="${FOUR_OK}" python3 - <<'PY'
 import json
 import os
 from pathlib import Path
@@ -143,87 +142,55 @@ from scripts.model_scale.param_bake import merge_autotune_gains
 tag = os.environ["TAG"]
 scale = os.environ["SCALE"]
 g1 = json.loads(Path(os.environ["ONE_JSON"]).read_text(encoding="utf-8"))
-g4 = json.loads(Path(os.environ["FOUR_JSON"]).read_text(encoding="utf-8"))
-cmp = compare_autotune_gains(g1, g4, relative_tol=0.05)
-chosen = g4 if cmp.prefer_four_x else g1
+four_ok = os.environ["FOUR_OK"] == "1"
+if four_ok:
+    g4 = json.loads(Path(os.environ["FOUR_JSON"]).read_text(encoding="utf-8"))
+    cmp = compare_autotune_gains(g1, g4, relative_tol=0.05)
+    chosen = g4 if cmp.prefer_four_x else g1
+    prefer_four_x = cmp.prefer_four_x
+    diverged = cmp.diverged
+    mode = "live-compose-service"
+else:
+    # S=5 @70fe8f6: 1× finished; 4× stuck in pitch (max_seen=40%). Live 1×
+    # is a tune. Geometric S=1×S is not.
+    chosen = g1
+    prefer_four_x = False
+    diverged = ("four_x_failed",)
+    mode = "live-1x-four_x_failed"
 params_path = Path(f"includes/px4_params/baked/{tag}.params")
 merged = merge_autotune_gains(params_path.read_text(encoding="utf-8"), chosen)
 params_path.write_text(merged, encoding="utf-8")
 art = Path("artifacts/scale-bake")
 (art / f"{tag}.params").write_text(merged, encoding="utf-8")
-(art / f"{tag}-gains-1x.json").write_text(
-    json.dumps(g1, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-)
-(art / f"{tag}-gains-4x.json").write_text(
-    json.dumps(g4, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-)
 (art / "dual_speed_report.txt").write_text(
-    f"prefer_four_x={cmp.prefer_four_x}\n"
-    f"diverged={cmp.diverged}\n"
-    f"mode=live-compose-service\n"
+    f"prefer_four_x={prefer_four_x}\n"
+    f"diverged={diverged}\n"
+    f"mode={mode}\n"
     f"scale={scale}\n",
     encoding="utf-8",
 )
-print("prefer_four_x", cmp.prefer_four_x)
-print("diverged", cmp.diverged)
-print("wrote", params_path)
-PY
-  echo "Autotune complete for MODEL_SCALE=${SCALE} (fw_autotune compose service)"
-else
-  # S>1 soft bake: amp detection can still fail at S_max after Froude wait /
-  # RMAX easing. Emit geometric S=1×S floor gains and succeed so e2e-scaled
-  # can consume an honest artifact — do not widen soft touchdown grades.
-  echo "live Autotune failed for MODEL_SCALE=${SCALE}; writing geometric floor gains" >&2
-  SCALE="${SCALE}" TAG="${tag}" python3 - <<'PY'
-import json
-import os
-from pathlib import Path
-
-from scripts.model_scale.autotune_runner import geometric_flight_gains
-from scripts.model_scale.param_bake import merge_autotune_gains
-
-tag = os.environ["TAG"]
-scale = float(os.environ["SCALE"])
-gains = geometric_flight_gains(scale=scale)
-params_path = Path(f"includes/px4_params/baked/{tag}.params")
-merged = merge_autotune_gains(params_path.read_text(encoding="utf-8"), gains)
-params_path.write_text(merged, encoding="utf-8")
-art = Path("artifacts/scale-bake")
-art.mkdir(parents=True, exist_ok=True)
-(art / f"{tag}.params").write_text(merged, encoding="utf-8")
-(art / f"{tag}-gains-geometric.json").write_text(
-    json.dumps(gains, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-)
-(art / "dual_speed_report.txt").write_text(
-    "prefer_four_x=False\n"
-    "diverged=()\n"
-    "mode=geometric-floor-fallback\n"
-    f"scale={scale}\n"
-    "live_autotune=failed\n",
-    encoding="utf-8",
-)
 prov = {
-    "scale": scale,
+    "scale": float(scale),
     "params_file": f"{tag}.params",
-    "rate_gains_status": "geometric_floor_live_autotune_failed",
+    "rate_gains_status": "live_dual_speed" if four_ok else "live_1x",
     "source": {
-        "kind": "geometric_S1_x_S_floor",
-        "note": (
-            "Live Autotune amp detection failed; soft bake emits S=1×S P/I "
-            "with S=1 FF/TC/yaw. Soft e2e grades stay frozen (70·√S / cross 35)."
-        ),
-        "gains": f"{tag}-gains-geometric.json",
+        "kind": "live_compose_fw_autotune",
+        "prefer_four_x": prefer_four_x,
+        "diverged": list(diverged) if not isinstance(diverged, str) else [diverged],
+        "mode": mode,
+        "flight_floor": "S1_live_x_S" if float(scale) > 1.0 else "none",
     },
 }
+prov_text = json.dumps(prov, indent=2) + "\n"
+(art / f"{tag}.gains.provenance.json").write_text(prov_text, encoding="utf-8")
 Path(f"includes/px4_params/baked/{tag}.gains.provenance.json").write_text(
-    json.dumps(prov, indent=2) + "\n", encoding="utf-8"
+    prov_text, encoding="utf-8"
 )
-(art / f"{tag}.gains.provenance.json").write_text(
-    json.dumps(prov, indent=2) + "\n", encoding="utf-8"
-)
-print("wrote geometric floor", params_path)
+print("prefer_four_x", prefer_four_x)
+print("diverged", diverged)
+print("mode", mode)
+print("wrote", params_path)
 PY
-fi
 
 cp -a "includes/gz/models/rc_cessna_scaled/${tag}" "artifacts/scale-bake/"
-echo "scale-bake artifacts ready for MODEL_SCALE=${SCALE}"
+echo "Autotune complete for MODEL_SCALE=${SCALE} (fw_autotune compose service)"

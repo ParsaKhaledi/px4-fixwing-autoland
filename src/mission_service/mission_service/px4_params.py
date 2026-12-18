@@ -7,6 +7,7 @@ by the mission service (to prove they applied), so the two cannot drift.
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -18,6 +19,32 @@ READBACK_ONLY = "?"
 
 class ParamsFileError(ValueError):
     """Raised for malformed params files."""
+
+
+def resolve_params_file(
+    params_file: str | None = None,
+    *,
+    model_scale: str | float | None = None,
+) -> str:
+    """Return the params path, selecting ``baked/s<S>.params`` when MODEL_SCALE≠1.
+
+    Compose bind-mounts ``includes/px4_params``. Stock default
+    ``gps_only_fw.params`` stays for S=1. An explicit non-stock name
+    (rl_land, Autotune) is left unchanged.
+    """
+    path = params_file or os.environ.get("PX4_PARAMS_FILE", "/px4_params/gps_only_fw.params")
+    raw = model_scale if model_scale is not None else (os.environ.get("MODEL_SCALE") or "1")
+    try:
+        scale = float(raw)
+    except (TypeError, ValueError):
+        return path
+    if abs(scale - 1.0) <= 1e-12:
+        return path
+    name = Path(path).name
+    if name != "gps_only_fw.params":
+        return path
+    tag = f"s{scale:g}"
+    return str(Path(path).parent / "baked" / f"{tag}.params")
 
 
 @dataclass(frozen=True)

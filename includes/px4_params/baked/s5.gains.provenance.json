@@ -1,16 +1,9 @@
 {
   "scale": 5.0,
   "params_file": "s5.params",
-  "rate_gains_status": "geometric_floor_live_autotune_failed",
+  "rate_gains_status": "pre_tune_awaiting_live_autotune",
   "source": {
-    "kind": "geometric_S1_x_S_floor",
-    "ci": {
-      "commit": "98f1d34bc861e74326d85d9578fe943fab4f1bab",
-      "job": "scale-bake",
-      "run_id": 49037358043,
-      "note": "live Autotune max_seen=40% after trim wait + RMAX=10"
-    },
-    "gains": "s5-gains-geometric.json",
-    "note": "S=5 live Autotune blocked on amp detection (tried Froude wait, \u00d7S\u00b2 seed, RMAX 15\u219210, roll+pitch only). Soft bake falls back to S=1\u00d7S P/I + S=1 FF/TC/yaw. Soft e2e @98f1d34: along \u2212156\u2026\u2212165 / total 165\u2026173 / cross 52\u201353 vs frozen 70\u00b7\u221aS\u2248156.5 / cross 35 \u2014 miss reported, grades not widened."
+    "kind": "pre_tune_envelope",
+    "note": "S=5 envelope only. Geometric S=1×S is not a delivered tune. Live Autotune: 1× completed @70fe8f6; 4× stuck in pitch (max_seen=40%). Commit live s5.params after the next live bake."
   }
 }

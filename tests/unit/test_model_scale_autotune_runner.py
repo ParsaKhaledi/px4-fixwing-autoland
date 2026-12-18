@@ -208,8 +208,10 @@ def test_decode_px4_custom_mode_auto_loiter():
 
 def test_flyability_seed_scales_rate_p_gains_for_large_s():
     # Soft bake @3203fb7: ×S still axis-timed out at S=3; seed ×S².
+    # S=5 ×S² hit the 3.5 P cap and SITL logged attitude failure; cap at 12.
     assert flyability_seed_multiplier(1.0) == 1.0
     assert flyability_seed_multiplier(3.0) == 9.0
+    assert flyability_seed_multiplier(5.0) == 12.0
     seeded = flyability_seed_gains({}, scale=3.0)
     assert seeded["FW_RR_P"] == pytest.approx(min(0.158296376467 * 9.0, 3.5))
     assert seeded["FW_PR_P"] == pytest.approx(min(0.188714101911 * 9.0, 3.5))
@@ -230,22 +232,13 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
 
     climb, aspd, settle = scaled_autotune_flight_targets(3.0)
     assert climb == pytest.approx(30.0 * (3.0**0.5))
-    assert aspd == pytest.approx(0.9 * 15.0 * (3.0**0.5))
+    assert aspd == pytest.approx(0.95 * 15.0 * (3.0**0.5))
     assert settle >= 15.0
     c5, a5, s5 = scaled_autotune_flight_targets(5.0)
-    assert a5 == pytest.approx(0.9 * 15.0 * (5.0**0.5))
+    assert a5 == pytest.approx(0.95 * 15.0 * (5.0**0.5))
     assert s5 >= 20.0
     c1, a1, s1 = scaled_autotune_flight_targets(1.0)
-    assert (c1, a1, s1) == (30.0, 13.5, 10.0)
-
-
-def test_geometric_flight_gains_match_s1_x_s_floor():
-    from scripts.model_scale.autotune_runner import geometric_flight_gains
-
-    g = geometric_flight_gains(scale=5.0)
-    assert g["FW_RR_P"] == pytest.approx(0.158296376467 * 5.0)
-    assert g["FW_RR_FF"] == pytest.approx(0.654994606972)
-    assert g["FW_YR_P"] == pytest.approx(1.3)
+    assert (c1, a1, s1) == (30.0, 12.0, 10.0)
 
 
 def test_post_autotune_flight_gains_floor_soft_sysid_p():
@@ -285,8 +278,8 @@ def test_prepare_autotune_params_eases_sysid_targets():
     assert p3["FW_R_RMAX"] <= 15.0
     assert p3["FW_AT_AXES"] == 3.0  # roll+pitch; yaw skip avoids zeroed-gain FAIL
     p5 = prepare_autotune_params(scale=5.0)
-    assert p5["FW_R_RMAX"] <= 10.0
-    assert p5["FW_AT_SYSID_TIME"] >= 30.0
+    assert p5["FW_R_RMAX"] <= 8.0
+    assert 25.0 <= p5["FW_AT_SYSID_TIME"] < 30.0
 
 
 def test_encode_param_set_int_uses_bytewise_float():

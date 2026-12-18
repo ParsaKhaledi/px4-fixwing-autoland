@@ -13,6 +13,7 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
 | Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
 | e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 70·√S; cross 35 m |
+| Compose | `MODEL_SCALE=<S>` selects `baked/s<S>.params` at runtime; scaled SDF is a `px4_sitl` build arg |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
 and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
@@ -65,14 +66,14 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 ## CI
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
-`scale-bake` runs at **`MODEL_SCALE=3`**. For S>1: Froude airspeed wait, seed
-roll/pitch P/I ×S² for amp detect (`FW_AT_AXES=3`, RMAX=15), then **floor**
-baked roll/pitch P/I at S=1×S (soft low-RMAX sysid alone landed ~120 m short).
-Yaw/FF/TC stay S=1 after dump; roll/pitch P/I floored at S=1×S. Soft
-`e2e-scaled` grades along/total at 70·√S (cross 35 m) — see PR soft-limit
-table; do not widen further. Soft `scale-bake` / `e2e-scaled` now target
-**S_max=5**. Live floored S=3 gains remain in `s3.params`. Default gate
-remains `e2e` at `S=1`.
+`scale-bake` / `e2e-scaled` run at **`MODEL_SCALE=5`**. For S>1: near-trim
+√S airspeed wait, seed roll/pitch P/I ×S² through S=3 and ×12 at S=5 (`FW_AT_AXES=3`;
+S=3 RMAX=15, S≥4 RMAX=8), then **floor** baked roll/pitch P/I at S=1×S.
+Yaw/FF/TC stay S=1 after dump. Soft bake **fails** if live Autotune cannot
+finish 1×; a 4× miss keeps the live 1× dump. Geometric S=1×S is not a
+delivered tune. Soft `e2e-scaled` grades along/total at 70·√S (cross 35 m)
+— see PR soft-limit table; do not widen further. Live floored S=3 gains
+remain in `s3.params`. Default gate remains `e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)
 
@@ -92,13 +93,17 @@ runner **force-disarms at ≥95%** and dumps `FW_*` immediately — it does
 only ~2 s and the next poll would restart Autotune on a falling airframe
 (axis timeout → FAIL@0%).
 
-Live episodes seed rate P/I ×`S` when `S>1` (stock 4003 gains are too soft
-on an S³-mass / S⁵-inertia plant), wait for altitude and airspeed after
-takeoff, enter Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE, same as
-mission_service), verify AUTO.LOITER on HEARTBEAT, then settle before
-enabling Autotune. PX4 aborts to STATE_FAIL on a mode change or if axes
-never converge (axis timeout → verification fail → ACK progress 0%).
-Autotune still overwrites the seeded `FW_*R_*` / TCs in the bake.
+Live episodes seed rate P/I ×S² through S=3 and ×12 at S=5 (stock 4003
+gains are too soft on an S³-mass / S⁵-inertia plant; S=5 ×S² hit the 3.5
+P cap), wait for altitude and near-trim √S airspeed after takeoff, enter
+Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE, same as mission_service),
+verify AUTO.LOITER on HEARTBEAT, then settle before enabling Autotune.
+PX4 starts Autotune with `MAV_CMD_DO_AUTOTUNE_ENABLE` (212) in Hold
+([v1.18 Autotune](https://docs.px4.io/v1.18/en/config/autotune_fw)). The
+sine-sweep amp target is 75% of `FW_R_RMAX` / `FW_P_RMAX_*`. PX4 aborts
+to STATE_FAIL on a mode change or if axes never converge (axis timeout →
+verification fail → ACK progress 0%). Autotune still overwrites the seeded
+`FW_*R_*` / TCs in the bake.
 
 ### GHCR deploy image
 
@@ -108,13 +113,33 @@ Gating `build` / `retain` on `main` still push **`MODEL_SCALE=1`**
 `e2e-scaled` rebuild. A separate GHCR tag for S≠1 is not retained yet; keep
 `S=1` `latest` as the default flight image.
 
-`s1.params` rate gains are from a live dual-speed Autotune
-(`s1.gains.provenance.json`). `s3` / `s5` remain interim stock-scaled until
-matching live bakes. Provenance: `s1.gains.provenance.json`,
-`s3.gains.provenance.json`, `s5.gains.provenance.json`.
+`s1.params` and `s3.params` rate gains are from live Autotune
+(`s1.gains.provenance.json`, `s3.gains.provenance.json`). `s5.params` is
+the S=5 envelope until a live bake lands; provenance
+`s5.gains.provenance.json` records that.
 
 `run_autotune.sh` starts `micro_xrce_agent` + `px4_sitl` only (no
 `clock_bridge`) and proceeds when Docker health is `healthy` **or** PX4 is
 Ready with UDP `:14580` listening (uXRCE-disconnected healthcheck must not
 block MAVLink Autotune). `fw_autotune` uses `network_mode: service:px4_sitl`
 and `udpout:127.0.0.1:14580` so heartbeats work without cross-bridge UDP.
+
+## Local compose: tuned scaled vehicle
+
+Default `.env` keeps `MODEL_SCALE=1.0` and the stock `gps_only_fw.params`
+flight. GHCR `px4_sitl` images stay S=1. A scaled flight needs a **local
+rebuild** so the image overlays the scaled SDF and the entrypoint can
+select baked params:
+
+```bash
+# Live-tuned S=3 (includes/px4_params/baked/s3.params, provenance live_dual_speed)
+MODEL_SCALE=3 docker compose build px4_sitl mission_service
+MODEL_SCALE=3 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+Use `MODEL_SCALE=5` with the same two commands after a live `s5.params`
+bake is committed (`s5.gains.provenance.json` `rate_gains_status` starts
+with `live`). Runtime `MODEL_SCALE` then selects
+`/px4_params/baked/s<S>.params` because compose bind-mounts
+`includes/px4_params`. Stock EAS 12/20 scale by √S. Unset `MODEL_SCALE`
+(or `1`) leaves the unscaled compose path unchanged.

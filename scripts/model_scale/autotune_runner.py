@@ -128,11 +128,17 @@ def flyability_seed_multiplier(scale: float) -> float:
     """Return how much to boost S=1 live rate P/I before Autotune at MODEL_SCALE.
 
     Soft bake @3203fb7 at S=3 still axis-timed out with ×S seeds during amp
-    detection. Use ×S² so the rate loop can track the excitation toward 75% of
-    RMAX inside the 30 s axis window on the heavier plant.
+    detection. ×S² worked at S=3 (P≈1.42). At S=5, ×S² hits the 3.5 cap and
+    SITL logged attitude failure (roll/pitch) as Autotune started. Cap S>3
+    so roll/pitch P stays under ~2.
     """
     s = float(scale)
-    return 1.0 if s <= 1.0 else s * s
+    if s <= 1.0:
+        return 1.0
+    if s <= 3.0:
+        return s * s
+    # S=5: 12 (not 25). 0.158×12 ≈ 1.90.
+    return min(s * s, 12.0)
 
 
 def flight_gain_floor_multiplier(scale: float) -> float:
@@ -173,19 +179,6 @@ def apply_post_autotune_flight_gains(
     return out
 
 
-def geometric_flight_gains(*, scale: float) -> dict[str, float]:
-    """S=1 live ×S P/I with S=1 FF/TC/yaw — used when live Autotune cannot finish.
-
-    Soft bake @98f1d34 at S=5 still amp-timed out after trim-relative wait and
-    RMAX=10. Soft CI then falls back to this set and reports Autotune blocked
-    rather than widening touchdown grades.
-    """
-    return apply_post_autotune_flight_gains(
-        {name: 0.01 for name in _S1_LIVE_RATE_GAINS},
-        scale=scale,
-    )
-
-
 def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
     """Return (climb_alt_m, min_airspeed_mps, hold_settle_s) for MODEL_SCALE.
 
@@ -195,13 +188,14 @@ def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
     """
     s = max(1.0, float(scale))
     climb_alt_m = 30.0 * math.sqrt(s)
-    min_airspeed_mps = 0.9 * 15.0 * math.sqrt(s)
+    # S=1 keeps the proven 12 m/s wait. S>1 waits near trim (15·√S).
+    min_airspeed_mps = 12.0 if s <= 1.0 else 0.95 * 15.0 * math.sqrt(s)
     if s <= 1.0:
         hold_settle_s = 10.0
     elif s < 4.0:
         hold_settle_s = 15.0
     else:
-        hold_settle_s = 20.0
+        hold_settle_s = 25.0
     return climb_alt_m, min_airspeed_mps, hold_settle_s
 
 
@@ -209,8 +203,8 @@ def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, 
     """Build pre-Autotune rate gains for flyability at MODEL_SCALE.
 
     For S>1, start from proven S=1 live gains (not whatever is on the vehicle /
-    interim bake): P/I ×S, FF/TC copied from S=1. ``base`` is kept for tests that
-    pass an explicit dict; when empty, ``_S1_LIVE_RATE_GAINS`` is used.
+    interim bake): P/I × seed multiplier, FF/TC copied from S=1. ``base`` is
+    kept for tests that pass an explicit dict; when empty, live S=1 is used.
     """
     mult = flyability_seed_multiplier(scale)
     if mult == 1.0:
@@ -251,13 +245,16 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
     """
     s = float(scale)
     large = s > 1.0
-    # S=5 @b19d1dc still axis-timed out at RMAX=15; ease further for S≥4.
+    # PX4 axis timeout is 30 s. Target is 75% of RMAX. Scale RMAX ~1/S from
+    # the S=3 working 15 deg/s so S=5 asks for ~9 deg/s (75% → 6.75).
     if not large:
         rmax, sysid_s = 45.0, 15.0
     elif s < 4.0:
         rmax, sysid_s = 15.0, 25.0
     else:
-        rmax, sysid_s = 10.0, 30.0
+        # Keep SYSID under the PX4 30 s per-axis timeout so pitch identification
+        # can finish. S=5 @70fe8f6: 1× completed; 4× stuck at 40% (pitch).
+        rmax, sysid_s = 8.0, 25.0
     out: dict[str, float] = {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
         "FW_AT_SYSID_TIME": sysid_s,
@@ -499,10 +496,11 @@ def run_autotune_episode(
     link.arm()
     link.takeoff(climb_alt_m)
     # Require ~70% of climb altitude and cruise-ish airspeed before Hold.
+    airborne_timeout_s = min(timeout_s, 180.0 if float(scale) > 1.0 else 120.0)
     link.wait_airborne(
         min_alt_m=max(5.0, 0.7 * climb_alt_m),
         min_airspeed_mps=min_airspeed_mps,
-        timeout_s=min(timeout_s, 120.0),
+        timeout_s=airborne_timeout_s,
     )
     link.set_hold()
     link.settle_after_hold(hold_settle_s)

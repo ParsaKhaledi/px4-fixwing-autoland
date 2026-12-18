@@ -36,7 +36,7 @@ def compose(root):
     return yaml.safe_load((root / "docker/compose.yaml").read_text())
 
 
-def test_compose_profiles_and_health(compose):
+def test_compose_profiles_and_health(compose, root):
     svcs = compose["services"]
     for core in ("micro_xrce_agent", "px4_sitl", "mission_service"):
         assert set(svcs[core]["profiles"]) == {"cpu", "gpu", "gui"}, core
@@ -51,6 +51,20 @@ def test_compose_profiles_and_health(compose):
     # MODEL_SCALE≠1 sets 70·√S total via e2e_runner; compose must forward it.
     assert "E2E_TOUCHDOWN_TOTAL_M" in grader_env
     assert "E2E_TOUCHDOWN_ALONG_M" in grader_env
+    assert svcs["px4_sitl"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
+    assert svcs["mission_service"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
+    entry = (root / "docker/px4_sitl/entrypoint.sh").read_text()
+    assert "baked/${tag}.params" in entry
+    bake = (root / "scripts/run_autotune.sh").read_text()
+    assert "geometric floor" not in bake
+    assert "live 1x gains" in bake
+    s3_prov = (root / "includes/px4_params/baked/s3.gains.provenance.json").read_text()
+    assert '"rate_gains_status": "live_dual_speed"' in s3_prov
+    s5_params = (root / "includes/px4_params/baked/s5.params").read_text()
+    s5_prov = (root / "includes/px4_params/baked/s5.gains.provenance.json").read_text()
+    if '"rate_gains_status": "live' not in s5_prov:
+        assert "FW_RR_P" not in s5_params
+        assert "pre_tune_awaiting_live_autotune" in s5_prov
     assert svcs["fw_autotune"]["profiles"] == ["autotune"]
     assert "mission_service" not in svcs["fw_autotune"].get("depends_on", {})
     # service_started (not healthy): local uXRCE may never clear docker health;

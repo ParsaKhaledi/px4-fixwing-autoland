@@ -19,6 +19,9 @@ scripts/ci_scale_bake.sh 2.0 --dry-dual
 # after images exist (local or CI — same path):
 MODEL_SCALE=1 scripts/run_autotune.sh
 docker compose --profile autotune run --rm fw_autotune
+# fly the live-tuned S=3 vehicle:
+MODEL_SCALE=3 docker compose build px4_sitl mission_service
+MODEL_SCALE=3 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
 ```
 
 Locked rules: span ≤ 5 m (`S_max=5`); mission/pad/loiter **not** scaled; Autotune never inside `docker build`.

@@ -106,6 +106,7 @@ services:
     environment:
       <<: *common-env
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
       XRCE_AGENT_HOST: micro_xrce_agent
       PX4_SYS_AUTOSTART: "4003"
       PX4_SIM_MODEL: gz_rc_cessna
@@ -198,6 +199,7 @@ services:
       HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
       PX4_MAVLINK_URL: udpout:px4_sitl:14580
       # Ready after a reset requires the aircraft and the MAVLink home within
       # a few metres of this pad, not of whatever home the new EKF latched.

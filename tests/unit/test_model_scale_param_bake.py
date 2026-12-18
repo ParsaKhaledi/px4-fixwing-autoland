@@ -60,6 +60,35 @@ def test_bake_keeps_loiter_and_gps_only_overrides():
     assert vals["EKF2_GPS_CTRL"] == 7.0
 
 
+def test_rebake_keeps_live_rate_gains(tmp_path, root):
+    from scripts.model_scale.bake import main as bake_main
+
+    params_dir = tmp_path / "baked"
+    model_dir = tmp_path / "models"
+    params_dir.mkdir()
+    live = params_dir / "s3.params"
+    live.write_text("FW_RR_P 0.474889129401\nFW_AIRSPD_TRIM 1\n", encoding="utf-8")
+    (params_dir / "s3.gains.provenance.json").write_text('{"rate_gains_status": "live_dual_speed"}\n', encoding="utf-8")
+    rc = bake_main(
+        [
+            "--scale",
+            "3",
+            "--sdf-in",
+            str(root / "includes/gz/models/rc_cessna/model.sdf"),
+            "--base-params",
+            str(root / "includes/px4_params/gps_only_fw.params"),
+            "--model-out",
+            str(model_dir),
+            "--params-out-dir",
+            str(params_dir),
+        ]
+    )
+    assert rc == 0
+    vals = _values(live.read_text(encoding="utf-8"))
+    assert vals["FW_RR_P"] == pytest.approx(0.474889129401)
+    assert vals["FW_AIRSPD_TRIM"] == pytest.approx(15.0 * (3.0**0.5))
+
+
 def test_bake_at_one_uses_stock_envelope_literals():
     text = bake_pre_tune_params(BASE, 1.0, stock=STOCK)
     vals = _values(text)
