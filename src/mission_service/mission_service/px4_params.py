@@ -32,7 +32,7 @@ def resolve_params_file(
     ``gps_only_fw.params`` stays for S=1. An explicit non-stock name
     (rl_land, Autotune) is left unchanged.
     """
-    path = params_file or os.environ.get("PX4_PARAMS_FILE", "/px4_params/gps_only_fw.params")
+    path = params_file or os.environ.get("PX4_PARAMS_FILE") or "/px4_params/gps_only_fw.params"
     raw = model_scale if model_scale is not None else (os.environ.get("MODEL_SCALE") or "1")
     try:
         scale = float(raw)
