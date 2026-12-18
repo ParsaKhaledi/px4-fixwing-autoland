@@ -11,6 +11,7 @@ from scripts.model_scale.autotune_runner import (
     AutotuneProgress,
     FakeAutotuneLink,
     decode_px4_custom_mode,
+    effective_autotune_climb_m,
     encode_hold_reposition_params,
     encode_param_set_value,
     encode_px4_set_mode_params,
@@ -208,13 +209,16 @@ def test_decode_px4_custom_mode_auto_loiter():
 
 def test_flyability_seed_scales_rate_p_gains_for_large_s():
     # Soft bake @3203fb7: ×S still axis-timed out at S=3; seed ×S².
-    # S=5 ×S² hit the 3.5 P cap and SITL logged attitude failure; cap at 12.
+    # S=5 @9458841 ×12 seed failed 1× at pitch 40%; ×S² 1× completed @70fe8f6.
     assert flyability_seed_multiplier(1.0) == 1.0
     assert flyability_seed_multiplier(3.0) == 9.0
-    assert flyability_seed_multiplier(5.0) == 12.0
+    assert flyability_seed_multiplier(5.0) == 25.0
     seeded = flyability_seed_gains({}, scale=3.0)
     assert seeded["FW_RR_P"] == pytest.approx(min(0.158296376467 * 9.0, 3.5))
     assert seeded["FW_PR_P"] == pytest.approx(min(0.188714101911 * 9.0, 3.5))
+    seeded5 = flyability_seed_gains({}, scale=5.0)
+    assert seeded5["FW_RR_P"] == pytest.approx(3.5)  # ×S² hits the P cap
+    assert seeded5["FW_PR_P"] == pytest.approx(3.5)
     assert seeded["FW_RR_I"] == pytest.approx(min(0.18614500761 * 9.0, 9.0))
     assert seeded["FW_RR_FF"] == pytest.approx(0.654994606972)  # FF not ×S²
     override = flyability_seed_gains(
@@ -232,13 +236,19 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
 
     climb, aspd, settle = scaled_autotune_flight_targets(3.0)
     assert climb == pytest.approx(30.0 * (3.0**0.5))
-    assert aspd == pytest.approx(0.95 * 15.0 * (3.0**0.5))
+    assert aspd == pytest.approx(0.9 * 15.0 * (3.0**0.5))
     assert settle >= 15.0
     c5, a5, s5 = scaled_autotune_flight_targets(5.0)
-    assert a5 == pytest.approx(0.95 * 15.0 * (5.0**0.5))
+    assert a5 == pytest.approx(0.9 * 15.0 * (5.0**0.5))
     assert s5 >= 20.0
     c1, a1, s1 = scaled_autotune_flight_targets(1.0)
     assert (c1, a1, s1) == (30.0, 12.0, 10.0)
+    # Compose AUTOTUNE_ALT_M=30 is the S=1 default; S≥4 must still climb 30·√S.
+    assert effective_autotune_climb_m(1.0, 30.0) == 30.0
+    assert effective_autotune_climb_m(3.0, 30.0) == 30.0
+    assert effective_autotune_climb_m(5.0, 30.0) == pytest.approx(30.0 * (5.0**0.5))
+    assert effective_autotune_climb_m(5.0, 80.0) == 80.0
+    assert effective_autotune_climb_m(5.0, None) == pytest.approx(30.0 * (5.0**0.5))
 
 
 def test_post_autotune_flight_gains_floor_soft_sysid_p():
@@ -278,7 +288,7 @@ def test_prepare_autotune_params_eases_sysid_targets():
     assert p3["FW_R_RMAX"] <= 15.0
     assert p3["FW_AT_AXES"] == 3.0  # roll+pitch; yaw skip avoids zeroed-gain FAIL
     p5 = prepare_autotune_params(scale=5.0)
-    assert p5["FW_R_RMAX"] <= 8.0
+    assert p5["FW_R_RMAX"] <= 10.0
     assert 25.0 <= p5["FW_AT_SYSID_TIME"] < 30.0
 
 

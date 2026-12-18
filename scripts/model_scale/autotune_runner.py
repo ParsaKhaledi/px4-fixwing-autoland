@@ -128,17 +128,12 @@ def flyability_seed_multiplier(scale: float) -> float:
     """Return how much to boost S=1 live rate P/I before Autotune at MODEL_SCALE.
 
     Soft bake @3203fb7 at S=3 still axis-timed out with ×S seeds during amp
-    detection. ×S² worked at S=3 (P≈1.42). At S=5, ×S² hits the 3.5 cap and
-    SITL logged attitude failure (roll/pitch) as Autotune started. Cap S>3
-    so roll/pitch P stays under ~2.
+    detection. Use ×S² so the rate loop can track the excitation toward 75% of
+    RMAX inside the 30 s axis window. S=5 @9458841 with a ×12 seed failed 1×
+    at pitch (max_seen=40%); @70fe8f6 with ×S² completed 1×.
     """
     s = float(scale)
-    if s <= 1.0:
-        return 1.0
-    if s <= 3.0:
-        return s * s
-    # S=5: 12 (not 25). 0.158×12 ≈ 1.90.
-    return min(s * s, 12.0)
+    return 1.0 if s <= 1.0 else s * s
 
 
 def flight_gain_floor_multiplier(scale: float) -> float:
@@ -189,14 +184,30 @@ def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
     s = max(1.0, float(scale))
     climb_alt_m = 30.0 * math.sqrt(s)
     # S=1 keeps the proven 12 m/s wait. S>1 waits near trim (15·√S).
-    min_airspeed_mps = 12.0 if s <= 1.0 else 0.95 * 15.0 * math.sqrt(s)
+    min_airspeed_mps = 12.0 if s <= 1.0 else 0.9 * 15.0 * math.sqrt(s)
     if s <= 1.0:
         hold_settle_s = 10.0
     elif s < 4.0:
         hold_settle_s = 15.0
     else:
-        hold_settle_s = 25.0
+        hold_settle_s = 20.0
     return climb_alt_m, min_airspeed_mps, hold_settle_s
+
+
+def effective_autotune_climb_m(scale: float, requested_alt_m: float | None) -> float:
+    """Climb altitude for a live Autotune episode.
+
+    Compose always passes ``AUTOTUNE_ALT_M=30`` (the S=1 default). At S≥4
+    that parks a √S-trim aircraft too low for Hold; use at least 30·√S.
+    An explicit altitude above that floor is kept.
+    """
+    scaled, _, _ = scaled_autotune_flight_targets(scale)
+    if requested_alt_m is None:
+        return scaled if float(scale) > 1.0 else 30.0
+    requested = float(requested_alt_m)
+    if float(scale) >= 4.0:
+        return max(requested, scaled)
+    return requested
 
 
 def flyability_seed_gains(base: dict[str, float], *, scale: float) -> dict[str, float]:
@@ -252,9 +263,9 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
     elif s < 4.0:
         rmax, sysid_s = 15.0, 25.0
     else:
-        # Keep SYSID under the PX4 30 s per-axis timeout so pitch identification
-        # can finish. S=5 @70fe8f6: 1× completed; 4× stuck at 40% (pitch).
-        rmax, sysid_s = 8.0, 25.0
+        # S=5 @70fe8f6 1× completed at RMAX=10. Keep SYSID under the 30 s
+        # per-axis timeout. @9458841 RMAX=8 + ×12 seed failed 1× at 40%.
+        rmax, sysid_s = 10.0, 25.0
     out: dict[str, float] = {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
         "FW_AT_SYSID_TIME": sysid_s,
@@ -862,11 +873,11 @@ def run_live_autotune(
     scale: float = 1.0,
 ) -> dict[str, float]:
     """Run one live Autotune episode against a reachable PX4 SITL."""
-    climb, aspd, settle = scaled_autotune_flight_targets(scale)
+    _climb, aspd, settle = scaled_autotune_flight_targets(scale)
     link = PymavlinkAutotuneLink(url=url)
     return run_autotune_episode(
         link,
-        climb_alt_m=climb if climb_alt_m is None else climb_alt_m,
+        climb_alt_m=effective_autotune_climb_m(scale, climb_alt_m),
         min_airspeed_mps=aspd if min_airspeed_mps is None else min_airspeed_mps,
         hold_settle_s=settle if hold_settle_s is None else hold_settle_s,
         poll_interval_s=poll_interval_s,

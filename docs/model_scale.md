@@ -67,8 +67,8 @@ Env knobs (also in `.env.example`): `MODEL_SCALE`, `AUTOTUNE_MAVLINK_URL`,
 
 Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
 `scale-bake` / `e2e-scaled` run at **`MODEL_SCALE=5`**. For S>1: near-trim
-√S airspeed wait, seed roll/pitch P/I ×S² through S=3 and ×12 at S=5 (`FW_AT_AXES=3`;
-S=3 RMAX=15, S≥4 RMAX=8), then **floor** baked roll/pitch P/I at S=1×S.
+√S airspeed wait, seed roll/pitch P/I ×S² (`FW_AT_AXES=3`;
+S=3 RMAX=15, S≥4 RMAX=10), then **floor** baked roll/pitch P/I at S=1×S.
 Yaw/FF/TC stay S=1 after dump. Soft bake **fails** if live Autotune cannot
 finish 1×; a 4× miss keeps the live 1× dump. Geometric S=1×S is not a
 delivered tune. Soft `e2e-scaled` grades along/total at 70·√S (cross 35 m)
@@ -93,9 +93,10 @@ runner **force-disarms at ≥95%** and dumps `FW_*` immediately — it does
 only ~2 s and the next poll would restart Autotune on a falling airframe
 (axis timeout → FAIL@0%).
 
-Live episodes seed rate P/I ×S² through S=3 and ×12 at S=5 (stock 4003
-gains are too soft on an S³-mass / S⁵-inertia plant; S=5 ×S² hit the 3.5
-P cap), wait for altitude and near-trim √S airspeed after takeoff, enter
+Live episodes seed rate P/I ×S² (P capped at 3.5; stock 4003
+gains are too soft on an S³-mass / S⁵-inertia plant). S≥4 climbs at least
+30·√S even when compose still defaults `AUTOTUNE_ALT_M=30`. Wait for
+altitude and near-trim √S airspeed after takeoff, enter
 Hold via `MAV_CMD_DO_REPOSITION` (CHANGE_MODE, same as mission_service),
 verify AUTO.LOITER on HEARTBEAT, then settle before enabling Autotune.
 PX4 starts Autotune with `MAV_CMD_DO_AUTOTUNE_ENABLE` (212) in Hold

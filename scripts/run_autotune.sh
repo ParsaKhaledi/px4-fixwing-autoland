@@ -110,16 +110,25 @@ EOF
     -e "AUTOTUNE_OUT=${out_container}" \
     -e "AUTOTUNE_MERGE_INTO=" \
     fw_autotune; then
-    echo "fw_autotune failed at speed ${factor}; dumping px4_sitl tail" >&2
-    compose -f compose.yaml -f "${OVERRIDE}" logs --tail 200 px4_sitl >&2 || true
+    echo "fw_autotune failed at speed ${factor}; dumping Autotune and PX4 logs" >&2
+    dump_autotune_logs "${OVERRIDE}"
     return 1
   fi
 
   if [[ ! -f "${out_host}" ]]; then
     echo "missing Autotune output ${out_host}" >&2
-    compose -f compose.yaml -f "${OVERRIDE}" logs --tail 200 px4_sitl >&2 || true
+    dump_autotune_logs "${OVERRIDE}"
     return 1
   fi
+}
+
+dump_autotune_logs() {
+  local override="$1"
+  compose -f compose.yaml -f "${override}" logs --tail 400 fw_autotune >&2 || true
+  # Gazebo advertise spam fills a raw --tail 200; keep Autotune / health lines.
+  compose -f compose.yaml -f "${override}" logs px4_sitl 2>/dev/null \
+    | grep -E 'Autotune|fw_autotune|Attitude|Airspeed|Takeoff|Ready|fail|Fail|WARN|ERROR' \
+    | tail -n 80 >&2 || true
 }
 
 ONE_JSON="artifacts/scale-bake/${tag}-gains-1x.json"
