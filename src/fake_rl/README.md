@@ -8,6 +8,11 @@ contains the SITL grader.
 | `fake_rl_node` | follows the handshake and sends commands per `FAKE_RL_SCENARIO` |
 | `e2e_grader` | records status and observations, grades the run, writes `grade_<mode>.json`, exits 0 pass / 1 fail / 3 timeout |
 
+At `MODEL_SCALE=1` the short touchdown gates are along/total 60 m and cross
+30 m, with 30 m waypoints. `MODEL_SCALE≠1` writes stock×S into
+`E2E_TOUCHDOWN_*` and `E2E_WAYPOINT_POS_M`. Home:
+[../../docs/model_scale.md](../../docs/model_scale.md).
+
 Scenarios (`fake_rl/brain.py`):
 
 | Scenario | Behaviour | Expected mission reaction |

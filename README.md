@@ -172,12 +172,13 @@ docker compose --profile gui up
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 # or: scripts/ci_e2e.sh short
 
-# Live-tuned scaled vehicle (S=5). Rebuild for the scaled SDF + baked params.
+# Live-tuned scaled vehicle (S=5, 5.0 m span). Rebuild for the scaled SDF.
 # Default .env MODEL_SCALE=1.0 stays the unscaled short flight.
+# Gates: along/cross/total 300/150/300 m, waypoints 150 m. How-to:
+# docs/model_scale.md
 MODEL_SCALE=5 docker compose build px4_sitl mission_service
 MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
-# S=3: same commands with MODEL_SCALE=3 (live s3.params).
-# Details: docs/model_scale.md
+# S=3: same commands with MODEL_SCALE=3 (live s3.params). Gates ×3.
 
 # the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
@@ -218,8 +219,11 @@ to `main`, and from `workflow_dispatch`.
 | `lint` | `scripts/ci_lint.sh` |
 | `unit` | `scripts/ci_unit.sh` |
 | `build` | Buildx images for the cpu and test profiles, plus `qgc`, with the Actions layer cache |
-| `e2e` | headless `px4_land` on those images (cpu + test). Other modes via `workflow_dispatch` |
+| `rl-unit` | vendored `src/rl_agent` tests |
+| `e2e` | headless `short` on those images (cpu + test), S=1 gates 60/30/60 m and 30 m waypoints. Other modes via `workflow_dispatch` |
 | `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
+| `scale-bake` | live Autotune at `MODEL_SCALE=5` (continue-on-error). See [docs/model_scale.md](docs/model_scale.md) |
+| `e2e-scaled` | `short` on the S=5 image; stock×S gates 300/150/300 m and 150 m waypoints (continue-on-error) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 
 Images are pushed to `ghcr.io/parsakhaledi/<name>:<sha>` only from `main`.
@@ -234,6 +238,7 @@ this needs are in [docs/ci.md](docs/ci.md).
 | [docs/](docs/README.md) | Index of the design, the RL contract, and the validation report |
 | [docs/rl_mission_and_training_guide.md](docs/rl_mission_and_training_guide.md) | Mission runtime, RL inputs and outputs, training plan, and what you can run now |
 | [docs/ci.md](docs/ci.md) | GitHub Actions, GHCR tags, and retention |
+| [docs/model_scale.md](docs/model_scale.md) | Scaled vehicle: bake, Autotune, compose how-to, stock×S grades |
 | [docs/architecture.md](docs/architecture.md) | Containers, data paths, and the state machine |
 | [docs/rl_interface.md](docs/rl_interface.md) | RL topics, units, and the handshake |
 | [docs/rl_simulation_connection.md](docs/rl_simulation_connection.md) | How the RL connects to the simulation, and the commands to run it (baseline, custom policy, rl_land e2e, CI) |

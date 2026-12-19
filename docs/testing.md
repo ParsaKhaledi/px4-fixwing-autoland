@@ -9,7 +9,7 @@
 | Scale Autotune (SITL) | (shell) | Docker images | `scripts/ci_scale_bake_live.sh` / `MODEL_SCALE=5 scripts/run_autotune.sh` | soft `scale-bake` |
 | SITL integration | `integration` | Docker, built images, `RUN_SITL=1` | `scripts/ci_e2e.sh integration` | `workflow_dispatch` (`e2e_mode=integration`), or locally |
 | SITL e2e | `e2e` | same | `scripts/ci_e2e.sh` (short), `px4_land`, `nominal`, `failure dropout` | `short` on every push and pull request; other modes by `workflow_dispatch` |
-| SITL e2e-scaled | `e2e` | Docker + live baked `s5.params` | `MODEL_SCALE=5 scripts/ci_e2e.sh short` | soft `e2e-scaled` (needs live `scale-bake`) |
+| SITL e2e-scaled | `e2e` | Docker + live baked `s5.params`; rebuild `px4_sitl` | `MODEL_SCALE=5 docker compose build px4_sitl mission_service` then `MODEL_SCALE=5 scripts/ci_e2e.sh short` | soft `e2e-scaled` (needs live `scale-bake`). Gates 300/150/300 m and 150 m waypoints. How-to: [model_scale.md](model_scale.md) |
 
 All SITL tests use the **headless cpu profile** plus the `test` profile. No test needs the GUI.
 
@@ -73,6 +73,8 @@ The grader (`fake_rl/grading.py`) checks:
   never ABORTED.
 
 The tolerances can be overridden per job with the `E2E_*` variables.
+`MODEL_SCALE≠1` writes stock×S along, cross, total, and waypoint position
+into those keys. How to fly that case is in [model_scale.md](model_scale.md).
 
 ## What was run on this host
 

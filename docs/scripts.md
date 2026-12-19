@@ -13,7 +13,8 @@ a log that already exists.
 | `ci_rl_unit.sh` | vendored `src/rl_agent` tests (numpy, gymnasium, no upload) |
 | `ci_build.sh` | build the cpu and test images |
 | `ci_image_build.sh` | Dockerfile path and build-args for the CI images |
-| `ci_e2e.sh` | one headless SITL mode |
+| `ci_e2e.sh` | one headless SITL mode. `MODEL_SCALE≠1` needs a scaled `px4_sitl` rebuild first; see [model_scale.md](model_scale.md) |
+| `run_autotune.sh` / `ci_scale_bake_live.sh` | live dual-speed Autotune and the S=5 CI bake |
 | `ghcr_retain.py` | on a green `main` run, keep only that GHCR build |
 | `e2e_runner.py` | timeout, crash detection, retries, artifact collection |
 | `render_ulog_demo.py` | turn a ulog into the flight MP4, GIF, and stills |

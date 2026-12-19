@@ -32,9 +32,11 @@ are printed in the job log and the step summary. The artifact upload uses
 parallel. `e2e-rl` is `continue-on-error` (non-gating) until it is reliably
 green. Soft scale jobs: `scale-bake` waits for `build`, then `e2e-scaled` waits
 for `scale-bake` (and `build`) to fly `short` at `MODEL_SCALE=5` with Autotune-
-merged baked params. Both are `continue-on-error` until green.
-`scale-bake` succeeds only after a live Autotune dump (not a geometric
-floor). `retain` runs only after a green `e2e` on `main`.
+merged baked params. Both stay `continue-on-error`. Gating `e2e` is S=1.
+`e2e-scaled` grades stock×S: along/total 300 m, cross 150 m, waypoints
+150 m. The how-to is [model_scale.md](model_scale.md).
+`scale-bake` succeeds only after a live Autotune dump. `retain` runs only
+after a green `e2e` on `main`.
 
 | Stage | Script | Workflow job |
 |---|---|---|
@@ -48,7 +50,7 @@ floor). `retain` runs only after a green `e2e` on `main`.
 | Scaled headless flight | `scripts/ci_e2e.sh short` with `MODEL_SCALE=5` | `e2e-scaled` |
 | Registry cleanup | `scripts/ghcr_retain.py` | `retain` |
 
-Scale physics and Autotune wiring: [model_scale.md](model_scale.md).
+Scale physics, the compose how-to, and stock×S grades: [model_scale.md](model_scale.md).
 
 `scripts/ci_build.sh` is the local command for the cpu and test images. The
 workflow does not call it. Buildx is what can push to GHCR and reuse the

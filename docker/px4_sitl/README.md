@@ -27,4 +27,7 @@
 | `gz_gui.sh` | `gz sim -g` GUI client for the `gui` profile (needs `DISPLAY`) |
 
 The vehicle model keeps its stock sensors (IMU, GNSS, baro, mag). Airspeed is
-simulated by PX4 (`SENS_EN_ARSPDSIM`).
+simulated by PX4 (`SENS_EN_ARSPDSIM`). `MODEL_SCALE` is a build arg: `1.0`
+keeps the stock 1.0 m span; a larger S overlays
+`includes/gz/models/rc_cessna_scaled/s<S>/model.sdf`. How to rebuild and fly:
+[../../docs/model_scale.md](../../docs/model_scale.md).

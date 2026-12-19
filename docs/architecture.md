@@ -31,7 +31,7 @@ flowchart LR
 | Service | Image | Profiles | Role |
 |---|---|---|---|
 | `micro_xrce_agent` | `fwrl/micro_xrce_agent` | cpu, gpu, gui | Micro XRCE-DDS Agent v2.4.3 on UDP 8888: bridges PX4 uORB ↔ ROS 2 |
-| `px4_sitl` | `fwrl/px4_sitl` | cpu, gpu, gui | PX4 v1.18.0 SITL plus Gazebo Harmonic server (headless), airframe 4003 `gz_rc_cessna` |
+| `px4_sitl` | `fwrl/px4_sitl` | cpu, gpu, gui | PX4 v1.18.0 SITL plus Gazebo Harmonic server (headless), airframe 4003 `gz_rc_cessna`. `MODEL_SCALE≠1` is a build arg that overlays the scaled SDF; see [model_scale.md](model_scale.md) |
 | `mission_service` | `fwrl/ros_apps` | cpu, gpu, gui | ROS 2 Jazzy node: mission state machine, RL gate, offboard bridge, MAVLink side channel |
 | `fake_rl` | `fwrl/ros_apps` | test | reference or fault-injecting RL client |
 | `e2e_grader` | `fwrl/ros_apps` | test | records status and observations, writes `grade_<mode>.json`, exits 0/1/3 |

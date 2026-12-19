@@ -1,27 +1,137 @@
 # Variable MODEL_SCALE (Shape B)
 
 Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
-`NAV_LOITER_RAD` stay at standard runway size.
+`NAV_LOITER_RAD` stay at standard runway size. Default compose keeps
+`MODEL_SCALE=1.0` and the stock short flight.
 
 | Rule | Value |
 |---|---|
-| Stock span | 1.0 m |
+| Stock span | 1.0 m (`wings_collision` Y) |
 | Cap | span ≤ 5 m ⇒ `S_max = 5` |
 | Geometry | length×S, area×S², mass×S³, inertia×S⁵, prop×S |
 | Thrust | `motorConstant` for thrust×S³ (T/W const); bake runs a static T/W check |
-| Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
-| Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
-| Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
-| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); spatial grades stock×S (S=1: 60/30/60 along/cross/total and 30 m waypoints; S=5: 300/150/300 and 150 m) |
-| Compose | `MODEL_SCALE=<S>` selects `baked/s<S>.params` at runtime; scaled SDF is a `px4_sitl` build arg |
+| Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S |
+| Autotune | standalone pymavlink service; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
+| Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S |
+| Spatial grades | stock short gates ×S (see table below) |
+| Compose | `MODEL_SCALE=<S>` selects `baked/s<S>.params`; scaled SDF is a `px4_sitl` build arg |
 
-Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
-and `includes/px4_params/baked/`. `docker/px4_sitl/Dockerfile` COPYs those when
-`MODEL_SCALE≠1` — no Autotune inside the image build.
+Tooling lives in `scripts/model_scale/`. Bake outputs go under
+`includes/gz/models/rc_cessna_scaled/` and `includes/px4_params/baked/`.
+`docker/px4_sitl/Dockerfile` copies those files when `MODEL_SCALE≠1`.
+Autotune does not run inside the image build.
+
+## Wingspan and landing path
+
+| Vehicle | Wingspan | What the grader uses |
+|---|---|---|
+| Stock `rc_cessna` | **1.0 m** | S=1 gates: along/total 60 m, cross 30 m, waypoints 30 m |
+| `MODEL_SCALE=5` | **5.0 m** | S=5 gates: along/total 300 m, cross 150 m, waypoints 150 m |
+
+Published 5 m-span fixed-wing UAVs quote landing distances of about 85 m
+(Skyeye 5000), about 100 m (Dragonfly V, 5.5 m), and 300 m (Dragonfly 2000
+at max takeoff weight). A Cessna 172S (11.0 m span) lists a 175 m landing
+ground roll. Geometric similarity keeps T/W constant and stall speed ×√S,
+so landing roll and turn radius scale ×S. PX4 v1.18 still flies the 5°
+mission final (`FW_LND_ANG`) and flare (`FW_LND_FL_TIME` / `FW_LND_FLALT`).
+
+## Spatial gates (stock × S)
+
+`scripts/model_scale/contract.py` (`e2e_grade_bounds`) is the home of these
+numbers. `scripts/e2e_runner.py` writes them into the grader env when
+`MODEL_SCALE≠1`. Waypoint **altitude** stays 30 m because mission altitude
+is unscaled.
+
+| Gate | Formula | S=1 (gating `e2e`) | S=5 (`e2e-scaled`) |
+|---|---|---|---|
+| along / total | 60·S m | 60 m | **300 m** |
+| cross | 30·S m | 30 m | **150 m** |
+| waypoint position | 30·S m | 30 m | **150 m** |
+| waypoint altitude | 30 m | 30 m | 30 m |
+
+A caller that already exported `E2E_TOUCHDOWN_*` or `E2E_WAYPOINT_POS_M`
+keeps those values. Empty keys in `.env` do not lock the runner.
+
+## How to use this
+
+### Users: stock short flight (default)
+
+```bash
+cp .env.example .env
+scripts/ci_build.sh
+docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+`.env` `MODEL_SCALE=1.0` flies the 1.0 m cessna on `gps_only_fw.params`.
+The grader uses 60 / 30 / 60 m and 30 m waypoints.
+
+### Users: live-tuned scaled vehicle
+
+A scaled flight needs a **local rebuild** so `px4_sitl` overlays the scaled
+SDF. GHCR `px4_sitl` images stay S=1.
+
+```bash
+# S=5: 5.0 m span, live baked/s5.params, grades 300 / 150 / 300 / 150 m
+MODEL_SCALE=5 docker compose build px4_sitl mission_service
+MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+`MODEL_SCALE=3` uses the same two commands with live `s3.params`.
+`PX4_SIM_SPEED_FACTOR=4` matches CI. Set it to `1` for realtime.
+
+The runner then:
+
+1. Selects `/px4_params/baked/s<S>.params` (compose bind-mounts
+   `includes/px4_params`).
+2. Scales mission EAS 12/20 by √S so param read-back still matches
+   `FW_AIRSPD_*`.
+3. Sets along/cross/total and waypoint position to stock × S.
+
+Results land in `artifacts/<RUN_ID>/grade_short.json`. Exit 0 is a pass.
+
+To re-tune before flying:
+
+```bash
+MODEL_SCALE=5 scripts/run_autotune.sh
+# writes includes/px4_params/baked/s5.params + artifacts/scale-bake/
+```
+
+### Users: local copy of CI `e2e-scaled`
+
+```bash
+scripts/ci_build.sh
+MODEL_SCALE=5 scripts/run_autotune.sh
+MODEL_SCALE=5 docker compose build px4_sitl mission_service
+MODEL_SCALE=5 scripts/ci_e2e.sh short
+```
+
+CI itself runs `scale-bake` then `e2e-scaled` at `MODEL_SCALE=5`. Both jobs
+are `continue-on-error`. Gating `e2e` stays S=1.
+
+### Agents
+
+Read this page before changing scale, bake, Autotune, or scaled e2e grades.
+Then follow Graphify (`graphify-out/GRAPH_REPORT.md`, then
+`graphify query "MODEL_SCALE e2e_grade_bounds"`). Docs are not graph nodes.
+
+Do the work in this order:
+
+1. Confirm `MODEL_SCALE` (default 1). Reject a span above 5 m.
+2. Leave mission items, pad size, and `NAV_LOITER_RAD` unscaled.
+3. For S≠1, rebuild `px4_sitl` (SDF) and use `baked/s<S>.params` with live
+   Autotune provenance. A geometric S=1×S floor is not a delivered tune.
+4. Grade a scaled short with `e2e_grade_bounds(S)`: along/total 60·S,
+   cross 30·S, waypoints 30·S. Keep S=1 at 60 / 30 / 60 and 30 m.
+5. Grade a scaled short with the stock×S table on this page (S=5:
+   300 / 150 / 300 m along, cross, total, and 150 m waypoints).
+6. After code or doc edits that change the map, run `graphify update .`.
+
+Done when the commands above match the tree, S=1 compose is unchanged, and
+a scaled short names the stock×S gates in the grade env.
 
 ## Headless Autotune service (local + CI)
 
-Autotune is **not** CI-only. The same entrypoint runs as compose service
+Autotune is not CI-only. The same entrypoint runs as compose service
 `fw_autotune` (profile `autotune`) and from the host:
 
 | Piece | Role |
@@ -36,17 +146,15 @@ Autotune is **not** CI-only. The same entrypoint runs as compose service
 Images must exist (`docker compose build` or pull). Then:
 
 ```bash
-# optional: bake SDF + pre-tune params first (run_autotune.sh also bakes)
-python3 -m scripts.model_scale.bake --scale 3.0
+python3 -m scripts.model_scale.bake --scale 5.0
 
-MODEL_SCALE=3.0 scripts/run_autotune.sh
-# writes includes/px4_params/baked/s3.params + artifacts/scale-bake/
+MODEL_SCALE=5.0 scripts/run_autotune.sh
+# writes includes/px4_params/baked/s5.params + artifacts/scale-bake/
 ```
 
 ### Local: single episode against a running stack
 
 ```bash
-# start sim without mission fighting the tune
 docker compose --profile cpu up -d micro_xrce_agent px4_sitl clock_bridge
 
 MODEL_SCALE=1.0 AUTOTUNE_OUT=/artifacts/scale-bake/gains.json \
@@ -69,14 +177,11 @@ Unit runs `ci_scale_bake.sh 5.0 --dry-dual` (still exercises `S_max`). Soft
 `scale-bake` / `e2e-scaled` run at **`MODEL_SCALE=5`**. For S>1: near-trim
 √S airspeed wait, seed roll/pitch P/I ×S² (`FW_AT_AXES=3`;
 S=3 RMAX=15, S≥4 RMAX=10), then **floor** baked roll/pitch P/I at S=1×S.
-Yaw/FF/TC stay S=1 after dump. Soft bake **fails** if live Autotune cannot
-finish at both 1× and 4×; a 4× miss keeps the live 1× dump, and a 1× miss
-keeps the live 4× dump. Geometric S=1×S is not a
-delivered tune. Soft `e2e-scaled` grades scale the stock short gates ×S
-(landing roll and turn radius scale ×S because stall speed is ×√S). At
-S=5 that is along/total 300 m, cross 150 m, waypoints 150 m. Stock S=1
-stays 60/30/60 and 30 m. Live floored S=3 gains remain in `s3.params`.
-Default gate remains `e2e` at `S=1`.
+Yaw/FF/TC stay S=1 after dump. Soft bake fails if live Autotune finishes at
+neither 1× nor 4×; a 4× miss keeps the live 1× dump, and a 1× miss keeps
+the live 4× dump. Soft `e2e-scaled` grades the stock×S table above. Live
+floored S=3 gains remain in `s3.params`. Default gate remains `e2e` at
+`S=1`.
 
 ### Autotune progress (MAVLink)
 
@@ -128,22 +233,3 @@ finished; local 1× failed at pitch (`max_seen=40%`). Provenance
 Ready with UDP `:14580` listening (uXRCE-disconnected healthcheck must not
 block MAVLink Autotune). `fw_autotune` uses `network_mode: service:px4_sitl`
 and `udpout:127.0.0.1:14580` so heartbeats work without cross-bridge UDP.
-
-## Local compose: tuned scaled vehicle
-
-Default `.env` keeps `MODEL_SCALE=1.0` and the stock `gps_only_fw.params`
-flight. GHCR `px4_sitl` images stay S=1. A scaled flight needs a **local
-rebuild** so the image overlays the scaled SDF and the entrypoint can
-select baked params:
-
-```bash
-# Live-tuned S=5 (includes/px4_params/baked/s5.params, provenance live_4x)
-MODEL_SCALE=5 docker compose build px4_sitl mission_service
-MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
-```
-
-`MODEL_SCALE=3` uses the same two commands with live `s3.params`
-(`live_dual_speed`). Runtime `MODEL_SCALE` selects
-`/px4_params/baked/s<S>.params` because compose bind-mounts
-`includes/px4_params`. Stock EAS 12/20 scale by √S. Unset `MODEL_SCALE`
-(or `1`) leaves the unscaled compose path unchanged.

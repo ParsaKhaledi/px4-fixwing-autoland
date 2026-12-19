@@ -9,4 +9,6 @@ gains. `e2e-scaled` copies the live artifact into the bake tree before the
 scaled image rebuild. `docker build` does not run Autotune.
 
 Compose with `MODEL_SCALE=<S>` selects `baked/s<S>.params` at runtime when
-`PX4_PARAMS_NAME` is still `gps_only_fw.params`.
+`PX4_PARAMS_NAME` is still `gps_only_fw.params`. Rebuild `px4_sitl` so the
+image overlays the scaled SDF. Fly, re-tune, and stock×S grades:
+[../../../docs/model_scale.md](../../../docs/model_scale.md).

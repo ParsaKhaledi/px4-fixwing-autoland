@@ -12,7 +12,7 @@
 | `ci_scale_bake.sh` | bake scaled SDF + pre-tune params; `--dry-dual` runs fake 1×/4× Autotune merge into artifacts |
 | `run_autotune.sh` | local/CI dual-speed Autotune via compose `fw_autotune` (no mission_service) |
 | `ci_scale_bake_live.sh` | thin wrapper → `run_autotune.sh` |
-| `model_scale/` | scale contract, SDF scaler, param bake, gain compare, Autotune runner + `service.py` |
+| `model_scale/` | scale contract (including stock×S e2e grades), SDF scaler, param bake, gain compare, Autotune runner + `service.py`. How-to: [docs/model_scale.md](../docs/model_scale.md) |
 | `ci_e2e.sh <mode> [scenario]` | headless SITL run through `e2e_runner.py`. Sets `HOST_UID`/`HOST_GID` from `id` before compose |
 | `ghcr_retain.py` | point GHCR `latest` at a commit sha and delete older versions |
 | `e2e_runner.py` | world reset, timeout, crash detection, bounded retries, artifact collection |

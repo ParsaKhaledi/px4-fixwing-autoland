@@ -36,9 +36,12 @@ for `ready` (60 s of wall time; shutdown is under a second, then the new
 PX4 has to pass preflight). The second flight is the same mission
 again. Each flight is graded on its own:
 `TAKEOFF → APPROACH → LANDED → DISARMED`, with no loiter, no failsafe and
-no Offboard. Both waypoints and the touchdown use the same 30 m / 60 m
-gates as the demo at `MODEL_SCALE=1`. A scaled short (`e2e-scaled`)
-multiplies those spatial gates by S. Sim time from `TAKEOFF` to `DISARMED` must be at most
+no Offboard. At `MODEL_SCALE=1` the short uses the stock spatial gates:
+along/total 60 m, cross 30 m, waypoint position 30 m (altitude 30 m). A
+scaled short (`e2e-scaled`, `MODEL_SCALE=S`) multiplies those four spatial
+gates by S. S=5 is 300 / 150 / 300 m and 150 m waypoints. Waypoint
+altitude stays 30 m. The formula and the compose how-to are in
+[model_scale.md](model_scale.md). Sim time from `TAKEOFF` to `DISARMED` must be at most
 150 s on each flight. The achieved speed factor (sim span / wall span) is
 recorded for each flight and does not pass or fail the run. The reset
 service still accepts a call in the air; this job calls it between the
