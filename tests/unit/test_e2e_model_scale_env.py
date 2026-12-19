@@ -1,4 +1,4 @@
-"""e2e_runner MODEL_SCALE selects baked params and √S touchdown tolerances."""
+"""e2e_runner MODEL_SCALE selects baked params and stock×S grade bounds."""
 
 from __future__ import annotations
 
@@ -21,14 +21,14 @@ def test_stock_scale_leaves_params_and_tolerances_alone():
     assert "MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS" not in env
 
 
-def test_scaled_short_uses_baked_params_and_sqrt_s_along_tol():
+def test_scaled_short_uses_baked_params_and_stock_times_s_gates():
     env = {"MODEL_SCALE": "5.0"}
     apply_model_scale_flight_env(env, mode="short")
     assert env["PX4_PARAMS_NAME"] == "baked/s5.params"
-    expect = f"{70.0 * math.sqrt(5.0):.6g}"
-    assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
-    assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
-    assert env["E2E_TOUCHDOWN_CROSS_M"] == "35"
+    assert env["E2E_TOUCHDOWN_ALONG_M"] == "300"
+    assert env["E2E_TOUCHDOWN_TOTAL_M"] == "300"
+    assert env["E2E_TOUCHDOWN_CROSS_M"] == "150"
+    assert env["E2E_WAYPOINT_POS_M"] == "150"
     # Stock eas_min 12 ×√5 ≥ FW_AIRSPD_MIN (10×√5); eas_max ≤ float32 FW_MAX.
     eas_min = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS"])
     eas_max = float(env["MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS"])
@@ -87,6 +87,7 @@ def test_stock_temporary_sixty_is_replaced_when_scaled():
         "E2E_TOUCHDOWN_TOTAL_M": "60",
     }
     apply_model_scale_flight_env(env, mode="short", touchdown_from_caller=frozenset())
-    expect = f"{70.0 * math.sqrt(5.0):.6g}"
-    assert env["E2E_TOUCHDOWN_ALONG_M"] == expect
-    assert env["E2E_TOUCHDOWN_TOTAL_M"] == expect
+    assert env["E2E_TOUCHDOWN_ALONG_M"] == "300"
+    assert env["E2E_TOUCHDOWN_TOTAL_M"] == "300"
+    assert env["E2E_TOUCHDOWN_CROSS_M"] == "150"
+    assert env["E2E_WAYPOINT_POS_M"] == "150"

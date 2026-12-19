@@ -835,7 +835,7 @@ jobs:
             docker image inspect "${IMAGE_REGISTRY}/${name}:${IMAGE_TAG}" >/dev/null
           done
           # MODEL_SCALE makes e2e_runner set PX4_PARAMS_NAME=baked/s<S>.params
-          # (bind mount) and 70·√S along/total tolerances. Soft grades stay frozen.
+          # (bind mount) and stock×S along/cross/total/waypoint tolerances.
           scripts/ci_e2e.sh short
       - name: Upload scaled flight logs
         if: always()

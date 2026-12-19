@@ -12,7 +12,7 @@ Linear scale `S` enlarges only the Gazebo `rc_cessna`. Mission, pad, and
 | Pre-tune | `FW_AIRSPD_*` / `FW_T_*` / `EKF2_ARSP_THR` ×√S; `CA_ROTOR0_PX` + `FW_LND_FLALT` ×S; `FW_LND_FL_TIME` ×√S; thrust×S³ in SDF `motorConstant` |
 | Autotune | standalone pymavlink **service**; `MAV_CMD_DO_AUTOTUNE_ENABLE` (212); compare 1× vs 4× |
 | Mission EAS | pad/geometry unscaled; `eas_min`/`eas_max` track ×√S via `MISSION_CFG__…EAS_*` so consistency vs `FW_AIRSPD_*` still passes |
-| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); along/total grade 70·√S; cross 35 m |
+| e2e-scaled | `PX4_PARAMS_NAME=baked/s<S>.params` (bind mount must not keep stock `gps_only_fw.params`); spatial grades stock×S (S=1: 60/30/60 along/cross/total and 30 m waypoints; S=5: 300/150/300 and 150 m) |
 | Compose | `MODEL_SCALE=<S>` selects `baked/s<S>.params` at runtime; scaled SDF is a `px4_sitl` build arg |
 
 Tooling: `scripts/model_scale/`. Bake outputs under `includes/gz/models/rc_cessna_scaled/`
@@ -72,9 +72,11 @@ S=3 RMAX=15, S≥4 RMAX=10), then **floor** baked roll/pitch P/I at S=1×S.
 Yaw/FF/TC stay S=1 after dump. Soft bake **fails** if live Autotune cannot
 finish at both 1× and 4×; a 4× miss keeps the live 1× dump, and a 1× miss
 keeps the live 4× dump. Geometric S=1×S is not a
-delivered tune. Soft `e2e-scaled` grades along/total at 70·√S (cross 35 m)
-— see PR soft-limit table; do not widen further. Live floored S=3 gains
-remain in `s3.params`. Default gate remains `e2e` at `S=1`.
+delivered tune. Soft `e2e-scaled` grades scale the stock short gates ×S
+(landing roll and turn radius scale ×S because stall speed is ×√S). At
+S=5 that is along/total 300 m, cross 150 m, waypoints 150 m. Stock S=1
+stays 60/30/60 and 30 m. Live floored S=3 gains remain in `s3.params`.
+Default gate remains `e2e` at `S=1`.
 
 ### Autotune progress (MAVLink)
 

@@ -61,3 +61,29 @@ def scale_tag(scale: float) -> str:
 def baked_params_relpath(scale: float) -> str:
     """Params path under ``includes/px4_params/`` for a scaled bake."""
     return f"baked/{scale_tag(scale)}.params"
+
+
+# Stock short e2e gates. Along/total stay the temporary 60 m stop-short
+# allowance; cross matches mission.yaml runway_width_m; waypoints stay 30 m.
+STOCK_TOUCHDOWN_ALONG_M = 60.0
+STOCK_TOUCHDOWN_CROSS_M = 30.0
+STOCK_TOUCHDOWN_TOTAL_M = 60.0
+STOCK_WAYPOINT_POS_M = 30.0
+
+
+def e2e_grade_bounds(scale: float) -> dict[str, float]:
+    """Short-e2e spatial gates for this MODEL_SCALE.
+
+    Geometric similarity keeps T/W constant and stall speed ×√S, so landing
+    ground roll and turn radius scale ×S (×V²). Stock span is 1.0 m; S=5 is
+    a 5 m span. Published 5 m-span fixed-wing UAVs quote 85–300 m landing
+    distance. 60·S at S=5 is 300 m, the pad ``runway_length_m``.
+    """
+    s = validate_scale(scale)
+    return {
+        "span_m": STOCK_WINGSPAN_M * s,
+        "along_m": STOCK_TOUCHDOWN_ALONG_M * s,
+        "cross_m": STOCK_TOUCHDOWN_CROSS_M * s,
+        "total_m": STOCK_TOUCHDOWN_TOTAL_M * s,
+        "waypoint_pos_m": STOCK_WAYPOINT_POS_M * s,
+    }

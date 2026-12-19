@@ -48,9 +48,11 @@ def test_compose_profiles_and_health(compose, root):
     assert svcs["fake_rl"]["profiles"] == ["test"]
     assert set(svcs["e2e_grader"]["profiles"]) == {"test", "e2e"}
     grader_env = svcs["e2e_grader"]["environment"]
-    # MODEL_SCALE≠1 sets 70·√S total via e2e_runner; compose must forward it.
+    # MODEL_SCALE≠1 sets stock×S gates via e2e_runner; compose must forward them.
     assert "E2E_TOUCHDOWN_TOTAL_M" in grader_env
     assert "E2E_TOUCHDOWN_ALONG_M" in grader_env
+    assert "E2E_TOUCHDOWN_CROSS_M" in grader_env
+    assert "E2E_WAYPOINT_POS_M" in grader_env
     assert svcs["px4_sitl"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
     assert svcs["mission_service"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
     entry = (root / "docker/px4_sitl/entrypoint.sh").read_text()

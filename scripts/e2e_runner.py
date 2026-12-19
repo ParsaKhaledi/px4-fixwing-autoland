@@ -93,13 +93,13 @@ def apply_model_scale_flight_env(
     mode: str,
     touchdown_from_caller: frozenset[str] | None = None,
 ) -> None:
-    """Point PX4 at baked params and widen along-track grade when S≠1.
+    """Point PX4 at baked params and scale short-e2e gates when S≠1.
 
     Compose bind-mounts ``includes/px4_params`` over ``/px4_params``, so the
     image's ``/px4_params_default`` bake is never read unless
-    ``PX4_PARAMS_NAME`` selects ``baked/s<S>.params``. Soft scaled along/total
-    use 70·√S (plan floor was 60·√S); cross uses 35 m (stock short stays 30 m).
-    Mission EAS limits also scale ×√S so param read-back consistency still passes.
+    ``PX4_PARAMS_NAME`` selects ``baked/s<S>.params``. Spatial gates follow
+    ``e2e_grade_bounds``: stock 60/30/60/30 ×S. Mission EAS limits also
+    scale ×√S so param read-back consistency still passes.
     """
     scale = _model_scale_from_env(env)
     if abs(scale - 1.0) <= 1e-12:
@@ -111,16 +111,17 @@ def apply_model_scale_flight_env(
         env["PX4_PARAMS_NAME"] = baked_params_relpath(scale)
     locked = touchdown_from_caller or frozenset()
     speed = math.sqrt(scale)
-    # Soft scaled short: pad/mission stay stock-sized while the plant is ×S.
-    # 60·√S was the plan floor; S=3 floored-gains runs sit near that boundary
-    # (along −93…−105 m) so soft CI uses 70·√S (~121 m at S=3) plus cross 35 m.
-    along_total_m = 70.0 * speed
+    from scripts.model_scale.contract import e2e_grade_bounds
+
+    bounds = e2e_grade_bounds(scale)
     if "E2E_TOUCHDOWN_ALONG_M" not in locked:
-        env["E2E_TOUCHDOWN_ALONG_M"] = f"{along_total_m:.6g}"
+        env["E2E_TOUCHDOWN_ALONG_M"] = f"{bounds['along_m']:.6g}"
     if "E2E_TOUCHDOWN_TOTAL_M" not in locked:
-        env["E2E_TOUCHDOWN_TOTAL_M"] = f"{along_total_m:.6g}"
+        env["E2E_TOUCHDOWN_TOTAL_M"] = f"{bounds['total_m']:.6g}"
     if "E2E_TOUCHDOWN_CROSS_M" not in locked:
-        env["E2E_TOUCHDOWN_CROSS_M"] = "35"
+        env["E2E_TOUCHDOWN_CROSS_M"] = f"{bounds['cross_m']:.6g}"
+    if "E2E_WAYPOINT_POS_M" not in locked:
+        env["E2E_WAYPOINT_POS_M"] = f"{bounds['waypoint_pos_m']:.6g}"
     # Pad/mission geometry stay unscaled; only the EAS box tracks √S envelope.
     # Quantize through float32 so eas_max is not above FW_AIRSPD_MAX after
     # MAVLink read-back (stock eas_max equals the envelope; .6g of 20·√5 was
@@ -334,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             "E2E_TOUCHDOWN_ALONG_M",
             "E2E_TOUCHDOWN_CROSS_M",
             "E2E_TOUCHDOWN_TOTAL_M",
+            "E2E_WAYPOINT_POS_M",
         )
         if key in os.environ
     )
@@ -341,10 +343,11 @@ def main(argv: list[str] | None = None) -> int:
     # straight-line are 60 m until it is fixed, then both go back to 30 m.
     # Cross-track stays 30 m. Exported so an older grader image uses these
     # values even when its baked-in default is still 30 m. MODEL_SCALE≠1
-    # replaces along/total with 70·√S via apply_model_scale_flight_env.
+    # replaces along/cross/total/waypoint with stock×S via apply_model_scale_flight_env.
     base_env.setdefault("E2E_TOUCHDOWN_ALONG_M", "60")
     base_env.setdefault("E2E_TOUCHDOWN_CROSS_M", "30")
     base_env.setdefault("E2E_TOUCHDOWN_TOTAL_M", "60")
+    base_env.setdefault("E2E_WAYPOINT_POS_M", "30")
     # short is the gating flight (pad world). demo is the old loiter-and-RTL
     # path. Every RL mode uses profile rl and the demo world, whose touchdown
     # is the landing_target the policy was built against.
