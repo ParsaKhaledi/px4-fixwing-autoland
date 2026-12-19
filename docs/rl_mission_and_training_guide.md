@@ -334,12 +334,12 @@ Then a 20 Hz timer, the pitch-rate `dt`, the grader stop window, and
 `rl_gate` age checks are all in **Gazebo seconds**. At 4× they stay 20 Hz
 of sim time, not 5 Hz of wall time.
 
-CI e2e sets `PX4_SIM_SPEED_FACTOR=4` by default (`scripts/ci_e2e.sh`).
-`.env.example` still ships `PX4_SIM_SPEED_FACTOR=1` for a local interactive
-run; export `4` to match CI. A spike ladder on 29 Nov 2026 (Tehran) showed
-4× matching 1× on sim-time landing (about 50 s vs 49 s), Offboard held to
-the stop, and gravity preserved (the v1.17 `set_physics` gravity bug is
-fixed upstream in v1.18.0). After that, CI flies only 4×.
+CI e2e and `.env.example` both default to `PX4_SIM_SPEED_FACTOR=4`
+(`scripts/ci_e2e.sh`, default local compose up). Set `1` for a realtime
+interactive run. A spike ladder on 29 Nov 2026 (Tehran) showed 4× matching
+1× on sim-time landing (about 50 s vs 49 s), Offboard held to the stop, and
+gravity preserved (the v1.17 `set_physics` gravity bug is fixed upstream in
+v1.18.0). After that, CI flies only 4×.
 
 ---
 
@@ -586,22 +586,26 @@ the helper scripts fill that in).
 
 ```bash
 cp .env.example .env
-# optional, to match CI speed:
-# PX4_SIM_SPEED_FACTOR=4
+# HOST_UID/HOST_GID: use your id -u / id -g (helper scripts fill that in).
+# Defaults: COMPOSE_PROFILES=cpu,e2e, E2E_MODE=short, PX4_SIM_SPEED_FACTOR=4.
 
 scripts/ci_build.sh
 # or: docker compose --profile cpu --profile test build
 
-# headless: agent, PX4/Gazebo, clock_bridge, mission_service
-scripts/run.sh cpu
-# or: docker compose --profile cpu up
+# Default mission: two short flights, reset between disarms, exit = grader.
+# Compose has no YAML for --exit-code-from; profiles come from .env.
+docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+
+# Headless stack only (no grader)
+COMPOSE_PROFILES=cpu scripts/run.sh cpu
+# or: COMPOSE_PROFILES=cpu docker compose up
 
 # Gazebo GUI + QGroundControl
 xhost +local:docker
 scripts/gui_up.sh
 
 docker compose logs -f mission_service
-docker compose --profile cpu --profile test --profile gui down
+docker compose --profile cpu --profile test --profile e2e --profile gui down
 ```
 
 Flight artefacts land in `./artifacts/<RUN_ID>/` (mission JSON logs, the
@@ -609,12 +613,13 @@ grader report, PX4 ulogs when the copy succeeds).
 
 ### 5.2 End-to-end flights and the spike
 
-`scripts/ci_e2e.sh` exports `PX4_SIM_SPEED_FACTOR=4` unless you set it.
-The runner does a world reset, starts `cpu` + `test`, and exits with the
-grader. Mode `px4_land` does not start `fake_rl`.
+The same short dual-flight is the default `docker compose up` in §5.1.
+`scripts/ci_e2e.sh` still exports `PX4_SIM_SPEED_FACTOR=4` unless you set it,
+resets the world, starts `cpu` + `test`, and exits with the grader (CI path;
+unchanged). Mode `px4_land` / `short` does not start `fake_rl`.
 
 ```bash
-# CI default: two short flights at 4×, reset between the disarms (no RL)
+# CI / scripted path (same grade as default compose up)
 scripts/ci_e2e.sh short
 # or: python3 scripts/e2e_runner.py --mode short --retries 0 --timeout 900
 

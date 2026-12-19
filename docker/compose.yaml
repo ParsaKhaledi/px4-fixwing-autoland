@@ -1,6 +1,11 @@
 # Docker Compose stack for the PX4 fixed-wing RL landing simulation.
-# Run from the repository root (the root compose.yaml includes this file):
-#   docker compose --profile cpu up                       # headless (default, CI)
+# Run from the repository root (the root compose.yaml includes this file).
+# .env.example sets COMPOSE_PROFILES=cpu,e2e so the default local up is the
+# gating short dual-flight e2e (grader, no fake_rl). Compose cannot encode
+# --exit-code-from in YAML, so the documented command is:
+#   docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+# Other profiles (explicit --profile or COMPOSE_PROFILES override):
+#   docker compose --profile cpu up                       # headless stack, no grader
 #   docker compose --profile gui up                       # + Gazebo GUI + QGroundControl (X11, software GL)
 #   docker compose --profile gpu up                       # + GUI with NVIDIA GPU (not tested here)
 #   docker compose --profile cpu --profile test up        # + fake RL + grader (CI e2e)
@@ -90,6 +95,8 @@ services:
         APP_GID: ${HOST_GID:-1000}
         # 0 skips the Fuel download. Baylands then has no meshes.
         GZ_BAYLANDS: ${GZ_BAYLANDS:-1}
+        # 1 = stock rc_cessna. Non-1 overlays includes/gz/models/rc_cessna_scaled/s<S>.
+        MODEL_SCALE: ${MODEL_SCALE:-1.0}
     # No runtime `user:` override. /px4 is owned by the image uid (1000 in CI).
     # Remapping the process would make SITL unable to write its rootfs.
     # Ulog copy into /artifacts is best-effort; the CI runner opens that directory.
@@ -99,6 +106,7 @@ services:
     environment:
       <<: *common-env
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
       XRCE_AGENT_HOST: micro_xrce_agent
       PX4_SYS_AUTOSTART: "4003"
       PX4_SIM_MODEL: gz_rc_cessna
@@ -111,9 +119,9 @@ services:
       PX4_HOME_ALT: ${PX4_HOME_ALT:-0}
       HEADLESS: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
-      # Gazebo lockstep speed. 1 is realtime. The spike workflow tries 4, then 2, then 1.
+      # Gazebo lockstep speed. Default 4 matches CI short e2e; 1 is realtime.
       # https://docs.px4.io/v1.16/en/sim_gazebo_gz/ (Change Simulation Speed)
-      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-1}
+      PX4_SIM_SPEED_FACTOR: ${PX4_SIM_SPEED_FACTOR:-4}
       GZ_VERBOSE: ${GZ_VERBOSE:-1}
       # gz-transport's default partition is "<hostname>:<username>". The
       # clock_bridge runs as HOST_UID, not the image user, so without one
@@ -191,6 +199,7 @@ services:
       HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
       PX4_PARAMS_FILE: /px4_params/${PX4_PARAMS_NAME:-gps_only_fw.params}
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
       PX4_MAVLINK_URL: udpout:px4_sitl:14580
       # Ready after a reset requires the aircraft and the MAVLink home within
       # a few metres of this pad, not of whatever home the new EKF latched.
@@ -204,6 +213,10 @@ services:
       # Profile comes from mission.yaml (short) unless the runner sets this.
       # Do not also set MISSION_CFG__PX4_LAND__ENABLED: a disagreeing alias exits 2.
       MISSION_CFG__PROFILE: ${MISSION_CFG__PROFILE:-short}
+      # Stock mission.yaml limits; e2e_runner scales ×√S when MODEL_SCALE≠1 so
+      # consistency_problems still passes against FW_AIRSPD_* ×√S.
+      MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS: ${MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MIN_MPS:-12}
+      MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS: ${MISSION_CFG__RL_INTERFACE__LIMITS__EAS_MAX_MPS:-20}
     healthcheck:
       test: ["CMD", "python3", "/usr/local/bin/ros_healthcheck.py"]
       interval: 5s
@@ -251,7 +264,9 @@ services:
 
   e2e_grader:
     <<: *ros-app
-    profiles: [test]
+    # e2e: default local short dual-flight (COMPOSE_PROFILES=cpu,e2e).
+    # test: CI / scripts/ci_e2e.sh still use --profile cpu --profile test.
+    profiles: [test, e2e]
     depends_on:
       mission_service:
         condition: service_healthy
@@ -260,13 +275,48 @@ services:
       <<: *common-env
       HOME: /tmp
       MISSION_CONFIG: /config/${MISSION_CONFIG_NAME:-mission.yaml}
-      E2E_MODE: ${E2E_MODE:-nominal}
+      E2E_MODE: ${E2E_MODE:-short}
       E2E_TIMEOUT_S: ${E2E_TIMEOUT_S:-900}
       E2E_LOITER_RADIUS_TOL_M: ${E2E_LOITER_RADIUS_TOL_M:-}
       E2E_LOITER_ALT_TOL_M: ${E2E_LOITER_ALT_TOL_M:-}
       E2E_TOUCHDOWN_ALONG_M: ${E2E_TOUCHDOWN_ALONG_M:-}
       E2E_TOUCHDOWN_CROSS_M: ${E2E_TOUCHDOWN_CROSS_M:-}
+      # Required for MODEL_SCALE≠1: e2e_runner sets stock×S gates; without
+      # these the grader keeps the baked 60 / 30 / 60 / 30 m defaults.
+      E2E_TOUCHDOWN_TOTAL_M: ${E2E_TOUCHDOWN_TOTAL_M:-}
+      E2E_WAYPOINT_POS_M: ${E2E_WAYPOINT_POS_M:-}
       E2E_MAX_OBS_DELAY_S: ${E2E_MAX_OBS_DELAY_S:-}
+    restart: "no"
+
+  # ------------------------------------------------------------------ autotune profile
+  # Headless FW Autotune (pymavlink). No mission_service. Same entrypoint as
+  # scripts/run_autotune.sh / CI scale-bake. One episode per `compose run`.
+  # Shares px4_sitl's netns so MAVLink is localhost — cross-container
+  # udpout:px4_sitl:14580 gets no heartbeat reply on some bridges.
+  fw_autotune:
+    image: "${IMAGE_REGISTRY:-fwrl}/ros_apps:${IMAGE_TAG:-0.1.0}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    profiles: [autotune]
+    network_mode: "service:px4_sitl"
+    depends_on:
+      px4_sitl:
+        condition: service_started
+    volumes:
+      - ../scripts:/work/scripts:ro
+      - ../includes/px4_params:/px4_params
+      - ${ARTIFACTS_HOST_DIR:-../artifacts}:/artifacts
+    working_dir: /work
+    environment:
+      <<: *common-env
+      HOME: /tmp
+      PYTHONPATH: /work
+      MODEL_SCALE: ${MODEL_SCALE:-1.0}
+      AUTOTUNE_MAVLINK_URL: ${AUTOTUNE_MAVLINK_URL:-udpout:127.0.0.1:14580}
+      AUTOTUNE_ALT_M: ${AUTOTUNE_ALT_M:-30}
+      AUTOTUNE_TIMEOUT_S: ${AUTOTUNE_TIMEOUT_S:-300}
+      AUTOTUNE_OUT: ${AUTOTUNE_OUT:-/artifacts/scale-bake/gains.json}
+      AUTOTUNE_MERGE_INTO: ${AUTOTUNE_MERGE_INTO:-}
+    command: ["python3", "-m", "scripts.model_scale.service"]
     restart: "no"
 
   # ------------------------------------------------------------------ gui profile (local only)

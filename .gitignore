@@ -14,3 +14,5 @@ log/
 docs/guide/build/
 docs/guide/*.pdf
 graphify-out/cache/
+# Dated AST backups from `graphify update` (not project docs).
+graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/

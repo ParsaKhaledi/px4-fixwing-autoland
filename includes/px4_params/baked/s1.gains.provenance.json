@@ -1,0 +1,19 @@
+{
+  "scale": 1.0,
+  "params_file": "s1.params",
+  "rate_gains_status": "live_dual_speed",
+  "source": {
+    "kind": "live_compose_fw_autotune",
+    "prefer_four_x": true,
+    "diverged": [],
+    "ci": {
+      "commit": "12fef337dcc347943c1b481e58a8e7ce63f70dfa",
+      "job": "scale-bake",
+      "run_id": 49023207201,
+      "artifact_id": 16638186733
+    },
+    "gains_1x": "s1-gains-1x.json",
+    "gains_4x": "s1-gains-4x.json",
+    "note": "FW_AT_APPLY=1 force-disarm at 95% then dump; no post-disarm ENABLE poll."
+  }
+}

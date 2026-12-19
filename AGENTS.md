@@ -69,3 +69,7 @@ When changing mission or SITL behavior, follow
 `.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against
 `docs.px4.io` (prefer the v1.18 guide) and `PX4/px4_msgs` before inventing
 modes, topics, or message fields.
+
+Variable `MODEL_SCALE` (Shape B): see `docs/model_scale.md`. Airframe-only
+scale (`S_max=5`); Autotune is a separate pymavlink bake (`scripts/model_scale/`),
+never inside `docker build`; mission/pad stay unscaled.

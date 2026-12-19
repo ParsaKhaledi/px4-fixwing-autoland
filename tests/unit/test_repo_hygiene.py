@@ -36,17 +36,59 @@ def compose(root):
     return yaml.safe_load((root / "docker/compose.yaml").read_text())
 
 
-def test_compose_profiles_and_health(compose):
+def test_compose_profiles_and_health(compose, root):
     svcs = compose["services"]
     for core in ("micro_xrce_agent", "px4_sitl", "mission_service"):
         assert set(svcs[core]["profiles"]) == {"cpu", "gpu", "gui"}, core
         assert "healthcheck" in svcs[core], core
     assert svcs["px4_sitl"]["depends_on"]["micro_xrce_agent"]["condition"] == "service_healthy"
     assert svcs["mission_service"]["depends_on"]["px4_sitl"]["condition"] == "service_healthy"
-    assert svcs["fake_rl"]["profiles"] == ["test"] and svcs["e2e_grader"]["profiles"] == ["test"]
+    # Default local up is cpu+e2e (short dual flight, no fake_rl). CI still uses
+    # cpu+test; fake_rl stays test-only so short compose up does not start it.
+    assert svcs["fake_rl"]["profiles"] == ["test"]
+    assert set(svcs["e2e_grader"]["profiles"]) == {"test", "e2e"}
+    grader_env = svcs["e2e_grader"]["environment"]
+    # MODEL_SCALE≠1 sets stock×S gates via e2e_runner; compose must forward them.
+    assert "E2E_TOUCHDOWN_TOTAL_M" in grader_env
+    assert "E2E_TOUCHDOWN_ALONG_M" in grader_env
+    assert "E2E_TOUCHDOWN_CROSS_M" in grader_env
+    assert "E2E_WAYPOINT_POS_M" in grader_env
+    assert svcs["px4_sitl"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
+    assert svcs["mission_service"]["environment"]["MODEL_SCALE"] == "${MODEL_SCALE:-1.0}"
+    entry = (root / "docker/px4_sitl/entrypoint.sh").read_text()
+    assert "baked/${tag}.params" in entry
+    bake = (root / "scripts/run_autotune.sh").read_text()
+    assert "geometric floor" not in bake
+    assert "live 1x gains" in bake
+    assert "trying live 4x" in bake
+    assert "live-4x-one_x_failed" in bake
+    assert "dump_autotune_logs" in bake
+    s3_prov = (root / "includes/px4_params/baked/s3.gains.provenance.json").read_text()
+    assert '"rate_gains_status": "live_dual_speed"' in s3_prov
+    s5_params = (root / "includes/px4_params/baked/s5.params").read_text()
+    s5_prov = (root / "includes/px4_params/baked/s5.gains.provenance.json").read_text()
+    if '"rate_gains_status": "live' not in s5_prov:
+        assert "FW_RR_P" not in s5_params
+        assert "pre_tune_awaiting_live_autotune" in s5_prov
+    assert svcs["fw_autotune"]["profiles"] == ["autotune"]
+    assert "mission_service" not in svcs["fw_autotune"].get("depends_on", {})
+    # service_started (not healthy): local uXRCE may never clear docker health;
+    # run_autotune waits for Ready+:14580 itself. Shared netns for localhost MAVLink.
+    assert svcs["fw_autotune"]["depends_on"]["px4_sitl"]["condition"] == "service_started"
+    assert svcs["fw_autotune"]["network_mode"] == "service:px4_sitl"
+    assert "scripts.model_scale.service" in " ".join(svcs["fw_autotune"]["command"])
     assert svcs["gz_gui"]["profiles"] == ["gui"] and set(svcs["qgc"]["profiles"]) == {"gui", "gpu"}
     for name, svc in svcs.items():
         assert svc.get("network_mode", "") != "host", name
+
+
+def test_env_example_defaults_to_short_e2e_at_4x(root):
+    """Plain `docker compose up` (profiles from .env) flies the gating short e2e."""
+    env = (root / ".env.example").read_text()
+    assert re.search(r"^COMPOSE_PROFILES=cpu,e2e\s*$", env, re.M)
+    assert re.search(r"^E2E_MODE=short\s*$", env, re.M)
+    assert re.search(r"^PX4_SIM_SPEED_FACTOR=4\s*$", env, re.M)
+    assert re.search(r"^MISSION_CFG__PROFILE=short\s*$", env, re.M)
 
 
 def test_compose_single_named_network(compose):
@@ -97,6 +139,8 @@ def test_ci_is_headless_cpu_only(root):
     assert "RUN_SITL_E2E" not in wf
     runner = (root / "scripts/e2e_runner.py").read_text()
     assert '"--profile", "cpu", "--profile", "test"' in runner and "gui" not in runner
+    # Local .env defaults COMPOSE_PROFILES=cpu,e2e; CI must not inherit that union.
+    assert 'run_env.pop("COMPOSE_PROFILES", None)' in runner
 
 
 def test_ci_publishes_commit_images_from_main(root):
@@ -112,7 +156,7 @@ def test_ci_publishes_commit_images_from_main(root):
 
 def test_ros_apps_run_as_the_host_user(compose):
     expected = "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    for name in ("mission_service", "fake_rl", "e2e_grader"):
+    for name in ("mission_service", "fake_rl", "e2e_grader", "fw_autotune"):
         assert compose["services"][name]["user"] == expected
         # A numeric uid has no passwd entry. rclpy needs a writable HOME.
         assert compose["services"][name]["environment"]["HOME"] == "/tmp"

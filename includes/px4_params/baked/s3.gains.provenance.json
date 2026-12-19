@@ -1,0 +1,24 @@
+{
+  "scale": 3.0,
+  "params_file": "s3.params",
+  "rate_gains_status": "live_dual_speed",
+  "source": {
+    "kind": "live_compose_fw_autotune",
+    "prefer_four_x": false,
+    "diverged": [
+      "FW_PR_FF",
+      "FW_P_TC",
+      "FW_RR_FF"
+    ],
+    "ci": {
+      "commit": "d3f2c64d7f69767a25064372213cb8f7ce1a7df6",
+      "job": "scale-bake",
+      "run_id": 49028901739,
+      "artifact_id": 16640059192
+    },
+    "gains_1x": "s3-gains-1x.json",
+    "gains_4x": "s3-gains-4x.json",
+    "note": "prefer 1\u00d7. Post-process: roll/pitch P/I floor S=1\u00d7S; FF/TC/yaw from S=1 (soft-sysid FF/TC regressed approach; no further soft-grade widening).",
+    "flight_floor": "S1_live_x_S"
+  }
+}

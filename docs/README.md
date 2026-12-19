@@ -31,6 +31,7 @@ the grader tables are in [validation_report.md](validation_report.md).
 | [ci.md](ci.md) | GitHub Actions jobs, GHCR tags, and retention |
 | [plans/](plans/README.md) | Written plans: Baylands, the CI artifact quota, and the RL landing |
 | [coverage.md](coverage.md) | Component to test map |
+| [model_scale.md](model_scale.md) | `MODEL_SCALE` physics, bake, Autotune (Shape B) |
 | [troubleshooting.md](troubleshooting.md) | Failures seen on this stack |
 | [roadmap.md](roadmap.md) | What is done and what is left |
 | [validation_report.md](validation_report.md) | Graded SITL runs. [PDF](validation_report.pdf) |
