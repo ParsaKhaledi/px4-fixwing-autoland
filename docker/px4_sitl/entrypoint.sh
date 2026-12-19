@@ -12,6 +12,18 @@ set -euo pipefail
 log() { printf '{"service":"px4_sitl","run_id":"%s","msg":"%s"}\n' "${RUN_ID:-manual}" "$*"; }
 
 PARAMS_FILE="${PX4_PARAMS_FILE:-/px4_params/gps_only_fw.params}"
+# Compose bind-mounts includes/px4_params, so MODEL_SCALE≠1 must select
+# baked/s<S>.params unless the caller already set a non-stock PX4_PARAMS_FILE
+# (rl_land, Autotune override).
+if python3 -c "import os,sys; s=float(os.environ.get('MODEL_SCALE') or '1'); sys.exit(0 if abs(s-1.0)>1e-12 else 1)"; then
+  case "${PARAMS_FILE}" in
+    */gps_only_fw.params|gps_only_fw.params)
+      tag="s$(python3 -c "print(f\"{float('${MODEL_SCALE:-1}'):g}\")")"
+      PARAMS_FILE="/px4_params/baked/${tag}.params"
+      log "MODEL_SCALE=${MODEL_SCALE} selects ${PARAMS_FILE}"
+      ;;
+  esac
+fi
 AGENT_HOST="${XRCE_AGENT_HOST:-micro_xrce_agent}"
 BUILD_DIR=/px4/build/px4_sitl_default
 ART_DIR="${ARTIFACTS_DIR:-/artifacts}/${RUN_ID:-manual}"

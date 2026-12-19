@@ -8,6 +8,7 @@ from mission_service.px4_params import (
     consistency_problems,
     load_params_file,
     parse_params_text,
+    resolve_params_file,
 )
 
 pytestmark = pytest.mark.unit
@@ -92,3 +93,16 @@ def test_rl_land_params_equal_default_except_disarm(root):
     assert {k: v for k, v in rl.items() if k != "COM_DISARM_LAND"} == {
         k: v for k, v in base.items() if k != "COM_DISARM_LAND"
     }
+
+
+def test_resolve_params_file_selects_baked_when_scaled():
+    stock = "/px4_params/gps_only_fw.params"
+    assert resolve_params_file(stock, model_scale=1.0) == stock
+    assert resolve_params_file(stock, model_scale="5") == "/px4_params/baked/s5.params"
+    assert resolve_params_file(stock, model_scale=3) == "/px4_params/baked/s3.params"
+    # Explicit Autotune / rl_land names stay put.
+    assert resolve_params_file("/px4_params/baked/s5.params", model_scale=5) == "/px4_params/baked/s5.params"
+    assert (
+        resolve_params_file("/px4_params/gps_only_fw_rl_land.params", model_scale=5)
+        == "/px4_params/gps_only_fw_rl_land.params"
+    )

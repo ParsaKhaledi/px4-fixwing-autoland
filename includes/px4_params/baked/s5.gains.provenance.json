@@ -1,0 +1,15 @@
+{
+  "scale": 5.0,
+  "params_file": "s5.params",
+  "rate_gains_status": "live_4x",
+  "source": {
+    "kind": "live_compose_fw_autotune",
+    "prefer_four_x": true,
+    "diverged": [
+      "one_x_failed"
+    ],
+    "mode": "live-4x-one_x_failed",
+    "flight_floor": "S1_live_x_S",
+    "note": "Local S=5 Autotune at PX4_SIM_SPEED_FACTOR=4 finished successfully. Local 1x failed at pitch (max_seen=40%). Post-floor roll/pitch P/I at S=1\u00d7S; FF/TC/yaw from S=1. Geometric floor is not this tune."
+  }
+}

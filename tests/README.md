@@ -9,4 +9,6 @@
 
 `conftest.py` puts the packages on the path and provides `cfg` (the shipped
 mission.yaml) and `root`. See [../docs/testing.md](../docs/testing.md) and
-[../docs/coverage.md](../docs/coverage.md).
+[../docs/coverage.md](../docs/coverage.md). Scaled short flights
+(`MODEL_SCALE≠1`) are documented in
+[../docs/model_scale.md](../docs/model_scale.md).

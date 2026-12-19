@@ -6,6 +6,7 @@ Parameter files are in [includes/px4_params/](../includes/px4_params/README.md).
 |---|---|
 | `gps_only_fw.params` | Default. GNSS is the only position and velocity aid and the height reference. Baro, magnetometer, and airspeed stay on |
 | `gps_only_fw_strict.params` | Experimental. Also disables baro, magnetometer, and airspeed fusion |
+| `baked/s<S>.params` | `MODEL_SCALE=<S>`: √S airspeeds/TECS, ×S placements, live Autotune rate gains. How-to: [model_scale.md](model_scale.md) |
 
 `PX4_PARAMS_NAME` selects the file. The PX4 entrypoint applies each line
 through `PX4_PARAM_*`. The mission service reads every value back over

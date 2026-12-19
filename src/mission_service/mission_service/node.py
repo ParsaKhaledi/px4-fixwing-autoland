@@ -73,7 +73,12 @@ from .model import (
     VehicleSnapshot,
 )
 from .observation import build_observation
-from .px4_params import compare_readback, consistency_problems, load_params_file
+from .px4_params import (
+    compare_readback,
+    consistency_problems,
+    load_params_file,
+    resolve_params_file,
+)
 from .sim_time import replayed_sim_tick, sim_time_overrides
 from .state_machine import MissionStateMachine, forgive_peer_stall, forgive_unscheduled_silence
 
@@ -647,7 +652,7 @@ class MissionNode(Node):  # type: ignore[misc]
     def _ground_setup(self, generation: int) -> None:
         """Param read-back + landing-pattern upload over MAVLink (runs in a thread)."""
         url = os.environ.get("PX4_MAVLINK_URL", "udpout:px4_sitl:14580")
-        params_file = os.environ.get("PX4_PARAMS_FILE", "/px4_params/gps_only_fw.params")
+        params_file = resolve_params_file()
         link = MavlinkLink(url)
         detail = ""
         ok = False

@@ -23,13 +23,38 @@ flight on `main`, also tags that digest `latest`. See [ci.md](ci.md).
 | `clock_bridge` | cpu, gui, gpu | `ros_gz_bridge` for Gazebo `/clock` to ROS 2 `/clock`, in `px4_sitl`'s network namespace. Every ROS node runs on it when `USE_SIM_TIME=true` (default) |
 | `mission_service` | cpu, gui, gpu | Mission state machine |
 | `fake_rl` | test | Reference RL client, or a fault injection |
-| `e2e_grader` | test | Records the flight and writes `grade_<mode>.json` |
+| `e2e_grader` | test, e2e | Records the flight and writes `grade_<mode>.json`. Profile `e2e` is the default local short dual-flight (no fake_rl) |
 | `gz_gui` | gui | Gazebo GUI, software GL |
 | `qgc` | gui, gpu | QGroundControl |
 | `gz_gui_gpu` | gpu | Gazebo GUI with an NVIDIA device reservation. Not tested |
 
+`.env.example` sets `COMPOSE_PROFILES=cpu,e2e`, `E2E_MODE=short`, and
+`PX4_SIM_SPEED_FACTOR=4`. The default local command (Compose has no YAML for
+`--exit-code-from`) is:
+
+```bash
+docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+That flies two `short` missions with `/rl_landing/reset` between the disarms
+and exits with the grader code. Stack without the grader:
+`COMPOSE_PROFILES=cpu docker compose up`. CI keeps
+`docker compose --profile cpu --profile test up --exit-code-from e2e_grader`
+via `scripts/ci_e2e.sh` / `scripts/e2e_runner.py`.
+
+Scaled vehicle (`MODEL_SCALE≠1`): rebuild `px4_sitl` and `mission_service`,
+then the same compose up. Live-tuned S=5 (CI scale, 5.0 m span):
+
+```bash
+MODEL_SCALE=5 docker compose build px4_sitl mission_service
+MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+```
+
+Default `.env` `MODEL_SCALE=1.0` keeps the stock airframe. Steps, Autotune,
+and stock×S grades: [model_scale.md](model_scale.md).
+
 Health checks start the agent, then PX4, then the mission service. The test
-services start after the mission service is healthy. One network,
+and e2e services start after the mission service is healthy. One network,
 `fwrl_simnet`.
 
 `PX4_HOME_ALT` is 0. PX4 v1.17 does not absorb a large origin step in TECS,

@@ -69,3 +69,10 @@ When changing mission or SITL behavior, follow
 `.cursor/rules/px4-upstream-docs.mdc`: run `/search-web` against
 `docs.px4.io` (prefer the v1.18 guide) and `PX4/px4_msgs` before inventing
 modes, topics, or message fields.
+
+Variable `MODEL_SCALE` (Shape B): before changing scale, bake, Autotune, or a
+scaled short grade, read the how-to in `docs/model_scale.md`. Airframe-only
+scale (`S_max=5`); rebuild `px4_sitl` for the scaled SDF; Autotune is a
+separate pymavlink bake (`scripts/model_scale/`), never inside `docker build`;
+mission/pad stay unscaled. Scaled short grades are stock×S (S=5:
+300/150/300 m and 150 m waypoints). S=1 stays 60/30/60 m and 30 m.
