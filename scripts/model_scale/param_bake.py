@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 
 from scripts.model_scale.contract import factors_for
@@ -17,7 +18,10 @@ _DEFAULT_STOCK: dict[str, float] = {
     "EKF2_ARSP_THR": 8.0,
     "FW_LND_FLALT": 0.5,
     "FW_LND_FL_TIME": 1.0,
+    "FW_LND_FL_SINK": 0.25,
     "CA_ROTOR0_PX": 0.3,
+    "FW_WING_SPAN": 1.0,
+    "FW_WING_HEIGHT": 0.5,
 }
 
 # Speeds / rates: ×√S under geometric similarity.
@@ -29,14 +33,38 @@ _VELOCITY_PARAMS = (
     "FW_T_SINK_MAX",
     "FW_T_SINK_MIN",
     "EKF2_ARSP_THR",
+    "FW_LND_FL_SINK",
 )
-# Lengths: ×S (thrust lever arm, minimum flare altitude).
+# Lengths: ×S (thrust lever arm, minimum flare altitude, wing geometry).
 _LENGTH_PARAMS = (
     "CA_ROTOR0_PX",
     "FW_LND_FLALT",
+    "FW_WING_SPAN",
+    "FW_WING_HEIGHT",
 )
 # Times: ×√S so flare-from-sink-rate altitude tracks ×S (t·v ~ √S·√S = S).
 _TIME_PARAMS = ("FW_LND_FL_TIME",)
+# PX4 v1.18 FW_LND_FL_SINK max. Stock 0.25×√S stays inside it through S_max=10.
+_FL_SINK_MAX = 2.0
+# Mission path and 30 m waypoints stay unscaled, while EAS scales ×√S.
+# PX4 landing opens the sink cap from landing airspeed (default FW_AIRSPD_MIN)
+# times sin(glide). The unscaled final is short in time at the higher speed, so
+# the aircraft is still near trim when that cap is computed from MIN. Raise
+# FW_T_SINK_R_SP to the 5° sink at scaled trim. FW_T_ALT_TC minimum is 2 s.
+_GLIDE_SLOPE_DEG = 5.0
+_STOCK_SINK_R_SP = 2.0
+_SCALED_ALT_TC_S = 2.0
+# Kept for a firmware path that honors low-height tracking. GPS-only SITL has
+# no dist_bottom, and the v1.18 controller did not apply the landing flag.
+_LND_THRTC_SC = 0.2
+_T_THR_LOW_HGT_M = 40.0
+# Stock FW land-detector gates. Speeds scale ×√S and clamp to the v1.18 maxima
+# so a scaled rollout can still count as landed.
+_LNDFW_STOCK = {
+    "LNDFW_AIRSPD_MAX": (6.0, 30.0),
+    "LNDFW_VEL_XY_MAX": (5.0, 20.0),
+    "LNDFW_VEL_Z_MAX": (1.0, 20.0),
+}
 
 
 def bake_pre_tune_params(
@@ -47,8 +75,12 @@ def bake_pre_tune_params(
 ) -> str:
     """Return a params file: base overrides kept, envelope scaled for MODEL_SCALE.
 
-    Scales airspeeds/TECS/EKF2_ARSP_THR ×√S, CA_ROTOR0_PX and FW_LND_FLALT ×S,
-    FW_LND_FL_TIME ×√S. Thrust×S³ lives in the SDF ``motorConstant``, not here.
+    Scales airspeeds/TECS/EKF2_ARSP_THR/FW_LND_FL_SINK ×√S, CA_ROTOR0_PX,
+    FW_LND_FLALT, FW_WING_SPAN and FW_WING_HEIGHT ×S, FW_LND_FL_TIME ×√S.
+    For S≠1 also sets FW_T_ALT_TC to 2 s, raises FW_T_SINK_R_SP to the 5°
+    sink at scaled trim, sets FW_T_THR_LOW_HGT to 40 m and FW_LND_THRTC_SC
+    to 0.2, and scales LNDFW_* ×√S.
+    Thrust×S³ lives in the SDF ``motorConstant``, not here.
     Read-back-only ``?`` lines for FW_AIRSPD_* are replaced with explicit values.
     NAV_LOITER_RAD and other base mission/GPS lines stay as in the base file.
     """
@@ -57,10 +89,22 @@ def bake_pre_tune_params(
     scaled: dict[str, float] = {}
     for name in _VELOCITY_PARAMS:
         scaled[name] = float(stock_vals[name]) * factors.velocity
+    scaled["FW_LND_FL_SINK"] = min(scaled["FW_LND_FL_SINK"], _FL_SINK_MAX)
     for name in _LENGTH_PARAMS:
         scaled[name] = float(stock_vals[name]) * factors.length
     for name in _TIME_PARAMS:
         scaled[name] = float(stock_vals[name]) * factors.velocity
+    if abs(factors.length - 1.0) > 1e-12:
+        # Unscaled runway geometry at higher speed: tighten landing height tracking
+        # and open the land detector to the scaled rollout speeds.
+        scaled["FW_LND_THRTC_SC"] = _LND_THRTC_SC
+        scaled["FW_T_THR_LOW_HGT"] = _T_THR_LOW_HGT_M
+        scaled["FW_T_ALT_TC"] = _SCALED_ALT_TC_S
+        trim = float(stock_vals["FW_AIRSPD_TRIM"]) * factors.velocity
+        slope_sink = trim * math.sin(math.radians(_GLIDE_SLOPE_DEG))
+        scaled["FW_T_SINK_R_SP"] = max(_STOCK_SINK_R_SP, slope_sink)
+        for name, (stock_val, vmax) in _LNDFW_STOCK.items():
+            scaled[name] = min(stock_val * factors.velocity, vmax)
     lines: list[str] = [
         f"# Pre-tune bake for MODEL_SCALE={factors.length:g}",
         f"# length×S area×S² mass×S³ velocity×√S thrust×S³; span={factors.span_m:g} m",

@@ -31,7 +31,10 @@ STOCK = {
     "EKF2_ARSP_THR": 8.0,
     "FW_LND_FLALT": 0.5,
     "FW_LND_FL_TIME": 1.0,
+    "FW_LND_FL_SINK": 0.25,
     "CA_ROTOR0_PX": 0.3,
+    "FW_WING_SPAN": 1.0,
+    "FW_WING_HEIGHT": 0.5,
 }
 
 
@@ -48,7 +51,17 @@ def test_bake_at_two_writes_sqrt_s_airspeed_and_tecs():
     assert vals["EKF2_ARSP_THR"] == pytest.approx(8.0 * root)
     assert vals["FW_LND_FLALT"] == pytest.approx(1.0)
     assert vals["FW_LND_FL_TIME"] == pytest.approx(1.0 * root)
+    assert vals["FW_LND_FL_SINK"] == pytest.approx(0.25 * root)
     assert vals["CA_ROTOR0_PX"] == pytest.approx(0.6)
+    assert vals["FW_WING_SPAN"] == pytest.approx(2.0)
+    assert vals["FW_WING_HEIGHT"] == pytest.approx(1.0)
+    assert vals["FW_LND_THRTC_SC"] == pytest.approx(0.2)
+    assert vals["FW_T_THR_LOW_HGT"] == pytest.approx(40.0)
+    assert vals["FW_T_ALT_TC"] == pytest.approx(2.0)
+    assert vals["FW_T_SINK_R_SP"] == pytest.approx(max(2.0, 15.0 * root * math.sin(math.radians(5.0))))
+    assert vals["LNDFW_AIRSPD_MAX"] == pytest.approx(6.0 * root)
+    assert vals["LNDFW_VEL_XY_MAX"] == pytest.approx(5.0 * root)
+    assert vals["LNDFW_VEL_Z_MAX"] == pytest.approx(1.0 * root)
 
 
 def test_bake_keeps_loiter_and_gps_only_overrides():
@@ -95,6 +108,11 @@ def test_bake_at_one_uses_stock_envelope_literals():
     assert vals["FW_AIRSPD_TRIM"] == 15.0
     assert vals["FW_T_CLMB_MAX"] == 5.0
     assert vals["CA_ROTOR0_PX"] == 0.3
+    assert "FW_LND_THRTC_SC" not in vals
+    assert "FW_T_THR_LOW_HGT" not in vals
+    assert "FW_T_ALT_TC" not in vals
+    assert "FW_T_SINK_R_SP" not in vals
+    assert "LNDFW_AIRSPD_MAX" not in vals
     assert "?" not in text
 
 

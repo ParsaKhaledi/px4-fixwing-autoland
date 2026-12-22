@@ -43,11 +43,11 @@ and exits with the grader code. Stack without the grader:
 via `scripts/ci_e2e.sh` / `scripts/e2e_runner.py`.
 
 Scaled vehicle (`MODEL_SCALE≠1`): rebuild `px4_sitl` and `mission_service`,
-then the same compose up. Live-tuned S=5 (CI scale, 5.0 m span):
+then the same compose up. Live-tuned S=10 (CI scale, 10.0 m span):
 
 ```bash
-MODEL_SCALE=5 docker compose build px4_sitl mission_service
-MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+MODEL_SCALE=10 docker compose build px4_sitl mission_service
+MODEL_SCALE=10 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
 ```
 
 Default `.env` `MODEL_SCALE=1.0` keeps the stock airframe. Steps, Autotune,

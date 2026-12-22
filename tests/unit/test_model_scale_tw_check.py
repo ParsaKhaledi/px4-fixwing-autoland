@@ -49,6 +49,6 @@ def test_tw_fails_when_motor_left_stock():
 
 
 def test_tw_at_s_max():
-    scaled = scale_sdf_text(MINI, 5.0)
-    result = assert_tw_ok(MINI, scaled, 5.0)
-    assert result.mass_ratio == pytest.approx(math.pow(5.0, 3))
+    scaled = scale_sdf_text(MINI, 10.0)
+    result = assert_tw_ok(MINI, scaled, 10.0)
+    assert result.mass_ratio == pytest.approx(math.pow(10.0, 3))

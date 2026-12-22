@@ -197,6 +197,8 @@ class MissionNode(Node):  # type: ignore[misc]
         self.run_id = run_id
         self.sm = MissionStateMachine(cfg)
         self.snap = VehicleSnapshot()
+        # In-flight pose step tracks ×√S. Home updates stay at HOME_JUMP_M.
+        self._pose_jump_m = geo.pose_continuation_jump_m(os.environ.get("MODEL_SCALE", "1"))
         self.health = HealthBeacon(os.environ.get("HEALTH_FILE", "/tmp/fwrl_health.json"))
         self.last_status_rx = -1e9
         self.req_buf: list[RlRequestIn] = []
@@ -304,9 +306,9 @@ class MissionNode(Node):  # type: ignore[misc]
         """
         snap = self.snap
         if math.isfinite(snap.lat_deg) and math.isfinite(snap.lon_deg):
-            return geo.home_jump_m(snap.lat_deg, snap.lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+            return geo.home_jump_m(snap.lat_deg, snap.lon_deg, lat_deg, lon_deg) > self._pose_jump_m
         if self._reset_inflight and snap.home_valid and math.isfinite(snap.home_lat_deg):
-            return geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat_deg, lon_deg) > HOME_JUMP_M
+            return geo.home_jump_m(snap.home_lat_deg, snap.home_lon_deg, lat_deg, lon_deg) > self._pose_jump_m
         return False
 
     def _invalidate_pose(self) -> None:

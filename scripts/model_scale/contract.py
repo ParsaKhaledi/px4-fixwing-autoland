@@ -7,8 +7,9 @@ from dataclasses import dataclass
 
 # Stock rc_cessna wings collision Y extent (PX4-gazebo-models model.sdf).
 STOCK_WINGSPAN_M = 1.0
-# Hard cap: span <= 5 m.
-S_MAX = 5.0 / STOCK_WINGSPAN_M
+# Hard cap: span <= 10 m.
+SPAN_CAP_M = 10.0
+S_MAX = SPAN_CAP_M / STOCK_WINGSPAN_M
 
 
 class ScaleError(ValueError):
@@ -29,13 +30,13 @@ class ScaleFactors:
 
 
 def validate_scale(scale: float) -> float:
-    """Return S if valid; raise ScaleError if non-positive or span would exceed 5 m."""
+    """Return S if valid; raise ScaleError if non-positive or span would exceed 10 m."""
     s = float(scale)
     if not math.isfinite(s) or s <= 0.0:
         raise ScaleError("MODEL_SCALE must be a finite positive number")
     span = STOCK_WINGSPAN_M * s
-    if span > 5.0 + 1e-12:
-        raise ScaleError(f"scaled wingspan {span:.4f} m exceeds 5 m (S_max={S_MAX})")
+    if span > SPAN_CAP_M + 1e-12:
+        raise ScaleError(f"scaled wingspan {span:.4f} m exceeds {SPAN_CAP_M:g} m (S_max={S_MAX})")
     return s
 
 
@@ -75,9 +76,9 @@ def e2e_grade_bounds(scale: float) -> dict[str, float]:
     """Short-e2e spatial gates for this MODEL_SCALE.
 
     Geometric similarity keeps T/W constant and stall speed ×√S, so landing
-    ground roll and turn radius scale ×S (×V²). Stock span is 1.0 m; S=5 is
-    a 5 m span. Published 5 m-span fixed-wing UAVs quote 85–300 m landing
-    distance. 60·S at S=5 is 300 m, the pad ``runway_length_m``.
+    ground roll and turn radius scale ×S (×V²). Stock span is 1.0 m; S=10 is
+    a 10 m span. A published 10 m-span fixed-wing UAV (Yitong TP200) quotes
+    300 m landing distance. 60·S at S=10 is 600 m.
     """
     s = validate_scale(scale)
     return {

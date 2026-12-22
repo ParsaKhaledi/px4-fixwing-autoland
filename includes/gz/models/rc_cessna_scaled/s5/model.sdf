@@ -25,8 +25,8 @@
         <surface>
           <contact>
             <ode>
-              <max_vel>10</max_vel>
-              <min_depth>0.01</min_depth>
+              <max_vel>22.360679775</max_vel>
+              <min_depth>0.05</min_depth>
             </ode>
           </contact>
         </surface>
@@ -41,8 +41,8 @@
         <surface>
           <contact>
             <ode>
-              <max_vel>10</max_vel>
-              <min_depth>0.01</min_depth>
+              <max_vel>22.360679775</max_vel>
+              <min_depth>0.05</min_depth>
             </ode>
           </contact>
         </surface>
@@ -250,7 +250,7 @@
       <child>rotor_puller</child>
       <parent>base_link</parent>
       <axis>
-        <xyz>0 0 5</xyz>
+        <xyz>0 0 1</xyz>
         <limit>
           <lower>-1e+16</lower>
           <upper>1e+16</upper>
@@ -557,7 +557,7 @@
       <child>left_elevon</child>
       <pose>-0.35 2 0.4 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -577,7 +577,7 @@
       <child>right_elevon</child>
       <pose>-0.35 -2 0.4 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -597,7 +597,7 @@
       <child>left_flap</child>
       <pose>-0.35 1 0.4 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -617,7 +617,7 @@
       <child>right_flap</child>
       <pose>-0.35 -1 0.4 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -637,7 +637,7 @@
       <child>elevator</child>
       <pose>-2.5 0 0 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -657,7 +657,7 @@
       <child>rudder</child>
       <pose>-2.5 0 0.25 0 0 0</pose>
       <axis>
-        <xyz>0 0 5</xyz>
+        <xyz>0 0 1</xyz>
         <limit>
           <lower>-0.78</lower>
           <upper>0.78</upper>
@@ -677,7 +677,7 @@
       <child>LeftWheel</child>
       <pose relative_to="base_link">-0.175 0.65 -0.6 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-1.79769e+308</lower>
           <upper>1.79769e+308</upper>
@@ -694,7 +694,7 @@
       <child>RightWheel</child>
       <pose relative_to="base_link">-0.175 -0.65 -0.6 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-1.79769e+308</lower>
           <upper>1.79769e+308</upper>
@@ -711,7 +711,7 @@
       <child>CenterWheel</child>
       <pose relative_to="base_link">0.675 0 -0.6 0 0 0</pose>
       <axis>
-        <xyz>0 5 0</xyz>
+        <xyz>0 1 0</xyz>
         <limit>
           <lower>-1.79769e+308</lower>
           <upper>1.79769e+308</upper>

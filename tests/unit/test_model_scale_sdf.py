@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -35,6 +36,14 @@ MINI_SDF = """\
             <size>0.1 1.0 0.01</size>
           </box>
         </geometry>
+        <surface>
+          <contact>
+            <ode>
+              <max_vel>10</max_vel>
+              <min_depth>0.01</min_depth>
+            </ode>
+          </contact>
+        </surface>
       </collision>
       <visual name='base_link_visual'>
         <geometry>
@@ -83,6 +92,8 @@ def test_scale_two_scales_mass_inertia_area_and_lengths():
     assert [float(x) for x in mesh] == pytest.approx([0.2, 0.2, 0.2])
     cp = _text(root, ".//cp").split()
     assert [float(x) for x in cp] == pytest.approx([-0.1, 0.9, 0.1])
+    assert float(_text(root, ".//max_vel")) == pytest.approx(10.0 * math.sqrt(2.0))
+    assert float(_text(root, ".//min_depth")) == pytest.approx(0.02)
 
 
 def test_motor_constant_scales_with_thrust_law_max_rot_unchanged():
@@ -107,3 +118,8 @@ def test_stock_model_sdf_scales_without_error(root):
     root_el = ET.fromstring(out)
     assert float(_text(root_el, ".//mass")) == pytest.approx(12.0)
     assert float(_text(root_el, ".//area")) == pytest.approx(2.4)
+    assert float(_text(root_el, ".//max_vel")) == pytest.approx(10.0 * math.sqrt(2.0))
+    assert float(_text(root_el, ".//min_depth")) == pytest.approx(0.02)
+    axes = [el.text.strip() for el in root_el.iter() if el.tag.endswith("xyz") and el.text]
+    assert axes
+    assert all(text in {"0 1 0", "0 0 1"} for text in axes)
