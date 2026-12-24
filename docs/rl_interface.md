@@ -178,7 +178,7 @@ not attach to the aircraft that just landed.
 
 The service shuts PX4 down with the POSIX `shutdown` command, deletes the
 cessna from the running Gazebo world, and lets the entrypoint spawn a new
-one (`PX4_GZ_MODEL_NAME` unset, `PX4_GZ_MODEL_POSE=0,0,0,0,0,0`). The new
+one (`PX4_GZ_MODEL_NAME` unset; stock `PX4_GZ_MODEL_POSE=0,0,0,0,0,0`, and a scaled model uses spawn z `0.15*(S-1)`). The new
 model is the next name (`rc_cessna_1`, then `rc_cessna_2`), not
 `rc_cessna_0` again. gz-sim 8.16 keeps the deleted model's navsat,
 magnetometer, and barometer publishers, so a second create of the same name

@@ -6,5 +6,5 @@ input to `scripts.model_scale.bake`. Meshes stay in the `px4_sitl` image under
 SDF so CI can bake without cloning PX4.
 
 - Source: https://github.com/PX4/PX4-gazebo-models/blob/main/models/rc_cessna/model.sdf
-- Stock wingspan (wings collision Y): **1.0 m** → `S_max = 5`
+- Stock wingspan (wings collision Y): **1.0 m** → `S_max = 10` (span ≤ 10 m)
 - Scaled output: `includes/gz/models/rc_cessna_scaled/` (from the bake script)

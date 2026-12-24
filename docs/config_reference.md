@@ -68,7 +68,7 @@ the mission service exits with code 2.
 | `LOG_MODULES_OFF` | – | e.g. `rl_gate,mavlink` |
 | `LOG_LEVEL_<MODULE>` | – | per-module level, e.g. `LOG_LEVEL_STATE_MACHINE=DEBUG` |
 | `PX4_PARAMS_NAME` | gps_only_fw.params | file in `includes/px4_params`. When `MODEL_SCALE≠1` and this is still the stock name, runtime selects `baked/s<S>.params` |
-| `MODEL_SCALE` | 1.0 | Gazebo `rc_cessna` linear scale (`S_max=5`). Default compose stays stock. Non-1 needs a rebuild of `px4_sitl` (SDF overlay + entrypoint) and `mission_service` (baked params + √S EAS). See [model_scale.md](model_scale.md) |
+| `MODEL_SCALE` | 1.0 | Gazebo `rc_cessna` linear scale (`S_max=10`). Default compose stays stock. Non-1 needs a rebuild of `px4_sitl` (SDF overlay + entrypoint) and `mission_service` (baked params + √S EAS). See [model_scale.md](model_scale.md) |
 | `PX4_GZ_WORLD` | `pad` | Gazebo world. `pad` is the short-mission field (cpu and GUI). `demo` is the two-runway world. `baylands` is explicit and baked in (no Fuel) |
 | `GZ_BAYLANDS` | `1` | Build arg. `0` skips downloading Baylands and Coast Water into the px4_sitl image |
 | `PX4_HOME_LAT/LON/ALT` | 47.397742 / 8.545594 / 0 | spawn and Gazebo origin. Altitude is 0 m AMSL so PX4 v1.17 TECS does not latch a reference ~488 m below the estimate (see design_decisions.md). Mission altitudes follow the EKF home |

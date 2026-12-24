@@ -6,7 +6,8 @@ import xml.etree.ElementTree as ET
 
 from scripts.model_scale.contract import ScaleFactors, factors_for
 
-_LENGTH_VECTOR_TAGS = frozenset({"pose", "size", "cp", "xyz"})
+# xyz is a joint/axis direction in this model, not a length.
+_LENGTH_VECTOR_TAGS = frozenset({"pose", "size", "cp"})
 _LENGTH_SCALAR_TAGS = frozenset({"radius", "length"})
 _INERTIA_TAGS = frozenset({"ixx", "ixy", "ixz", "iyy", "iyz", "izz"})
 _UNCHANGED_TAGS = frozenset(
@@ -37,8 +38,6 @@ _UNCHANGED_TAGS = frozenset(
         "dynamic_bias_correlation_time",
         "mu",
         "mu2",
-        "max_vel",
-        "min_depth",
         "lower",
         "upper",
         "damping",
@@ -89,6 +88,12 @@ def _scale_element(elem: ET.Element, f: ScaleFactors) -> None:
             elem.text = _fmt(float(elem.text) * f.area)
         elif tag == "motorConstant":
             elem.text = _fmt(float(elem.text) * f.thrust)
+        elif tag == "max_vel":
+            # ODE contact correction speed. Similarity keeps velocities ×√S.
+            elem.text = _fmt(float(elem.text) * f.velocity)
+        elif tag == "min_depth":
+            # Penetration before the contact correction. A length, ×S.
+            elem.text = _fmt(float(elem.text) * f.length)
         elif tag == "scale" and elem.attrib.get("_scale_parent") == "mesh":
             elem.text = _scale_vector(elem.text, f.length, all_components=True)
         elif tag in _LENGTH_VECTOR_TAGS:

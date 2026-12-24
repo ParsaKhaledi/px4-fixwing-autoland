@@ -2,6 +2,7 @@
 
 from scripts.model_scale.contract import (
     S_MAX,
+    SPAN_CAP_M,
     STOCK_WINGSPAN_M,
     ScaleError,
     ScaleFactors,
@@ -10,6 +11,7 @@ from scripts.model_scale.contract import (
 )
 
 __all__ = [
+    "SPAN_CAP_M",
     "STOCK_WINGSPAN_M",
     "S_MAX",
     "ScaleError",

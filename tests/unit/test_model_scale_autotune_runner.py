@@ -12,6 +12,7 @@ from scripts.model_scale.autotune_runner import (
     FakeAutotuneLink,
     decode_px4_custom_mode,
     effective_autotune_climb_m,
+    encode_do_orbit_params,
     encode_hold_reposition_params,
     encode_param_set_value,
     encode_px4_set_mode_params,
@@ -201,6 +202,15 @@ def test_encode_hold_reposition_matches_mission_service():
     assert p[4:] == (47.4, 8.5, 490.0)
 
 
+def test_encode_do_orbit_sets_fw_radius():
+    import math
+
+    p = encode_do_orbit_params(lat_deg=47.4, lon_deg=8.5, alt_amsl_m=490.0, radius_m=1200.0)
+    assert p[0] == 1200.0
+    assert math.isnan(p[1]) and math.isnan(p[2]) and math.isnan(p[3])
+    assert p[4:] == (47.4, 8.5, 490.0)
+
+
 def test_decode_px4_custom_mode_auto_loiter():
     # HEARTBEAT custom_mode: main << 16 | sub << 24
     custom = (4 << 16) | (3 << 24)
@@ -213,6 +223,7 @@ def test_flyability_seed_scales_rate_p_gains_for_large_s():
     assert flyability_seed_multiplier(1.0) == 1.0
     assert flyability_seed_multiplier(3.0) == 9.0
     assert flyability_seed_multiplier(5.0) == 25.0
+    assert flyability_seed_multiplier(10.0) == 100.0
     seeded = flyability_seed_gains({}, scale=3.0)
     assert seeded["FW_RR_P"] == pytest.approx(min(0.158296376467 * 9.0, 3.5))
     assert seeded["FW_PR_P"] == pytest.approx(min(0.188714101911 * 9.0, 3.5))
@@ -241,6 +252,8 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
     c5, a5, s5 = scaled_autotune_flight_targets(5.0)
     assert a5 == pytest.approx(0.9 * 15.0 * (5.0**0.5))
     assert s5 >= 20.0
+    _c10, _a10, s10 = scaled_autotune_flight_targets(10.0)
+    assert s10 >= 30.0
     c1, a1, s1 = scaled_autotune_flight_targets(1.0)
     assert (c1, a1, s1) == (30.0, 12.0, 10.0)
     # Compose AUTOTUNE_ALT_M=30 is the S=1 default; S≥4 must still climb 30·√S.
@@ -249,6 +262,7 @@ def test_scaled_autotune_flight_targets_track_froude_airspeed():
     assert effective_autotune_climb_m(5.0, 30.0) == pytest.approx(30.0 * (5.0**0.5))
     assert effective_autotune_climb_m(5.0, 80.0) == 80.0
     assert effective_autotune_climb_m(5.0, None) == pytest.approx(30.0 * (5.0**0.5))
+    assert effective_autotune_climb_m(10.0, 30.0) == pytest.approx(30.0 * (10.0**0.5))
 
 
 def test_post_autotune_flight_gains_floor_soft_sysid_p():
@@ -290,6 +304,18 @@ def test_prepare_autotune_params_eases_sysid_targets():
     p5 = prepare_autotune_params(scale=5.0)
     assert p5["FW_R_RMAX"] <= 10.0
     assert 25.0 <= p5["FW_AT_SYSID_TIME"] < 30.0
+    p10 = prepare_autotune_params(scale=10.0)
+    assert p10["FW_R_RMAX"] <= 6.0
+    assert 25.0 <= p10["FW_AT_SYSID_TIME"] < 30.0
+    assert p5["NAV_LOITER_RAD"] == pytest.approx(600.0)
+    assert p10["NAV_LOITER_RAD"] == pytest.approx(1200.0)
+    assert p10["NPFG_PERIOD"] == pytest.approx(12.0 * (10.0**0.5))
+    assert p10["FW_AT_SYSID_F0"] == pytest.approx(1.0 / (10.0**0.5))
+    assert p10["FW_AT_SYSID_F1"] == pytest.approx(10.0 / (10.0**0.5))
+    assert p5["FW_AT_SYSID_F1"] == pytest.approx(10.0 / (5.0**0.5))
+    assert "NAV_LOITER_RAD" not in prepare_autotune_params(scale=1.0)
+    assert "NPFG_PERIOD" not in prepare_autotune_params(scale=1.0)
+    assert "FW_AT_SYSID_F0" not in prepare_autotune_params(scale=1.0)
 
 
 def test_encode_param_set_int_uses_bytewise_float():

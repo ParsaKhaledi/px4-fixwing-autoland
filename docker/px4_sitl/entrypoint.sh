@@ -235,7 +235,12 @@ while true; do
   # logs "Gazebo model pose:" from this value. Upstream still discards the
   # create Boolean; sim_reset.py fails the reset if the old model is listed.
   unset PX4_GZ_MODEL_NAME
-  export PX4_GZ_MODEL_POSE="0,0,0,0,0,0"
+  # Stock spawn is z=0. Wheel bottoms sit 0.15 m below the model origin
+  # (joint -0.12 m, radius 0.03 m). PX4 spawn pose overrides the SDF pose,
+  # so a scaled cessna keeps that same 0.15 m start penetration:
+  # z = 0.15*(S-1). S=1 stays 0.
+  spawn_z="$(python3 -c "s=float('${MODEL_SCALE:-1}'); print(0.0 if abs(s-1.0)<1e-12 else 0.15*(s-1.0))")"
+  export PX4_GZ_MODEL_POSE="0,0,${spawn_z},0,0,0"
   # PX4 copies etc/ into rootfs on its first start. Patch that copy too.
   patch_gzsim "${BUILD_DIR}/rootfs/etc/init.d-posix/px4-rc.gzsim"
   unset FWRL_SPAWN_NAME

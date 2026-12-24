@@ -70,6 +70,15 @@ def test_runway_frame_landing_east():
     assert right.cross_m == pytest.approx(20.0)
 
 
+def test_pose_continuation_jump_scales_with_sqrt_speed():
+    assert geo.pose_continuation_jump_m(1.0) == pytest.approx(50.0)
+    assert geo.pose_continuation_jump_m(10.0) == pytest.approx(50.0 * math.sqrt(10.0))
+    # Still rejects the short landing site (~1743 m) at the span cap.
+    assert geo.pose_continuation_jump_m(10.0) < 1743.0
+    assert geo.pose_continuation_jump_m("nope") == pytest.approx(50.0)
+    assert geo.pose_continuation_jump_m(0.0) == pytest.approx(50.0)
+
+
 def test_home_jump_rejects_a_landing_site_fix():
     # The short touchdown is about 1743 m east of the Zurich spawn.
     lat, lon = geo.local_ned_to_global(0.0, 1743.0, *REF)

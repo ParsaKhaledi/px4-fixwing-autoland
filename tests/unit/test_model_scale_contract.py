@@ -23,17 +23,18 @@ pytestmark = pytest.mark.unit
 
 def test_stock_wingspan_and_s_max_are_locked():
     assert STOCK_WINGSPAN_M == 1.0
-    assert pytest.approx(5.0) == S_MAX
-    assert pytest.approx(5.0) == STOCK_WINGSPAN_M * S_MAX
+    assert pytest.approx(10.0) == S_MAX
+    assert pytest.approx(10.0) == STOCK_WINGSPAN_M * S_MAX
 
 
 def test_default_scale_is_one():
     assert validate_scale(1.0) == 1.0
 
 
-def test_rejects_span_above_five_meters():
+def test_rejects_span_above_ten_meters():
     with pytest.raises(ScaleError, match="span"):
-        validate_scale(5.01)
+        validate_scale(10.01)
+    assert validate_scale(10.0) == 10.0
 
 
 def test_rejects_non_positive_scale():
@@ -76,3 +77,9 @@ def test_e2e_grade_bounds_scale_stock_gates_with_s():
     assert s5["cross_m"] == 150.0
     assert s5["total_m"] == 300.0
     assert s5["waypoint_pos_m"] == 150.0
+    s10 = e2e_grade_bounds(10.0)
+    assert s10["span_m"] == 10.0
+    assert s10["along_m"] == 600.0
+    assert s10["cross_m"] == 300.0
+    assert s10["total_m"] == 600.0
+    assert s10["waypoint_pos_m"] == 300.0

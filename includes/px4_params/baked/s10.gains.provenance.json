@@ -1,0 +1,12 @@
+{
+  "scale": 10.0,
+  "params_file": "s10.params",
+  "rate_gains_status": "live_dual_speed",
+  "source": {
+    "kind": "live_compose_fw_autotune",
+    "prefer_four_x": true,
+    "diverged": [],
+    "mode": "live-compose-service",
+    "flight_floor": "S1_live_x_S"
+  }
+}

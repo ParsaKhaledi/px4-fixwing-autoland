@@ -39,7 +39,7 @@ again. Each flight is graded on its own:
 no Offboard. At `MODEL_SCALE=1` the short uses the stock spatial gates:
 along/total 60 m, cross 30 m, waypoint position 30 m (altitude 30 m). A
 scaled short (`e2e-scaled`, `MODEL_SCALE=S`) multiplies those four spatial
-gates by S. S=5 is 300 / 150 / 300 m and 150 m waypoints. Waypoint
+gates by S. S=10 is 600 / 300 / 600 m and 300 m waypoints. Waypoint
 altitude stays 30 m. The formula and the compose how-to are in
 [model_scale.md](model_scale.md). Sim time from `TAKEOFF` to `DISARMED` must be at most
 150 s on each flight. The achieved speed factor (sim span / wall span) is

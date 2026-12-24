@@ -126,6 +126,27 @@ def home_jump_m(home_lat_deg: float, home_lon_deg: float, lat_deg: float, lon_de
     return math.hypot(north, east)
 
 
+# Stock in-flight step. PX4 QoS is BEST_EFFORT depth 1, so a late callback
+# sees the newest fix. 50 m covers that step at stock speed. A queued
+# landing-site sample is about 1743 m from the pad, so it stays rejected.
+STOCK_POSE_JUMP_M = 50.0
+
+
+def pose_continuation_jump_m(model_scale: float | str = 1.0) -> float:
+    """Allowed in-flight global-position step at this MODEL_SCALE.
+
+    Geometric similarity scales speed ×√S, so the step scales the same way.
+    S=10 is about 158 m, still far below the short landing-site jump.
+    """
+    try:
+        scale = float(model_scale)
+    except (TypeError, ValueError):
+        scale = 1.0
+    if not math.isfinite(scale) or scale <= 0.0:
+        scale = 1.0
+    return STOCK_POSE_JUMP_M * math.sqrt(scale)
+
+
 def within_horizontal_m(lat_deg: float, lon_deg: float, ref_lat_deg: float, ref_lon_deg: float, limit_m: float) -> bool:
     """True when ``(lat, lon)`` is within ``limit_m`` of the reference, horizontally.
 

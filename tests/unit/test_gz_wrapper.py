@@ -34,7 +34,8 @@ def _wrapper(tmp_path: Path) -> Path:
 def test_respawn_unsets_model_name_and_sets_origin_pose() -> None:
     text = _ENTRY.read_text(encoding="utf-8")
     assert "unset PX4_GZ_MODEL_NAME" in text
-    assert 'export PX4_GZ_MODEL_POSE="0,0,0,0,0,0"' in text
+    assert "0.15*(s-1.0)" in text
+    assert 'export PX4_GZ_MODEL_POSE="0,0,${spawn_z},0,0,0"' in text
 
 
 def test_spawn_name_override_is_one_assignment(tmp_path: Path) -> None:

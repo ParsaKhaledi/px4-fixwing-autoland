@@ -18,6 +18,7 @@ from scripts.model_scale.gain_compare import compare_autotune_gains
 
 # PX4 VehicleCommand / MAVLink MAV_CMD_DO_AUTOTUNE_ENABLE
 MAV_CMD_DO_AUTOTUNE_ENABLE = 212
+MAV_CMD_DO_ORBIT = 34
 MAV_CMD_DO_REPOSITION = 192
 MAV_CMD_DO_SET_MODE = 176
 MAV_CMD_NAV_TAKEOFF = 22
@@ -81,6 +82,33 @@ def encode_hold_reposition_params(
         float(lon_deg),
         float(alt_amsl_m),
     )
+
+
+def encode_do_orbit_params(
+    *,
+    lat_deg: float,
+    lon_deg: float,
+    alt_amsl_m: float,
+    radius_m: float,
+) -> tuple[float, float, float, float, float, float, float]:
+    """Return MAV_CMD_DO_ORBIT params. PX4 v1.18 FW uses param1 as radius."""
+    return (
+        float(radius_m),
+        math.nan,
+        math.nan,
+        math.nan,
+        float(lat_deg),
+        float(lon_deg),
+        float(alt_amsl_m),
+    )
+
+
+def autotune_hold_radius_m(scale: float) -> float:
+    """Hold circle for an Autotune episode. Mission loiter stays 120 m."""
+    s = float(scale)
+    if s > 1.0:
+        return _DEFAULT_LOITER_RADIUS_M * s
+    return _DEFAULT_LOITER_RADIUS_M
 
 
 def decode_px4_custom_mode(custom_mode: int) -> tuple[int, int]:
@@ -189,8 +217,11 @@ def scaled_autotune_flight_targets(scale: float) -> tuple[float, float, float]:
         hold_settle_s = 10.0
     elif s < 4.0:
         hold_settle_s = 15.0
-    else:
+    elif s < 8.0:
         hold_settle_s = 20.0
+    else:
+        # 120·S loiter at √S trim is a long lap; give Hold time to settle.
+        hold_settle_s = 30.0
     return climb_alt_m, min_airspeed_mps, hold_settle_s
 
 
@@ -262,10 +293,14 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
         rmax, sysid_s = 45.0, 15.0
     elif s < 4.0:
         rmax, sysid_s = 15.0, 25.0
-    else:
+    elif s < 8.0:
         # S=5 @70fe8f6 1× completed at RMAX=10. Keep SYSID under the 30 s
         # per-axis timeout. @9458841 RMAX=8 + ×12 seed failed 1× at 40%.
         rmax, sysid_s = 10.0, 25.0
+    else:
+        # S=10: ~1/S from S=3 15 deg/s is ~4.5; 75% of 6 is 4.5. Same 25 s
+        # sweep so the 30 s axis window still covers one axis.
+        rmax, sysid_s = 6.0, 25.0
     out: dict[str, float] = {
         "FW_AT_SYSID_TYPE": 1.0,  # linear sine sweep
         "FW_AT_SYSID_TIME": sysid_s,
@@ -278,6 +313,18 @@ def prepare_autotune_params(*, scale: float = 1.0) -> dict[str, float]:
     if large:
         # Axes bitmask: roll=1, pitch=2, yaw=4. 3 = roll+pitch.
         out["FW_AT_AXES"] = 3.0
+        # Hold circles at NAV_LOITER_RAD. Stall speed ×√S, so turn radius ×S.
+        # Mission/pad stay 120 m; this override is Autotune-episode only.
+        # v1.18 DO_REPOSITION does not refresh a stale loiter radius, so the
+        # live Hold path also sends MAV_CMD_DO_ORBIT with this radius.
+        out["NAV_LOITER_RAD"] = autotune_hold_radius_m(s)
+        # NPFG_PERIOD 12 s is short for a √S-trim intercept of a 120·S circle.
+        out["NPFG_PERIOD"] = 12.0 * math.sqrt(s)
+        # Sysid time stretches ×√S. Keep the 1–10 Hz sweep inside that slower
+        # rate loop; S=10 pitch lag ~0.25 s made the 1.5 Hz ID report kff < 0.
+        root = math.sqrt(s)
+        out["FW_AT_SYSID_F0"] = 1.0 / root
+        out["FW_AT_SYSID_F1"] = 10.0 / root
     return out
 
 
@@ -613,6 +660,9 @@ class PymavlinkAutotuneLink:
         self._last_lat_deg = math.nan
         self._last_lon_deg = math.nan
         self._last_alt_amsl_m = math.nan
+        self._last_rel_alt_m = math.nan
+        self._scale = 1.0
+        self._hold_radius_m = _DEFAULT_LOITER_RADIUS_M
 
     def wait_heartbeat(self, timeout_s: float = 60.0) -> None:
         from pymavlink import mavutil
@@ -633,8 +683,29 @@ class PymavlinkAutotuneLink:
 
     def prepare_autotune_params(self, scale: float = 1.0) -> None:
         """Write sysid-friendly Autotune / rate-cap params before takeoff."""
+        self._scale = float(scale)
+        self._hold_radius_m = autotune_hold_radius_m(self._scale)
         for name, value in prepare_autotune_params(scale=scale).items():
             self._param_set(name, value)
+
+    def _wait_global_fix(self, timeout_s: float = 30.0) -> None:
+        """Block until GLOBAL_POSITION_INT has a usable lat/lon."""
+        assert self._conn is not None
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
+            msg = self._conn.recv_match(type="GLOBAL_POSITION_INT", blocking=True, timeout=0.5)
+            if msg is None:
+                continue
+            lat = float(msg.lat) / 1e7
+            lon = float(msg.lon) / 1e7
+            if math.isfinite(lat) and math.isfinite(lon) and not (lat == 0.0 and lon == 0.0):
+                self._last_lat_deg = lat
+                self._last_lon_deg = lon
+                self._last_alt_amsl_m = float(msg.alt) / 1000.0
+                self._last_rel_alt_m = float(msg.relative_alt) / 1000.0
+                return
+        raise AutotuneError(f"no GLOBAL_POSITION_INT fix within {timeout_s:.0f} s")
 
     def seed_flyability_gains(self, scale: float) -> None:
         """Seed rate gains from live S=1 ×S before takeoff so Autotune can excite S>1 plants."""
@@ -654,10 +725,21 @@ class PymavlinkAutotuneLink:
         self._command_long(MAV_CMD_COMPONENT_ARM_DISARM, 0.0, _MAV_FORCE_DISARM)
 
     def takeoff(self, alt_m: float) -> None:
+        # 0,0 is a finite waypoint. PX4 v1.18 FW takeoff then flies toward
+        # Null Island. Aim at the current fix so the climb stays on heading.
+        self._wait_global_fix()
         self._set_px4_mode(_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_TAKEOFF)
-        # NAV_TAKEOFF: param7 = altitude AMSL relative handling depends on frame;
-        # PX4 SITL accepts relative alt via param7 when lat/lon are NaN/0.
-        self._command_long(MAV_CMD_NAV_TAKEOFF, 0, 0, 0, 0, 0, 0, float(alt_m))
+        # NAV_TAKEOFF param7 is the climb altitude used by this SITL path.
+        self._command_long(
+            MAV_CMD_NAV_TAKEOFF,
+            0,
+            0,
+            0,
+            0,
+            self._last_lat_deg,
+            self._last_lon_deg,
+            float(alt_m),
+        )
 
     def wait_airborne(
         self,
@@ -685,6 +767,7 @@ class PymavlinkAutotuneLink:
             if mtype == "GLOBAL_POSITION_INT":
                 # relative_alt is mm above home; lat/lon degE7; alt mm AMSL.
                 last_alt = float(msg.relative_alt) / 1000.0
+                self._last_rel_alt_m = last_alt
                 self._last_lat_deg = float(msg.lat) / 1e7
                 self._last_lon_deg = float(msg.lon) / 1e7
                 self._last_alt_amsl_m = float(msg.alt) / 1000.0
@@ -703,6 +786,7 @@ class PymavlinkAutotuneLink:
 
         Also verify HEARTBEAT custom_mode is AUTO.LOITER before returning —
         Autotune excitation only mixes when attitude control is active in Hold.
+        S>1 then commands MAV_CMD_DO_ORBIT at 120·S so the circle stays flyable.
         """
         assert self._conn is not None
         have_fix = (
@@ -716,6 +800,7 @@ class PymavlinkAutotuneLink:
             lat_deg=self._last_lat_deg,
             lon_deg=self._last_lon_deg,
             alt_amsl_m=self._last_alt_amsl_m,
+            radius_m=self._hold_radius_m,
         )
         self._command_long(MAV_CMD_DO_REPOSITION, *params)
         self._wait_custom_mode(
@@ -724,6 +809,24 @@ class PymavlinkAutotuneLink:
             timeout_s=30.0,
             what="Hold (AUTO.LOITER)",
         )
+        if self._scale > 1.0:
+            # PX4 v1.18 FW DO_REPOSITION leaves the reposition-triplet radius
+            # at the boot default (120 m) even after NAV_LOITER_RAD is raised.
+            # DO_ORBIT param1 is the documented FW orbit radius.
+            self._wait_global_fix(timeout_s=5.0)
+            orbit = encode_do_orbit_params(
+                lat_deg=self._last_lat_deg,
+                lon_deg=self._last_lon_deg,
+                alt_amsl_m=self._last_alt_amsl_m,
+                radius_m=self._hold_radius_m,
+            )
+            self._command_long(MAV_CMD_DO_ORBIT, *orbit)
+            self._wait_custom_mode(
+                _PX4_CUSTOM_MAIN_AUTO,
+                _PX4_CUSTOM_SUB_LOITER,
+                timeout_s=15.0,
+                what="Hold orbit (AUTO.LOITER)",
+            )
 
     def settle_after_hold(self, settle_s: float = 5.0) -> None:
         """Wait after Hold so Autotune does not abort on a fresh mode change."""
@@ -731,14 +834,31 @@ class PymavlinkAutotuneLink:
             return
         assert self._conn is not None
         deadline = time.monotonic() + settle_s
+        min_alt_m = 0.45 * self._last_rel_alt_m if math.isfinite(self._last_rel_alt_m) else 5.0
         while time.monotonic() < deadline:
             self._conn.mav.heartbeat_send(18, 8, 0, 0, 0)
             # Bail early if we left Hold (Autotune would abort on mode change).
-            msg = self._conn.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
-            if msg is not None and msg.get_srcSystem() == self.target_system:
-                main, sub = decode_px4_custom_mode(msg.custom_mode)
-                if (main, sub) != (_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER):
-                    raise AutotuneError(f"left Hold during settle (custom_mode main={main} sub={sub})")
+            msg = self._conn.recv_match(
+                type=["HEARTBEAT", "GLOBAL_POSITION_INT"],
+                blocking=True,
+                timeout=0.5,
+            )
+            if msg is None or msg.get_srcSystem() != self.target_system:
+                continue
+            if msg.get_type() == "GLOBAL_POSITION_INT":
+                rel_alt = float(msg.relative_alt) / 1000.0
+                self._last_rel_alt_m = rel_alt
+                self._last_lat_deg = float(msg.lat) / 1e7
+                self._last_lon_deg = float(msg.lon) / 1e7
+                self._last_alt_amsl_m = float(msg.alt) / 1000.0
+                if rel_alt < min_alt_m:
+                    raise AutotuneError(
+                        f"altitude collapsed during Hold settle " f"({rel_alt:.1f} m < {min_alt_m:.1f} m)"
+                    )
+                continue
+            main, sub = decode_px4_custom_mode(msg.custom_mode)
+            if (main, sub) != (_PX4_CUSTOM_MAIN_AUTO, _PX4_CUSTOM_SUB_LOITER):
+                raise AutotuneError(f"left Hold during settle (custom_mode main={main} sub={sub})")
 
     def enable_autotune(self) -> None:
         self._command_long(MAV_CMD_DO_AUTOTUNE_ENABLE, 1.0, 0.0)

@@ -172,13 +172,13 @@ docker compose --profile gui up
 docker compose --profile cpu --profile test up --exit-code-from e2e_grader
 # or: scripts/ci_e2e.sh short
 
-# Live-tuned scaled vehicle (S=5, 5.0 m span). Rebuild for the scaled SDF.
+# Live-tuned scaled vehicle (S=10, 10.0 m span). Rebuild for the scaled SDF.
 # Default .env MODEL_SCALE=1.0 stays the unscaled short flight.
-# Gates: along/cross/total 300/150/300 m, waypoints 150 m. How-to:
+# Gates: along/cross/total 600/300/600 m, waypoints 300 m. How-to:
 # docs/model_scale.md
-MODEL_SCALE=5 docker compose build px4_sitl mission_service
-MODEL_SCALE=5 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
-# S=3: same commands with MODEL_SCALE=3 (live s3.params). Gates ×3.
+MODEL_SCALE=10 docker compose build px4_sitl mission_service
+MODEL_SCALE=10 docker compose up --abort-on-container-exit --exit-code-from e2e_grader
+# S=3 and S=5: same commands with MODEL_SCALE=3 or 5 (live s3/s5.params). Gates ×S.
 
 # the accepted baseline flight, one run
 python3 scripts/e2e_runner.py --mode px4_land --retries 0 --timeout 900
@@ -222,8 +222,8 @@ to `main`, and from `workflow_dispatch`.
 | `rl-unit` | vendored `src/rl_agent` tests |
 | `e2e` | headless `short` on those images (cpu + test), S=1 gates 60/30/60 m and 30 m waypoints. Other modes via `workflow_dispatch` |
 | `e2e-rl` | headless `rl_land`: `rl_service` loads the baseline policy artifact and lands in Offboard (non-gating for now, see [docs/e2e.md](docs/e2e.md)) |
-| `scale-bake` | live Autotune at `MODEL_SCALE=5` (continue-on-error). See [docs/model_scale.md](docs/model_scale.md) |
-| `e2e-scaled` | `short` on the S=5 image; stock×S gates 300/150/300 m and 150 m waypoints (continue-on-error) |
+| `scale-bake` | live Autotune at `MODEL_SCALE=10` (continue-on-error). See [docs/model_scale.md](docs/model_scale.md) |
+| `e2e-scaled` | `short` on the S=10 image; stock×S gates 600/300/600 m and 300 m waypoints (continue-on-error) |
 | `retain` | `main` only, after the flight passes: tag `latest`, delete older GHCR versions |
 
 Images are pushed to `ghcr.io/parsakhaledi/<name>:<sha>` only from `main`.
