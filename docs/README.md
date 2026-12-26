@@ -2,14 +2,14 @@
 
 Start with the [repository README](../README.md). For the project story,
 the architecture, and how a flight works in plain language, read
-[project_report.md](project_report.md). The accepted flight and
+[project_report.md](project_report.md) ([PDF](project_report.pdf)). The accepted flight and
 the grader tables are in [validation_report.md](validation_report.md).
 
 ## Project parts
 
 | Doc | Covers |
 |---|---|
-| [project_report.md](project_report.md) | Short report: history from the first commit, architecture, and how a flight works |
+| [project_report.md](project_report.md) | Short report: history from the first commit, architecture, and how a flight works. [PDF](project_report.pdf) |
 | [rl_mission_and_training_guide.md](rl_mission_and_training_guide.md) | How the mission runs, when RL takes over, policy I/O, how to train, what is not built yet, and what you can run now |
 | [architecture.md](architecture.md) | Containers, DDS, MAVLink, and the state machine, with a diagram |
 | [docker.md](docker.md) | Images and Compose services |

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="250" viewBox="0 0 920 250" role="img" aria-label="Project timeline from November to December 2026">
+  <rect width="920" height="250" fill="#ffffff"/>
+  <text x="20" y="28" font-family="Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#1a1a1a">From the first commit to today</text>
+  <line x1="40" y1="120" x2="880" y2="120" stroke="#2b5f8a" stroke-width="3"/>
+
+  <circle cx="70" cy="120" r="7" fill="#2b5f8a"/>
+  <text x="70" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">20–21 Nov</text>
+  <text x="70" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">Import</text>
+  <text x="70" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">GPS-only stack</text>
+
+  <circle cx="210" cy="120" r="7" fill="#2b5f8a"/>
+  <text x="210" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">21 Nov</text>
+  <text x="210" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">Baseline flight</text>
+  <text x="210" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">demo / px4_land</text>
+
+  <circle cx="350" cy="120" r="7" fill="#2b5f8a"/>
+  <text x="350" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">29 Nov</text>
+  <text x="350" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">PX4 v1.18</text>
+  <text x="350" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">RL core + baseline</text>
+
+  <circle cx="500" cy="120" r="7" fill="#2d6a3e"/>
+  <text x="500" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">5 Dec</text>
+  <text x="500" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">short default</text>
+  <text x="500" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">reset between flights</text>
+
+  <circle cx="650" cy="120" r="7" fill="#2d6a3e"/>
+  <text x="650" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">19 Dec</text>
+  <text x="650" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">MODEL_SCALE</text>
+  <text x="650" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">cap S=5 on main</text>
+
+  <circle cx="820" cy="120" r="7" fill="#8a5a2b"/>
+  <text x="820" y="100" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#1a1a1a">open</text>
+  <text x="820" y="148" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">PR 12</text>
+  <text x="820" y="164" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#555">10 m span</text>
+
+  <text x="20" y="220" font-family="Liberation Sans, sans-serif" font-size="11" fill="#666">Source: git history on main, merged pull requests 1–10, and open pull request 12</text>
+</svg>

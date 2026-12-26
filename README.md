@@ -18,7 +18,8 @@ The mission service is the only component that commands the aircraft.
 
 A short human-language report of the project from the first commit, the
 architecture, and how a flight works is in
-[docs/project_report.md](docs/project_report.md).
+[docs/project_report.md](docs/project_report.md)
+([PDF](docs/project_report.pdf)).
 
 How that service runs, when an RL client can take Offboard, what the two
 policies see and command, how training is planned, and what you can run
@@ -240,7 +241,7 @@ this needs are in [docs/ci.md](docs/ci.md).
 | Path | What it is |
 |---|---|
 | [docs/](docs/README.md) | Index of the design, the RL contract, and the validation report |
-| [docs/project_report.md](docs/project_report.md) | Human-language report: history, architecture, and how a flight works |
+| [docs/project_report.md](docs/project_report.md) | Human-language report: history, architecture, and how a flight works. [PDF](docs/project_report.pdf) |
 | [docs/rl_mission_and_training_guide.md](docs/rl_mission_and_training_guide.md) | Mission runtime, RL inputs and outputs, training plan, and what you can run now |
 | [docs/ci.md](docs/ci.md) | GitHub Actions, GHCR tags, and retention |
 | [docs/model_scale.md](docs/model_scale.md) | Scaled vehicle: bake, Autotune, compose how-to, stock×S grades |

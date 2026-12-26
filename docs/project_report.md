@@ -5,7 +5,8 @@ today. It is written for a person who wants the story and the working
 picture, without opening every other document first. The detailed homes
 for each fact are linked as they come up.
 
-Read time is a few minutes. Printed, it is about two to four A4 pages.
+Read time is a few minutes. The printable copy is
+[project_report.pdf](project_report.pdf).
 
 ## What problem this project is solving
 
@@ -29,6 +30,8 @@ talks only to that mission program.
 
 Five pieces share one Docker network.
 
+![Who talks to whom](assets/project_report_architecture.png)
+
 **Gazebo** is the physics world. It holds the `rc_cessna` model and the
 runway pad. **PX4** is the autopilot. In this project it runs as software
 in the loop, which means the real PX4 flight code flies a simulated
@@ -48,6 +51,9 @@ actions. `node.py` does the ROS and PX4 I/O. That split is why the
 closed-loop tests can run without Gazebo.
 
 The default flight, called `short`, is the one CI uses as the merge gate.
+
+![Default short flight, heading east](assets/project_report_short_path.png)
+
 The plane takes off heading east, flies waypoint 1 at 400 m and 30 m,
 waypoint 2 at 1400 m and 30 m, then a 5° final, and lands about 1743 m
 east of spawn. PX4 flies the whole mission. CI flies that mission twice.
@@ -69,6 +75,8 @@ The container diagram and the state table live in
 [rl_interface.md](rl_interface.md).
 
 ## What happened, from the first commit
+
+![From the first commit to today](assets/project_report_timeline.png)
 
 The repository begins on 20–21 November 2026. The first import already
 contained the mission service, the RL message package, a fake learning
@@ -111,6 +119,8 @@ gates grow with `S` itself, so a scaled short is graded at 60·S m along
 track, 30·S m cross track, and 30·S m at the waypoints. Autotune runs as
 its own service, at 1× and 4× simulation speed, and writes baked PX4
 parameters. Default Compose still flies the unscaled plane.
+
+![Short-flight spatial gates grow with scale S](assets/project_report_scale_gates.png)
 
 A later branch, [pull request 12](https://github.com/ParsaKhaledi/px4-fixwing-autoland/pull/12),
 raises that cap to a 10 m span (`S=10`) and grades the scaled short at

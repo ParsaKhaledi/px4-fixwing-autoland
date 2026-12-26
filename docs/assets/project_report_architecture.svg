@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="280" viewBox="0 0 920 280" role="img" aria-label="Architecture: Gazebo and PX4, DDS bridge, mission service, RL client, grader">
+  <rect width="920" height="280" fill="#ffffff"/>
+  <text x="20" y="28" font-family="Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#1a1a1a">Who talks to whom</text>
+  <text x="20" y="48" font-family="Liberation Sans, sans-serif" font-size="12" fill="#555">The mission service is the only component that commands PX4. A learning program talks only to the mission service.</text>
+
+  <rect x="20" y="80" width="130" height="70" rx="6" fill="#eef4fb" stroke="#2b5f8a"/>
+  <text x="85" y="110" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">Gazebo</text>
+  <text x="85" y="128" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">physics world</text>
+
+  <rect x="180" y="80" width="130" height="70" rx="6" fill="#eef4fb" stroke="#2b5f8a"/>
+  <text x="245" y="110" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">PX4 SITL</text>
+  <text x="245" y="128" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">autopilot</text>
+
+  <rect x="340" y="80" width="150" height="70" rx="6" fill="#f4f4f4" stroke="#666"/>
+  <text x="415" y="110" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">XRCE-DDS</text>
+  <text x="415" y="128" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">ROS 2 bridge</text>
+
+  <rect x="520" y="70" width="170" height="90" rx="6" fill="#eaf6ee" stroke="#2d6a3e"/>
+  <text x="605" y="108" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#1a1a1a">Mission service</text>
+  <text x="605" y="128" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="11" fill="#333">only commander</text>
+
+  <rect x="720" y="70" width="180" height="40" rx="6" fill="#f7f1e8" stroke="#8a5a2b"/>
+  <text x="810" y="95" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="12" font-weight="700" fill="#1a1a1a">RL or fake_rl</text>
+
+  <rect x="720" y="120" width="180" height="40" rx="6" fill="#f7f1e8" stroke="#8a5a2b"/>
+  <text x="810" y="145" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="12" font-weight="700" fill="#1a1a1a">e2e grader</text>
+
+  <line x1="150" y1="115" x2="180" y2="115" stroke="#2b5f8a" stroke-width="2"/>
+  <line x1="310" y1="115" x2="340" y2="115" stroke="#2b5f8a" stroke-width="2"/>
+  <line x1="490" y1="115" x2="520" y2="115" stroke="#2b5f8a" stroke-width="2"/>
+  <line x1="690" y1="90" x2="720" y2="90" stroke="#8a5a2b" stroke-width="2"/>
+  <line x1="690" y1="140" x2="720" y2="140" stroke="#8a5a2b" stroke-width="2"/>
+
+  <text x="165" y="108" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="10" fill="#2b5f8a">sim</text>
+  <text x="325" y="108" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="10" fill="#2b5f8a">UDP</text>
+  <text x="505" y="108" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="10" fill="#2b5f8a">ROS</text>
+  <text x="705" y="84" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="10" fill="#8a5a2b">/rl</text>
+
+  <path d="M605 160 C605 210, 245 210, 245 150" fill="none" stroke="#666" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="425" y="228" text-anchor="middle" font-family="Liberation Sans, sans-serif" font-size="12" fill="#444">MAVLink UDP 14580, startup only: parameter read-back and mission upload</text>
+  <text x="20" y="262" font-family="Liberation Sans, sans-serif" font-size="11" fill="#666">Source: docs/architecture.md and docs/rl_simulation_connection.md</text>
+</svg>
